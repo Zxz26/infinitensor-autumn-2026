@@ -1,0 +1,105 @@
+diff --git a/csrc/engine/infer_engine.cpp b/csrc/engine/infer_engine.cpp
+index b2243ef..5583f21 100644
+--- a/csrc/engine/infer_engine.cpp
++++ b/csrc/engine/infer_engine.cpp
+@@ -424,6 +424,47 @@ InferEngine::Input::to_model_input(
+             past_sequence_lengths, "past_sequence_lengths");
+         first_total_sequence_length = first_sequence_length(
+             total_sequence_lengths, "total_sequence_lengths");
++    } else if (!is_prefill && total_sequence_lengths.has_value() &&
++               total_sequence_lengths.value()->numel() >= 1 &&
++               total_sequence_lengths.value()->is_contiguous() &&
++               total_sequence_lengths.value()->device().type() ==
++                   infinilm::runtime::Device::Type::kCpu) {
++        const auto &t = total_sequence_lengths.value();
++        const size_t n = t->numel();
++        bool all_equal = true;
++        size_t v0 = 0;
++        if (t->dtype() == infinilm::runtime::DataType::kInt32) {
++            const auto *p = reinterpret_cast<const int32_t *>(t->data());
++            if (p[0] < 0) {
++                all_equal = false;
++            } else {
++                v0 = static_cast<size_t>(p[0]);
++                for (size_t i = 1; i < n; ++i) {
++                    if (p[i] != p[0]) {
++                        all_equal = false;
++                        break;
++                    }
++                }
++            }
++        } else if (t->dtype() == infinilm::runtime::DataType::kInt64) {
++            const auto *p = reinterpret_cast<const int64_t *>(t->data());
++            if (p[0] < 0) {
++                all_equal = false;
++            } else {
++                v0 = static_cast<size_t>(p[0]);
++                for (size_t i = 1; i < n; ++i) {
++                    if (p[i] != p[0]) {
++                        all_equal = false;
++                        break;
++                    }
++                }
++            }
++        } else {
++            all_equal = false;
++        }
++        if (all_equal) {
++            first_total_sequence_length = v0;
++        }
+     }
+ 
+     infinilm::InfinilmModel::Input input = {
+diff --git a/csrc/layers/attention/backends/paged_attn.cpp b/csrc/layers/attention/backends/paged_attn.cpp
+index c8532e0..c216dfd 100644
+--- a/csrc/layers/attention/backends/paged_attn.cpp
++++ b/csrc/layers/attention/backends/paged_attn.cpp
+@@ -84,13 +84,24 @@ infinilm::runtime::Tensor PagedAttentionImpl::forward(const AttentionLayer &laye
+         infini::ops::FlashAttnWithKvcacheConfig kv_config(kv_bound);
+         kv_config.set_implementation_index(infini::ops::Config::kAutomaticImplementation);
+         const std::optional<infinilm::runtime::Tensor> kv_none;
+-        infinilm::execution::submit<infini::ops::FlashAttnWithKvcache>(
+-            runtime, infinilm::execution::RecordingPolicy::DeviceOnly, kv_config,
+-            kv_query, k_total, v_total, kv_none, kv_none, kv_none, kv_none,
+-            std::optional<infinilm::runtime::Tensor>{total_sequence_lengths.value()}, kv_none, kv_none,
+-            std::optional<infinilm::runtime::Tensor>{block_tables.value()}, kv_none,
+-            std::optional<double>{scale_}, true, kv_window, double{0.0}, true,
+-            int64_t{0}, false, kv_output, kv_none);
++        if (attn_metadata.first_total_sequence_length.has_value() &&
++            runtime.device().type() == infinilm::runtime::Device::Type::kAscend) {
++            infinilm::execution::submit<infini::ops::FlashAttnWithKvcache>(
++                runtime, infinilm::execution::RecordingPolicy::DeviceOnly, kv_config,
++                kv_query, k_total, v_total, kv_none, kv_none, kv_none, kv_none,
++                static_cast<int64_t>(*attn_metadata.first_total_sequence_length), kv_none, kv_none,
++                std::optional<infinilm::runtime::Tensor>{block_tables.value()}, kv_none,
++                std::optional<double>{scale_}, true, kv_window, double{0.0}, true,
++                int64_t{0}, false, kv_output, kv_none);
++        } else {
++            infinilm::execution::submit<infini::ops::FlashAttnWithKvcache>(
++                runtime, infinilm::execution::RecordingPolicy::DeviceOnly, kv_config,
++                kv_query, k_total, v_total, kv_none, kv_none, kv_none, kv_none,
++                std::optional<infinilm::runtime::Tensor>{total_sequence_lengths.value()}, kv_none, kv_none,
++                std::optional<infinilm::runtime::Tensor>{block_tables.value()}, kv_none,
++                std::optional<double>{scale_}, true, kv_window, double{0.0}, true,
++                int64_t{0}, false, kv_output, kv_none);
++        }
+         INFINILM_TRACE_OP(MhaKVCache, kv_output);
+     }
+     attn_output = attn_output->view({1, seq_len, num_heads_ * value_head_dim});
+diff --git a/csrc/models/minicpmv/siglip_vision.cpp b/csrc/models/minicpmv/siglip_vision.cpp
+index 97b66f8..44ae28c 100644
+--- a/csrc/models/minicpmv/siglip_vision.cpp
++++ b/csrc/models/minicpmv/siglip_vision.cpp
+@@ -217,7 +217,11 @@ infinilm::runtime::Tensor SiglipAttention::forward(infinilm::runtime::Runtime &r
+     auto k = qkv->narrow({{2, num_heads_, num_heads_}});
+     auto v = qkv->narrow({{2, num_heads_ * 2, num_heads_}});
+ 
+-    if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++    const bool use_flash_attn =
++        (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) ||
++        (runtime.device().type() == infinilm::runtime::Device::Type::kAscend &&
++         !attention_mask.has_value());
++    if (use_flash_attn) {
+         const infinilm::runtime::Tensor mha_query = q;
+         const infinilm::runtime::Tensor mha_key = k;
+         const infinilm::runtime::Tensor mha_value = v;

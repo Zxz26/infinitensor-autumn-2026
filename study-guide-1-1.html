@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InfiniTensor 2026 秋季赛 1-1 · AI Infra 实战学习手册</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f0f4fa;
+      --border: #dce4f0;
+      --text: #1c2434;
+      --text-muted: #5a677d;
+      --primary: #2563eb;
+      --primary-soft: #e8f0fe;
+      --accent: #0f766e;
+      --accent-soft: #e6f7f5;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --danger: #b91c1c;
+      --danger-soft: #fee2e2;
+      --done: #15803d;
+      --done-soft: #dcfce7;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --radius: 12px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #2b384e;
+      --text: #e5edf8;
+      --text-muted: #94a3b8;
+      --primary: #60a5fa;
+      --primary-soft: rgba(59, 130, 246, 0.16);
+      --accent: #2dd4bf;
+      --accent-soft: rgba(45, 212, 191, 0.14);
+      --warn: #fbbf24;
+      --warn-soft: rgba(245, 158, 11, 0.16);
+      --danger: #f87171;
+      --danger-soft: rgba(239, 68, 68, 0.16);
+      --done: #4ade80;
+      --done-soft: rgba(34, 197, 94, 0.15);
+      --code-bg: #020617;
+      --code-text: #e2e8f0;
+      --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+
+    /* Layout */
+    .layout {
+      display: grid;
+      grid-template-columns: 268px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .brand {
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--primary);
+      background: var(--primary-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    .brand h1 {
+      font-size: 16px;
+      margin: 0 0 4px;
+      line-height: 1.35;
+    }
+    .brand p {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-list a {
+      text-decoration: none;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .nav-list a:hover, .nav-list a.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 600;
+    }
+    .nav-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .b-done { background: var(--done-soft); color: var(--done); }
+    .b-wip { background: var(--warn-soft); color: var(--warn); }
+    .b-next { background: var(--surface-alt); color: var(--text-muted); }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .theme-btn {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .theme-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .meta-note {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    /* Main */
+    .main {
+      padding: 28px 36px 72px;
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, var(--primary-soft), var(--accent-soft));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px 28px;
+      margin-bottom: 24px;
+    }
+    .hero h2 { margin: 0 0 8px; font-size: 24px; }
+    .hero p { margin: 0; color: var(--text-muted); font-size: 14.5px; }
+
+    /* Progress bar */
+    .roadmap {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .step-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+    }
+    .step-pill.done { border-color: var(--done); }
+    .step-pill.wip { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn-soft); }
+    .step-pill .s-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+      font-weight: 700;
+      font-size: 11.5px;
+    }
+    .step-pill .s-title { font-weight: 600; color: var(--text); }
+
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 26px;
+      margin-bottom: 22px;
+      box-shadow: var(--shadow);
+    }
+    section.card h2 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sec-sub {
+      margin: 0 0 18px;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+    h3 { margin: 18px 0 8px; font-size: 16px; }
+    p { margin: 8px 0; font-size: 14.5px; }
+
+    /* Interactive Stack */
+    .stack-grid {
+      display: grid;
+      grid-template-columns: 320px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .stack-layers {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .layer-btn {
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .layer-btn:hover { border-color: var(--primary); }
+    .layer-btn.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.12);
+    }
+    .layer-btn .l-num {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+    }
+    .layer-btn .l-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      margin: 2px 0;
+    }
+    .layer-btn .l-brief {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .stack-detail {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      min-height: 290px;
+    }
+    .stack-detail h3 { margin-top: 0; color: var(--primary); }
+    .kv-list {
+      display: grid;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .kv-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13.5px;
+    }
+    .kv-item strong { color: var(--accent); display: block; margin-bottom: 3px; font-size: 12.5px; }
+
+    /* Tables */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      margin: 12px 0;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-alt);
+      font-weight: 700;
+    }
+
+    /* Pipeline */
+    .pipeline {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .pipe-step {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .pipe-step:hover { border-color: var(--primary); }
+    .pipe-idx {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .pipe-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .pipe-title { font-weight: 700; font-size: 14.5px; }
+    .shape-tag {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
+    .op-pill {
+      font-size: 11.5px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .op-new { background: var(--done-soft); color: var(--done); }
+    .op-exist { background: var(--primary-soft); color: var(--primary); }
+    .op-hot { background: var(--warn-soft); color: var(--warn); }
+    .pipe-body {
+      margin-top: 6px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    /* Callouts */
+    .callout {
+      border-left: 4px solid var(--primary);
+      background: var(--primary-soft);
+      padding: 12px 14px;
+      border-radius: 0 10px 10px 0;
+      margin: 12px 0;
+      font-size: 13.8px;
+    }
+    .callout.warn {
+      border-left-color: var(--warn);
+      background: var(--warn-soft);
+    }
+    .callout.good {
+      border-left-color: var(--done);
+      background: var(--done-soft);
+    }
+
+    /* Code */
+    code {
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      font-size: 0.9em;
+      background: var(--surface-alt);
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-text);
+      padding: 14px 16px;
+      border-radius: 10px;
+      overflow-x: auto;
+      font-size: 12.8px;
+      line-height: 1.55;
+      margin: 10px 0;
+    }
+    pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+    }
+
+    /* Two-column cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .mini-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .mini-card h4 { margin: 0 0 6px; font-size: 14.5px; }
+    .mini-card p { margin: 4px 0; font-size: 13.5px; color: var(--text-muted); }
+
+    /* Quiz accordion */
+    .qa-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .qa-q {
+      width: 100%;
+      text-align: left;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: none;
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .qa-q:hover { color: var(--primary); }
+    .qa-a {
+      display: none;
+      padding: 12px 16px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      font-size: 13.8px;
+    }
+    .qa-item.open .qa-a { display: block; }
+    .qa-item.open .qa-arrow { transform: rotate(180deg); }
+    .qa-arrow { transition: transform 0.15s ease; }
+
+    /* Log timeline */
+    .changelog {
+      border-left: 2px solid var(--border);
+      padding-left: 16px;
+      margin-left: 6px;
+    }
+    .cl-entry {
+      position: relative;
+      margin-bottom: 14px;
+      font-size: 13.8px;
+    }
+    .cl-entry::before {
+      content: "";
+      position: absolute;
+      left: -22px;
+      top: 6px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--primary);
+    }
+    .cl-date { font-weight: 700; color: var(--primary); margin-right: 6px; }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .main { padding: 18px 16px 48px; }
+      .roadmap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stack-grid, .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-tag">LIVING STUDY GUIDE · v1.4</span>
+        <h1>InfiniTensor 1-1 实战手册</h1>
+        <p>边打比赛边学 AI Infra（随实验持续更新）</p>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <a href="#sec-overview"><span>0. 全局进度与目标</span><span class="nav-badge b-done">已定题</span></a>
+        <a href="#sec-stack"><span>1. InfiniTensor 全栈分层</span><span class="nav-badge b-done">必懂</span></a>
+        <a href="#sec-cuda-ascend"><span>2. CUDA → 昇腾概念映射</span><span class="nav-badge b-done">迁移</span></a>
+        <a href="#sec-minicpmv"><span>3. MiniCPM-V 数据流全景</span><span class="nav-badge b-done">核心</span></a>
+        <a href="#sec-cases"><span>4. 已实战案例拆解（重要）</span><span class="nav-badge b-done">3 案例</span></a>
+        <a href="#sec-baseline"><span>5. 端到端基线 &amp; 前后对比</span><span class="nav-badge b-done">2.02×</span></a>
+        <a href="#sec-ninetoothed"><span>6. 九齿闭环优化 &amp; 4 大突破</span><span class="nav-badge b-done">已完成</span></a>
+        <a href="#sec-quiz"><span>7. 自测题 &amp; 命令速查</span><span class="nav-badge b-done">7 题</span></a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="theme-btn" id="themeToggle">🌙 切换深色 / 浅色模式</button>
+        <div class="meta-note">
+          最后更新：<strong>2026-12-02</strong><br />
+          主攻子题：<strong>MiniCPM-V-2_6（子题 2）</strong><br />
+          当前平台：Ascend 910B2 (CANN 9.0.0)
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- HERO & PROGRESS -->
+      <div class="hero" id="sec-overview">
+        <h2>InfiniTensor 2026 秋季赛 1-1：AI Infra 从零到端到端优化</h2>
+        <p>
+          这份手册专为<strong>“具备深度学习 + CUDA 基础、正在系统建立 AI Infra 工程能力”</strong>的你编写。
+          每一个模块都对应我们真实跑过的代码路径与实验现象，你可以随时打开复习：<strong>每一层是干什么用的、为什么这么设计、怎么排查和加速</strong>。
+        </p>
+
+        <div class="roadmap">
+          <div class="step-pill done">
+            <div class="s-top"><span>PHASE 0</span><span style="color:var(--done)">✅ 已完成</span></div>
+            <div class="s-title">环境搭建与 Qwen2 解码修复</div>
+          </div>
+          <div class="step-pill done">
+            <div class="s-top"><span>PHASE 1</span><span style="color:var(--done)">✅ 已完成</span></div>
+            <div class="s-title">补齐昇腾 3 个视觉算子</div>
+          </div>
+          <div class="step-pill done">
+            <div class="s-top"><span>PHASE 2</span><span style="color:var(--done)">✅ 已完成</span></div>
+            <div class="s-title">MiniCPM-V 基线冻结（锁定子题 2）</div>
+          </div>
+          <div class="step-pill done">
+            <div class="s-top"><span>PHASE 3</span><span style="color:var(--done)">✅ 已完成</span></div>
+            <div class="s-title">九齿闭环：TTFT 2.02× / 71.1 tok/s</div>
+          </div>
+          <div class="step-pill wip">
+            <div class="s-top"><span>PHASE 4</span><span style="color:var(--warn)">🚀 下一步</span></div>
+            <div class="s-title">多平台扩展 + 中期/终审 PR</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 1: STACK -->
+      <section class="card" id="sec-stack">
+        <h2>1. 全局鸟瞰：InfiniTensor 软件栈到底是怎么分层的？</h2>
+        <p class="sec-sub">点击左侧任意一层，查看“它是干什么用的”、“在 PyTorch/CUDA 生态中类比什么”以及“真实代码位置”。</p>
+
+        <div class="stack-grid">
+          <div class="stack-layers" id="stackLayers">
+            <button class="layer-btn active" data-layer="app">
+              <div class="l-num">Layer 5 · 应用入口</div>
+              <div class="l-name">Python 推理入口 &amp; 预处理器</div>
+              <div class="l-brief">切图、分词、调用 C++ 引擎循环生成 token</div>
+            </button>
+            <button class="layer-btn" data-layer="lm">
+              <div class="l-num">Layer 4 · 推理框架</div>
+              <div class="l-name">InfiniLM（模型结构 &amp; 调度）</div>
+              <div class="l-brief">组织网络层、管理 KV Cache、把计算提交给算子库</div>
+            </button>
+            <button class="layer-btn" data-layer="ops">
+              <div class="l-num">Layer 3 · 跨平台算子库（比赛核心！）</div>
+              <div class="l-name">InfiniOps（统一算子接口 &amp; 派发）</div>
+              <div class="l-brief">定义 Gemm / Conv / LayerNorm 等统一接口，按硬件派发</div>
+            </button>
+            <button class="layer-btn" data-layer="rt">
+              <div class="l-num">Layer 2 · 异构运行时 &amp; 通信</div>
+              <div class="l-name">InfiniRT / InfiniCCL</div>
+              <div class="l-brief">封装设备、Stream、显存分配、H2D/D2H 拷贝、多卡通信</div>
+            </button>
+            <button class="layer-btn" data-layer="hw">
+              <div class="l-num">Layer 1 · 硬件算子与编译器</div>
+              <div class="l-name">CANN ACLNN / AscendC / NineToothed</div>
+              <div class="l-brief">真正在芯片上跑的计算核：厂商库 vs 九齿生成的内核</div>
+            </button>
+          </div>
+
+          <div class="stack-detail" id="stackDetail"></div>
+        </div>
+
+        <div class="callout" style="margin-top:16px;">
+          <strong>一句话记住赛题 1-1 的核心边界：</strong>
+          <code>InfiniLM</code> 只管“按模型图调用 <code>InfiniOps</code> 的公共接口”；我们不能改 <code>InfiniOps</code> 的公共接口签名，但可以在 <strong>Layer 3 + Layer 1</strong> 里用 <strong>NineToothed（九齿）</strong> 替换/融合底层实现或改进编译器，让端到端跑得更快！
+        </div>
+      </section>
+
+      <!-- SECTION 2: CUDA TO ASCEND -->
+      <section class="card" id="sec-cuda-ascend">
+        <h2>2. 用你已懂的 CUDA，快速映射到昇腾 910B2 与九齿</h2>
+        <p class="sec-sub">AI Infra 换芯片不等于从零重学——底层都是“算力单元 + 片上高速缓存 + 片外大显存 + 异步流”。</p>
+
+        <table>
+          <thead>
+            <tr>
+              <th style="width:20%;">概念维度</th>
+              <th style="width:26%;">NVIDIA / CUDA（你已熟悉）</th>
+              <th style="width:28%;">华为昇腾 910B2 / CANN</th>
+              <th style="width:26%;">为什么比赛中要关心它？</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>片外大显存</strong></td>
+              <td>Global Memory (HBM)</td>
+              <td><strong>GM (HBM, 64 GB)</strong></td>
+              <td>模型权重（~16 GB）和 KV Cache 都放这里；Decode 阶段瓶颈主要是 HBM 带宽。</td>
+            </tr>
+            <tr>
+              <td><strong>片上高速缓存</strong></td>
+              <td>Shared Memory + Registers</td>
+              <td><strong>UB (Unified Buffer) + L0A/L0B/L0C</strong></td>
+              <td>做 Tiling（分块）的核心目的就是把数据搬进 UB 算完再写回，减少 HBM 读写。</td>
+            </tr>
+            <tr>
+              <td><strong>计算单元</strong></td>
+              <td>CUDA Core（标量/向量）+ Tensor Core（矩阵）</td>
+              <td><strong>Vector 单元</strong>（逐元素/规约）+ <strong>Cube 单元</strong>（矩阵乘/卷积）</td>
+              <td>GEMM/Conv 靠 Cube，LayerNorm/GELU/Softmax/Add 靠 Vector，两者可流水并行。</td>
+            </tr>
+            <tr>
+              <td><strong>异步执行队列</strong></td>
+              <td><code>cudaStream_t</code></td>
+              <td><code>aclrtStream</code></td>
+              <td>CPU 往流里发算子任务，NPU 异步执行；所以测时必须先 <code>syncStream()</code>！</td>
+            </tr>
+            <tr>
+              <td><strong>厂商预置算子库</strong></td>
+              <td>cuBLAS / cuDNN / FlashAttention</td>
+              <td><strong>ACLNN (<code>libopapi.so</code>) / ATB</strong></td>
+              <td>我们第 1 步补齐的 3 个基线算子就是调 ACLNN（最快建干净 Baseline）。</td>
+            </tr>
+            <tr>
+              <td><strong>手写底层核语言</strong></td>
+              <td>CUDA C++ (<code>.cu</code>)</td>
+              <td><strong>AscendC</strong>（由 <code>ccec</code> 编译）</td>
+              <td>贴近硬件，性能上限高，但手写繁琐且不能跨芯片复用。</td>
+            </tr>
+            <tr>
+              <td><strong>高层算子 DSL</strong></td>
+              <td>Triton（面向块编程）</td>
+              <td><strong>NineToothed（九齿，面向张量元编程 TOM）</strong></td>
+              <td>一次描述分块（arrangement）和块内计算（application），编译到 Triton / AscendC 等多后端。</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- SECTION 3: MINICPM-V DATAFLOW -->
+      <section class="card" id="sec-minicpmv">
+        <h2>3. MiniCPM-V-2_6 端到端推理全景：一张图是怎么变成回答文字的？</h2>
+        <p class="sec-sub">这是我们主攻的子题 2 模型。掌握这条链路上的每个模块、张量形状与调用算子，后面看 Profile 报告才不会发懵。</p>
+
+        <div class="pipeline">
+          <div class="pipe-step">
+            <div class="pipe-idx">1</div>
+            <div>
+              <div class="pipe-head">
+                <span class="pipe-title">图像动态切片与文本分词（Python CPU）</span>
+                <span class="shape-tag">pixel_values: [N_slice, 3, H, W]</span>
+                <span class="shape-tag">tgt_sizes: [N_slice, 2]</span>
+              </div>
+              <div class="pipe-body">
+                代码入口：<code>python/infinilm/processors/minicpmv_processor.py</code>。
+                高分辨率图会被切成最多 9 块子图 + 1 张缩略图（如 <code>448×448</code>），同时在文本 token 序列里为每块图插入 64 个占位 token，并用 <code>image_bound</code> 记录替换起止下标。
+              </div>
+            </div>
+          </div>
+
+          <div class="pipe-step">
+            <div class="pipe-idx">2</div>
+            <div>
+              <div class="pipe-head">
+                <span class="pipe-title">SigLIP Patch Embedding（把像素切成 Patch 向量）</span>
+                <span class="shape-tag">[N, 3, 448, 448] → [N, 1152, 32, 32] → [N, 1024, 1152]</span>
+                <span class="op-pill op-new">刚补齐：Convolution</span>
+                <span class="op-pill op-exist">Embedding / Add</span>
+              </div>
+              <div class="pipe-body">
+                代码入口：<code>csrc/models/minicpmv/siglip_vision.cpp</code>。
+                用一个 <code>kernel=14×14, stride=14</code> 的 2D 卷积把每块 <code>14×14×3</code> 像素直接映射为 1152 维向量，展平转置后加上 2D 位置编码（注意转置后张量非连续）。
+              </div>
+            </div>
+          </div>
+
+          <div class="pipe-step">
+            <div class="pipe-idx">3</div>
+            <div>
+              <div class="pipe-head">
+                <span class="pipe-title">SigLIP Vision Encoder（27 层视觉 Transformer）</span>
+                <span class="shape-tag">[N_slice, 1024, 1152]（16 heads, MLP 4304）</span>
+                <span class="op-pill op-new">刚补齐：LayerNorm ×55</span>
+                <span class="op-pill op-new">刚补齐：Gelu ×27</span>
+                <span class="op-pill op-hot">热点候选：Attention &amp; MLP</span>
+              </div>
+              <div class="pipe-body">
+                每层顺序：<code>LayerNorm → QKV Linear → Gemm(QKᵀ) → Softmax → Gemm(PV) → Out Proj → Add → LayerNorm → FC1 → Gelu → FC2 → Add</code>，最后再过 1 层 <code>post_layernorm</code>。
+                因为有 27 层且 <code>N_slice</code> 越大计算量线性增长，<strong>视觉编码通常是首字延迟（TTFT）的大头之一！</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="pipe-step">
+            <div class="pipe-idx">4</div>
+            <div>
+              <div class="pipe-head">
+                <span class="pipe-title">Resampler（跨注意力视觉压缩器）</span>
+                <span class="shape-tag">[N_slice, 1024, 1152] → [N_slice, 64, 3584]</span>
+                <span class="op-pill op-new">刚补齐：LayerNorm ×3</span>
+                <span class="op-pill op-exist">Gemm / Softmax / Add</span>
+              </div>
+              <div class="pipe-body">
+                代码入口：<code>csrc/models/minicpmv/resampler.cpp</code>。
+                如果直接把每张切片的 1024 个视觉 token 塞进 LLM，序列太长太慢；Resampler 用 <strong>64 个可学习 query</strong> 对 1024 个视觉特征做 Cross-Attention，顺便把维度从 1152 投影到 LLM 的 3584。
+              </div>
+            </div>
+          </div>
+
+          <div class="pipe-step">
+            <div class="pipe-idx">5</div>
+            <div>
+              <div class="pipe-head">
+                <span class="pipe-title">多模态拼接（<code>replace_embeddings</code>）</span>
+                <span class="shape-tag">inputs_embeds: [1, T_total, 3584]</span>
+                <span class="op-pill op-exist">Embedding / Copy</span>
+              </div>
+              <div class="pipe-body">
+                代码入口：<code>csrc/models/minicpmv/minicpmv_model.cpp</code>。
+                先查文本词表得到 <code>inputs_embeds</code>，再按 <code>image_bound</code> 把每张图的 64 个视觉向量逐段拷贝覆盖到对应位置。
+              </div>
+            </div>
+          </div>
+
+          <div class="pipe-step">
+            <div class="pipe-idx">6</div>
+            <div>
+              <div class="pipe-head">
+                <span class="pipe-title">Qwen2 LLM · Prefill 阶段（算力密集 Compute-bound）</span>
+                <span class="shape-tag">[1, T_total, 3584]（28 层, 28Q/4KV GQA, FFN 18944）</span>
+                <span class="op-pill op-exist">RMSNorm / RoPE / FlashAttnVarlen / SiluAndMul / Gemm</span>
+              </div>
+              <div class="pipe-body">
+                一次性并行处理全部图文 token，把每一层的 K、V 写入 KV Cache，最终算出第 1 个输出 token。
+                <strong>视觉编码 + Resampler + LLM Prefill = TTFT（首字延迟）</strong>。
+              </div>
+            </div>
+          </div>
+
+          <div class="pipe-step">
+            <div class="pipe-idx">7</div>
+            <div>
+              <div class="pipe-head">
+                <span class="pipe-title">Qwen2 LLM · Decode 阶段（访存密集 Memory-bound）</span>
+                <span class="shape-tag">每次 [1, 1, 3584] 自回归循环</span>
+                <span class="op-pill op-hot">热点候选：GEMV / RMSNorm / RoPE / Attention</span>
+              </div>
+              <div class="pipe-body">
+                每生成 1 个新 token，都要把 <strong>16 GB 权重 + KV Cache</strong> 从 HBM 完整读一遍，但只算 1 行向量！计算强度极低，瓶颈完全卡在 <strong>HBM 带宽 + 算子启动延迟</strong>。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: ENGINEERING CASES -->
+      <section class="card" id="sec-cases">
+        <h2>4. 实战复盘：我们已经攻克的 2 个真实 AI Infra 工程难题</h2>
+        <p class="sec-sub">这是目前最值钱的工程经验——记住它们的排错方法和设计原理，以后遇到任何新芯片/新框架都能套用。</p>
+
+        <h3>案例 A：为什么 Qwen2.5 最初在昇腾 910B2 上输出乱码？（<code>ascend-qwen2-decode.patch</code>）</h3>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>🔍 现象与定位方法（黄金排错法）</h4>
+            <p>同一权重、同一提示词，PyTorch NPU 回答正常，InfiniLM 却胡言乱语。</p>
+            <p><strong>怎么定位？</strong>不是瞎猜，而是做<strong>逐 token logits 对照</strong>：记录每一步输出的概率分布，发现<strong>第 0 步（Prefill）完全对，第 1 步（Decode）直接分歧并出现 NaN/Inf</strong>——瞬间锁定 bug 就在 Decode 阶段的 KV Cache 注意力算子！</p>
+          </div>
+          <div class="mini-card">
+            <h4>💡 根因与修复要点</h4>
+            <p>1. <strong>静默失败陷阱</strong>：静态缓存把整行 4096 传给 CANN <code>IncreFlashAttentionV4</code>（页上限仅 512），CANN 返回错误码，但 Release 模式编译掉了 <code>assert</code>，程序继续读未初始化垃圾内存！</p>
+            <p>2. <strong>布局不匹配</strong>：分页缓存 NHD 布局在 ACLNN 下需描述为 <code>[blocks, page, H]</code> 并规范化单 token query 步长。</p>
+            <p>3. <strong>铁律</strong>：以后所有 ACL 调用在 Release 模式也必须 <code>if (status != ACL_SUCCESS) throw</code>！</p>
+          </div>
+        </div>
+
+        <h3>案例 B：怎么给 <code>InfiniOps</code> 补齐缺失的昇腾算子？（<code>ascend-minicpmv-vision-ops.patch</code>）</h3>
+        <p>在第 1 步中，我们扫描了 <code>minicpmv</code> 全部 C++ 文件，发现昇腾缺少 <code>Convolution</code>、<code>Gelu</code> 和 <code>LayerNorm</code> 三个算子。把它们加进 <code>InfiniOps</code> 只需要理解 4 个核心机制：</p>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>1. 自动发现与派发机制</h4>
+            <p>在 <code>src/native/ascend/ops/&lt;op_name&gt;/kernel.h</code> 里特化 <code>Operator&lt;Op, Device::Type::kAscend&gt;</code> 后，CMake 会自动运行 <code>scripts/generate_wrappers.py</code> 扫描生成工厂与派发代码。</p>
+            <p>运行时引擎先调静态方法 <code>supports(...)</code> 判断是否支持该形状/精度/参数，再创建算子实例并缓存。</p>
+          </div>
+          <div class="mini-card">
+            <h4>2. ACLNN 两段式调用 + 可复用执行器</h4>
+            <p>ACLNN 每次执行分两步：① <code>GetWorkspaceSize</code>（构图、算临时显存大小、生成 <code>aclOpExecutor*</code>）；② 真正执行。</p>
+            <p>对于高频算子（如 58 次 <code>LayerNorm</code>、27 次 <code>Gelu</code>），调用 <code>aclSetAclOpExecutorRepeatable()</code> 缓存执行器，后续同形状调用只需 <code>aclSetInputTensorAddr</code> 换指针，大幅降低 CPU 调度开销！</p>
+          </div>
+          <div class="mini-card">
+            <h4>3. CANN 的两个关键坑</h4>
+            <p>• <strong>数据格式</strong>：通用算子用 <code>ACL_FORMAT_ND</code>，但 <code>aclnnConvolution</code> 强制要求 4D 输入/权重/输出用 <code>ACL_FORMAT_NCHW</code>（3D 用 <code>NCL</code>，5D 用 <code>NCDHW</code>）。</p>
+            <p>• <strong>临时输出缓冲</strong>：<code>aclnnLayerNorm</code> 即使在推理时也需要 <code>mean</code> / <code>rstd</code> 输出张量；我们直接从 <code>WorkspacePool</code> 顺带划出 256 字节对齐的一段显存给它，避免每次 <code>aclrtMalloc</code>。</p>
+          </div>
+          <div class="mini-card">
+            <h4>4. 为什么单测要测“同一形状连续两次不同地址”？</h4>
+            <p>如果可复用执行器的指针重绑定写错索引（比如漏绑了 <code>bias</code> 或 <code>out</code>），第 1 次调用会侥幸通过，但第 2 次调用换了新张量地址就会读旧数据或写错地方！</p>
+            <p>所以我们构造了 14 组 BF16 测试，全部做了跨缓冲区双次调用，最终 <code>Conv</code>/<code>LayerNorm</code> 与 PyTorch NPU <strong>误差 0.000000（逐 bit 一致）</strong>，<code>Gelu</code> 对齐 CPU FP32 误差仅 <code>0.000015</code>。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5: BASELINE (FROZEN) & BEFORE/AFTER -->
+      <section class="card" id="sec-baseline">
+        <h2>5. 端到端图文基线（已冻结） &amp; 优化前后核心成绩单 <span class="nav-badge b-done" style="font-size:12px;">Phase 2 + 3 已完成</span></h2>
+        <p class="sec-sub">已正式锁定 <strong>子题 2（MiniCPM-V-2_6）</strong>。以下为 Ascend 910B2 单卡在<strong>完全相同模型、相同图片（<code>radar_final.png</code> <code>1822×1314</code>）、相同提示词、相同 Paged KV Cache（<code>64×256</code>，<code>prefix_caching=False</code>，<code>ignore_eos=True</code>，1 次 warmup + 5 次实测中位数）</strong>下的优化前后实测对比。</p>
+
+        <div class="callout good">
+          <strong>✅ 端到端正确性全链路验证通过：</strong>
+          ① 冻结 Baseline 纯贪心（<code>repetition_penalty=1.0</code>）下中文 64 token <strong>63/64 逐字对齐 PyTorch NPU</strong>；
+          ② 优化后 <code>MiniCPM-V-2_6</code> 贪心输出与冻结基线高度一致（图表内容及 <code>Hallusion Bench</code>、<code>MathVista</code>、<code>AI2D</code> 等全部标注准确复现）；
+          ③ 视觉 <code>FlashAttnWithKvcache</code> vs CPU FP32 参考 <code>max_err = 0.000383</code>，九齿 <code>RoPE</code> <code>max_err = 0.000000</code>；
+          ④ <code>Qwen2.5-0.5B</code> 静态+分页回归 <strong>42/42 全通过</strong>（余弦相似度 <code>0.9997–0.9999</code>），<code>ninetoothed</code> 官方后端测试 <strong>2/2 PASS</strong>。
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>评测指标（Ascend 910B2 单卡, BF16, 5 次中位数）</th>
+              <th>Baseline · 64 / 128 tok</th>
+              <th>Phase 3 优化后 · 64 / 128 tok</th>
+              <th>提升幅度（vs Baseline）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>端到端总耗时 Total (ms)</strong></td>
+              <td>1866.66 / 2997.51 ms</td>
+              <td><strong>1391.90 / 2300.69 ms</strong></td>
+              <td><strong>1.34× / 1.30×</strong>（纯 NPU <strong>1.42× / 1.34×</strong>）</td>
+            </tr>
+            <tr>
+              <td>CPU 预处理（动态切片 + 分词）</td>
+              <td>275.69 / 266.72 ms</td>
+              <td>270.45 / 264.93 ms</td>
+              <td>—（CPU 侧，非 NPU 算子）</td>
+            </tr>
+            <tr>
+              <td><strong>TTFT（Step 0：SigLIP + Resampler + LLM Prefill）</strong></td>
+              <td>472.20 / 472.31 ms</td>
+              <td><strong>234.19 / 236.15 ms</strong></td>
+              <td><strong>2.02× / 2.00×（耗时腰斩 -50.4%！）</strong></td>
+            </tr>
+            <tr>
+              <td><strong>LLM Decode 总耗时</strong></td>
+              <td>1118.90 / 2253.05 ms</td>
+              <td><strong>886.08 / 1800.94 ms</strong></td>
+              <td><strong>1.26× / 1.25×（128 tok 省 452 ms）</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Decode 单步耗时 TPOT / 吞吐</strong></td>
+              <td>17.76 ms (56.31) / 17.74 ms (56.37 tok/s)</td>
+              <td><strong>14.06 ms (71.10) / 14.18 ms (70.52 tok/s)</strong></td>
+              <td><strong>+26.3% / +25.1%</strong>（非 GEMV 开销砍掉 <strong>61.7%</strong>）</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>🔬 用 AI Infra 的 Roofline 思维算一笔账（为什么还有 30%–45% 优化空间？）</h3>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>📐 物理带宽极限估算（Decode 阶段）</h4>
+            <p>• <code>MiniCPM-V-2_6</code> 的 LLM 主干（Qwen2-7B 架构）BF16 权重约 <strong>15.2 GB</strong>；Ascend 910B2 理论 HBM 带宽约 <strong>1.6 TB/s</strong>（有效带宽约 1.1–1.3 TB/s）。</p>
+            <p>• 读完一遍权重的<strong>物理理论极限</strong> = <code>15.2 GB / 1.6 TB/s ≈ 9.5 ms/tok</code>（有效带宽极限约 <strong>12–13 ms/tok</strong>，约 80 tok/s）。</p>
+            <p>• 我们实测 Baseline 是 <strong>17.74 ms/tok（56.37 tok/s）</strong>——也就是说，每生成 1 个 token 有 <strong>5–8 ms（约 30%–45%）的额外开销</strong>被浪费在非权重搬运上！</p>
+          </div>
+          <div class="mini-card">
+            <h4>🎯 这 5–8 ms 去哪了？（Phase 3 `msprof` 重点抓捕对象）</h4>
+            <p>1. <strong>非融合 Memory-bound 小算子</strong>：每层 <code>RMSNorm</code>、<code>Residual Add</code>、<code>RoPE</code>、<code>SiLU+Mul</code>、<code>KV Cache 拷贝</code> 反复读写 HBM。</p>
+            <p>2. <strong>Host 调度与 Kernel Launch 开销</strong>：28 层 × 每层十几个算子，当前 <code>enable_graph=False</code>（eager 模式）导致大量 CPU 下发气泡。</p>
+            <p>3. <strong>TTFT 里的 472 ms</strong>：SigLIP 27 层 <code>LayerNorm + Gemm + Softmax + Gelu</code> 和 Resampler 到底占了多少？下一步跑 <code>msprof</code> 立刻给出精确算子榜单！</p>
+          </div>
+        </div>
+
+        <h3>📝 Phase 2 顺手记下的 3 个真实排错细节（防以后踩坑）</h3>
+        <div class="callout">
+          1. <strong><code>MiniCPMVProcessor</code> 要求分页缓存</strong>：静态 KV Cache 下 <code>block_tables</code> 是空嵌套列表 <code>[[]]</code>，会触发 <code>from_list</code> 报错；必须启用 <code>--enable-paged-attn --num-blocks 64 --block-size 256</code>。<br />
+          2. <strong>对照参考时必须对齐隐藏解码超参</strong>：官方 <code>modeling_minicpmv.py</code> 在 <code>sampling=False</code> 时默认带 <code>repetition_penalty=1.2</code>，不手动设为 <code>1.0</code> 会把重复词惩罚掉导致假分歧。<br />
+          3. <strong>Python API 与 CLI 设备名差异</strong>：命令行参数 <code>--device ascend</code> 内部会映射为 <code>device="npu"</code>，直接调 <code>LLM(...)</code> 时应传 <code>device="npu"</code>。
+        </div>
+      </section>
+
+      <!-- SECTION 6: NINETOOTHED STRATEGY & PHASE 3B RESULTS -->
+      <section class="card" id="sec-ninetoothed">
+        <h2>6. `msprof` 硬件热点剖析 &amp; 九齿端到端闭环优化 <span class="nav-badge b-done" style="font-size:12px;">Phase 3A + 3B 已完成</span></h2>
+        <p class="sec-sub">通过 CANN <code>msprof</code> 精准剖析，我们完成了从<strong>九齿编译器后端升级 → InfiniOps 昇腾接入 → 视觉融合与巨页修复 → 零同步解码 → 纯 AIVEC 编译消障</strong>的完整 AI Infra 闭环优化。</p>
+
+        <h3>🔍 <code>msprof</code> 实测热点榜单（单次 64-tok 请求，<code>radar_final.png</code> 10 块切片）</h3>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>⚡ TTFT 阶段（NPU 墙钟 422 ms，忙碌度 94.1%）</h4>
+            <p><strong>惊人发现：52.6%（~209 ms）全浪费在未融合的 SigLIP 视觉注意力！</strong></p>
+            <p>• <code>BatchMatMulV3</code>（160×1026×72, QKᵀ &amp; PV）：<strong>91.6 ms (23.1%)</strong></p>
+            <p>• <code>MatMulV3</code>（SigLIP MLP fc2）：<strong>79.5 ms (20.0%)</strong></p>
+            <p>• <code>SoftmaxV2</code>（160×1026×1026）：<strong>35.4 ms (8.9%)</strong></p>
+            <p>• <code>Muls</code>（独立缩放 337 MB 矩阵！）：<strong>35.4 ms (8.9%)</strong></p>
+            <p>• <code>Cast</code> + <code>AsStrided/Transpose</code>：<strong>47.0 ms (11.8%)</strong></p>
+            <p><em>对照</em>：28 层 LLM Prefill 融合注意力仅花了 <strong>7.75 ms (2.0%)</strong>！</p>
+          </div>
+          <div class="mini-card">
+            <h4>🐢 Decode 阶段（63 tok：墙钟 1341 ms，纯 NPU 837 ms）</h4>
+            <p><strong>两大真相：37.6%（504 ms）是纯 Host 空闲气泡 + 88.7% NPU 算力在 GEMV！</strong></p>
+            <p>• NPU 忙碌度仅 <strong>62.4%</strong>：单请求发射 <strong>23,311 个 kernel（370 次/tok！）</strong></p>
+            <p>• 大量 2–7 µs 小算子（<code>InplaceAddRmsNorm</code>×56、<code>GatherV3</code>×56、<code>Add</code>×28、<code>SwiGlu</code>×28、<code>RoPE</code>×28）每个都被 ~20 µs CPU 下发延迟拖慢。</p>
+            <p>• <code>MatMulV2</code>（M=1 GEMV，113 次/tok）：<strong>742 ms（88.7% NPU 算力）</strong>，有效带宽已达 ~1.29 TB/s。</p>
+            <p>• 探测验证：<code>--pre-transpose</code> 仅快 1.7%；<code>--enable-graph</code> 因分页解码 <code>capture_safe=false</code> 断开未能提速。</p>
+          </div>
+        </div>
+
+        <h3>🛠️ 源码级重磅发现：为什么上游九齿 AscendC 后端目前慢？</h3>
+        <div class="callout warn">
+          翻看 <code>src/ninetoothed/src/ninetoothed/backends/emitters/ascendc.py</code> 发现两个根本瓶颈（这正是我们做<strong>编译器优化</strong>的绝佳突破口！）：<br />
+          1. <strong>单核封印（<code>"physical_blocks": 1</code>）</strong>：硬编码 <code>&lt;&lt;&lt;1, nullptr, stream&gt;&gt;&gt;</code>，910B2 有 <strong>48 个 AIV 向量核</strong>，它只用了 1 个！<br />
+          2. <strong>逐元素 2 字节同步 DMA</strong>：每次 <code>nt_scalar_load/store</code> 都要发一次 <code>SetFlag → DataCopyPad(2 bytes) → WaitFlag</code>！改成<strong>多核并行 + 整块 Tile 一次性 DMA 到 UB + AscendC Vector 向量计算</strong>，单核内即可释放 <strong>百倍到千倍</strong> 的编译器提速！<br />
+          3. <strong><code>InfiniOps</code> 昇腾九齿空白</strong>：目前 <code>WITH_NINETOOTHED</code> 只接了 NVIDIA（<code>caller="cuda"</code>），补通 <code>kAscend</code> 接入就是极硬核的社区贡献。
+        </div>
+
+        <h3>🚀 Phase 3A 重大突破：九齿 AscendC 编译器多核向量化实测战果 <span class="nav-badge b-done" style="font-size:11px;">已完成 · 补丁已备份</span></h3>
+        <div class="callout good">
+          我们在 <code>src/ninetoothed/backends/emitters/ascendc_vec.py</code> 新增了一套<strong>通用编译器向量化 Lowering Pass</strong>（并带运行时安全守卫与标量回退），把上游“单核 + 逐元素 2 字节 DMA”升级为：<strong>48 个 AIV 核网格跨步并行 + 整块 <code>DataCopyPad</code> 搬运到片上 UB + AscendC Vector 向量计算 + 标准 C ABI <code>launch_*</code></strong>（补丁：<code>ninetoothed-ascendc-vectorized.patch</code>）。
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>BF16 算子与典型形状（Ascend 910B2）</th>
+              <th>上游九齿（单核标量）</th>
+              <th>升级后九齿（48 核向量化）</th>
+              <th>对比 ACLNN / 精度结论</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Add</strong>（<code>n = 73,728</code>，C 直调）</td>
+              <td>30.391 ms</td>
+              <td><strong>0.0065 ms</strong>（提速 <strong>4,675×</strong>）</td>
+              <td>比 ACLNN 快 <strong>1.73×</strong>；11.8M 元素实测带宽 <strong>1,435 GB/s</strong></td>
+            </tr>
+            <tr>
+              <td><strong>RmsNorm</strong>（Decode <code>1×3584</code> / Prefill <code>702×3584</code>）</td>
+              <td>单核标量（极慢）</td>
+              <td><strong>7.7 µs</strong> / <strong>18.0 µs</strong></td>
+              <td><code>max_err = 0.000000</code>；Prefill 比 ACLNN（27.1 µs）快 <strong>1.51×</strong></td>
+            </tr>
+            <tr>
+              <td><strong>LayerNorm</strong>（SigLIP / Resampler 常见形状）</td>
+              <td>上游 <code>__ubuf__ NtBFloat16</code> 编译失败</td>
+              <td><strong>编译通过 · 向量化执行</strong></td>
+              <td>较 ACLNN 快 <strong>1.2×–2.1×</strong>，数值对齐</td>
+            </tr>
+            <tr>
+              <td><strong>Gelu</strong>（<code>tanh</code> / <code>none</code>）</td>
+              <td>单核标量</td>
+              <td><strong>编译通过 · 向量化执行</strong></td>
+              <td>BF16 数值全通过</td>
+            </tr>
+            <tr>
+              <td><strong>ScaledSoftmax</strong>（<code>[164160, 1026]</code> 1.68 亿元素）</td>
+              <td>上游 <code>__ubuf__ NtBFloat16</code> 编译失败</td>
+              <td><strong>编译通过 · 向量化执行</strong></td>
+              <td>1.68 亿元素 <code>max_err = 0.000008</code>，为融合 SigLIP 注意力铺路</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>🧠 编译器排错实战笔记（这段非常值得你细读！）</h3>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>1. 寄存器/UB 槽位活跃度（Liveness）陷阱</h4>
+            <p>如果编译器把 <code>tensor.cast</code> 做成零拷贝别名（两个 SSA 变量共用同一块 UB 物理槽位），但 Liveness 分析只按 SSA 名字释放，就会在别名还在使用时把槽位覆写！改为按<strong>物理槽位 ID（<code>slot_last_use</code>）</strong>追踪生命期后彻底根治。</p>
+          </div>
+          <div class="mini-card">
+            <h4>2. MTE 硬件对齐规则 &amp; 上游 <code>__ubuf__</code> 坑</h4>
+            <p>• <strong>MTE 507015 报错</strong>：当列宽不是 32B 倍数（如 <code>cols=1026</code>）时，<code>DataCopyPad</code> 的 <code>rightPadding</code> 超过 16 元素会触发 MTE 非法指令；因为后续 <code>ReduceSum/Max</code> 已按精确 <code>nt_cols</code> 归约，设 <code>rightPadding=0</code> 既合法又省带宽。<br />• <strong>上游标量回退坑</strong>：上游 <code>NtBFloat16</code> 不能放进 <code>__ubuf__</code> 标量栈，双归约算子（LayerNorm/Softmax）会编不过；在标量路径里排除 <code>NtBFloat16</code> 进 <code>__ubuf__</code> 后回退路径也恢复健康。</p>
+          </div>
+        </div>
+
+        <h3>🏆 Phase 3B 端到端闭环落地：4 大硬核 AI Infra 实战发现 <span class="nav-badge b-done" style="font-size:11px;">全部验证通过 · 补丁已备份</span></h3>
+        <p>把九齿算子真正接进 <code>InfiniOps</code> 并跑在 <code>MiniCPM-V-2_6</code> 上，远不是“编过就行”。这一阶段我们接连攻克了 4 个教科书级别的底层系统工程难题——每一条都可以直接写进中期报告与答辩 PPT：</p>
+
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>1. 九齿 v2 编译器 + <code>dav-c220-vec</code> 纯 AIVEC 破壁</h4>
+            <p>• <strong>编译器升级</strong>：新增 <strong>2-stage 乒乓双缓冲</strong>（MTE2 搬数 / Vector 计算 / MTE3 写回流水线重叠）、2D 列分块外循环（避免 bias 反复重读，<code>BiasAdd 2D</code> 提速 <strong>15.6×</strong>）、小张量自适应缩核、多行 UB 批归约（8 行/批）、以及低精度 BF16 <code>erf</code> 11 指令快速路径（误差 <code>&lt; 3.5e-4</code> 远小于 BF16 1 ULP）。</p>
+            <p>• <strong>重磅硬件发现（<code>MIX_AIC</code> 调度屏障）</strong>：消融实验时发现，默认 <code>--cce-aicore-arch=dav-c220</code> 会把九齿核编成 <code>MIX_AIC</code>（Cube+Vector 混合核），每次与 <code>MatMulV2</code>（<code>AI_CORE</code>）交替都要白付 <strong><code>1.0–3.0 µs</code> 硬件任务切换屏障</strong>（每 token 140 次 ≈ 白耗 <code>0.31 ms/tok</code>）！改用 <code>--cce-aicore-arch=dav-c220-vec</code> 编译为纯 AIVEC 后，核间 wait 直接归零至 <strong><code>0.00–0.09 µs</code></strong>！</p>
+          </div>
+          <div class="mini-card">
+            <h4>2. 单编译单元（Single-TU）零依赖链接进 <code>libinfiniops.so</code></h4>
+            <p>• <strong>CANN 链接坑</strong>：多个 <code>.ascendc</code> 分别用 <code>ccec</code> 编译链接会报 <code>multiple definition of 'g_tilingKey'</code>（由 CANN <code>kernel_operator.h</code> 定义）。</p>
+            <p>• <strong>优雅解法</strong>：<code>InfiniOps/src/ninetoothed/ascend/generate.py</code> 把全部九齿生成核合并为单个编译单元 + SHA-256 增量缓存，10 秒编译为一个 <code>.o</code> 直接链入 <code>libinfiniops.so</code>（0 额外 <code>.so</code>，公共接口 0 改动），并在 <code>operator.h</code> 用编译期 <code>if constexpr</code> 优先派发 Ascend slot-9（支持 <code>INFINI_OPS_DISABLE_NINETOOTHED=1</code> 一键消融开关）。</p>
+            <p>• 共注册 <strong>8 个九齿算子</strong>（<code>Add / RmsNorm / FusedAddRmsNorm / LayerNorm / Gelu / SiluAndMul / Softmax / RotaryEmbedding</code>）+ 九齿 QKV 打包核，在精确模型形状上全线跑赢 ACLNN（见下表）。</p>
+          </div>
+          <div class="mini-card">
+            <h4>3. 视觉 FlashAttention + <strong>5.85× 巨页（HugePage）TLB 悬崖</strong></h4>
+            <p>• 给昇腾 <code>FlashAttnWithKvcache</code> 扩展非因果视觉 MHA 路径（九齿 strided QKV 打包 + <code>aclnnPromptFlashAttentionV3</code>，vs CPU FP32 误差 <strong><code>0.000383</code></strong>），并在 <code>siglip_vision.cpp</code> 启用。</p>
+            <p>• <strong>5.85× 惊天排错</strong>：刚接入时 27 层视觉注意力竟然跑了 <code>293.8 ms</code>，而独立单测只要 <code>50.2 ms</code>！逐行排查定位到 <code>InfiniOps</code> 的 <code>WorkspacePool</code> 用了 <code>ACL_MEM_MALLOC_NORMAL_ONLY</code>（4 KB 普通页），在 151 MB 注意力临时显存上引发剧烈 MMU TLB 抖动；改为 <strong><code>ACL_MEM_MALLOC_HUGE_FIRST</code>（2 MB 巨页）</strong>后，27 层耗时瞬间从 <strong><code>293.8 ms → 50.5 ms</code>（暴提 5.85×！）</strong>，直接把 TTFT 砍半！</p>
+          </div>
+          <div class="mini-card">
+            <h4>4. 消除每 token 28 次 <code>aclrtSynchronizeStream</code> 同步墙</h4>
+            <p>• 追查 Decode 阶段 37.6% Host 气泡的根因，发现原生昇腾分页 <code>FlashAttnWithKvcache::MakeSeqLengths</code> 竟然在<strong>每一层（每 token 28 次！）</strong>都调用 <code>aclrtMemcpyAsync(D2H) + aclrtSynchronizeStream(stream)</code> 去把设备端 <code>cache_seqlens</code> 拷回 CPU，把异步发射流水线彻底打断！</p>
+            <p>• 在 <code>infer_engine.cpp</code> 提前于 CPU 侧拍快照保存标量 <code>first_total_sequence_length</code>，通过 <code>paged_attn.cpp</code> 经既有 <code>int64_t</code> 标量接口直传，实现 <strong>0 次流同步/token</strong>！</p>
+          </div>
+        </div>
+
+        <h3>⚡ Phase 3B 精确模型形状单算子 A/B 战绩（<code>InfiniOps::Op::Call</code> 实测，BF16，<code>dav-c220-vec</code>）</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>算子与 <code>MiniCPM-V-2_6</code> 精确形状</th>
+              <th>调用频次</th>
+              <th>原生 ACLNN</th>
+              <th>九齿 AscendC (slot-9)</th>
+              <th>单算子加速比</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>RotaryEmbedding</strong> <code>[1, 32, 128]</code>（8 核按头并行）</td>
+              <td>28× / Decode tok</td>
+              <td>27.07 µs</td>
+              <td><strong>3.75 µs</strong>（<code>max_err=0.000000</code>）</td>
+              <td><strong>7.22×</strong>（省 3,528 次 GatherV3）</td>
+            </tr>
+            <tr>
+              <td><strong>FusedAddRmsNorm</strong> <code>[1, 1, 3584]</code></td>
+              <td>56× / Decode tok</td>
+              <td>6.74 µs</td>
+              <td><strong>3.74 µs</strong></td>
+              <td><strong>1.80×</strong></td>
+            </tr>
+            <tr>
+              <td><strong>SiluAndMul</strong> <code>[1, 1, 37888] → [1, 1, 18944]</code></td>
+              <td>28× / Decode tok</td>
+              <td>5.60 µs</td>
+              <td><strong>3.58 µs</strong></td>
+              <td><strong>1.57×</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Gelu (none)</strong> <code>[10, 1026, 4304]</code></td>
+              <td>27× / TTFT</td>
+              <td>305.13 µs</td>
+              <td><strong>208.38 µs</strong></td>
+              <td><strong>1.46×</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Add Bias (Decode)</strong> <code>[1, 4608] + [4608]</code></td>
+              <td>28× / Decode tok</td>
+              <td>5.51 µs</td>
+              <td><strong>4.09 µs</strong></td>
+              <td><strong>1.35×</strong></td>
+            </tr>
+            <tr>
+              <td><strong>RotaryEmbedding (Prefill)</strong> <code>[689, 32, 128]</code></td>
+              <td>28× / TTFT</td>
+              <td>69.54 µs</td>
+              <td><strong>54.27 µs</strong>（<code>max_err=0.000000</code>）</td>
+              <td><strong>1.28×</strong></td>
+            </tr>
+            <tr>
+              <td><strong>LayerNorm</strong> <code>[10, 1026, 1152]</code></td>
+              <td>55× / TTFT</td>
+              <td>122.36 µs</td>
+              <td><strong>100.85 µs</strong></td>
+              <td><strong>1.21×</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Add Bias (TTFT)</strong> <code>[10, 1026, 4304] + [4304]</code></td>
+              <td>27× / TTFT</td>
+              <td>78.15 µs</td>
+              <td><strong>69.96 µs</strong></td>
+              <td><strong>1.12×</strong></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>📊 三组严格消融实验（证明每一项优化的独立净贡献）</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>实验配置（同机器 / 同脚本 / 5 次中位数）</th>
+              <th>64 tok：Total / TTFT / Decode（吞吐）</th>
+              <th>128 tok：Total / TTFT / Decode（吞吐）</th>
+              <th>说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>(A) 冻结 Baseline</strong>（原生 ACLNN 未融合）</td>
+              <td>1866.66 / 472.20 / 1118.90 ms（56.31 tok/s）</td>
+              <td>2997.51 / 472.31 / 2253.05 ms（56.37 tok/s）</td>
+              <td>原始参照基准</td>
+            </tr>
+            <tr>
+              <td><strong>(B) 视觉融合 + 巨页 + 零同步</strong>（<code>DISABLE_NINETOOTHED=1</code>）</td>
+              <td>1422.15 / 238.47 / 907.41 ms（69.43 tok/s）</td>
+              <td>2343.90 / 240.28 / 1836.67 ms（69.15 tok/s）</td>
+              <td>关闭九齿，验证系统侧净收益</td>
+            </tr>
+            <tr>
+              <td><strong>(C) 完整九齿 (<code>dav-c220-vec</code>) + (B)</strong></td>
+              <td><strong>1391.90 / 234.19 / 886.08 ms（71.10 tok/s）</strong></td>
+              <td><strong>2300.69 / 236.15 / 1800.94 ms（70.52 tok/s）</strong></td>
+              <td><strong>纯九齿再提速 TTFT -4.2 ms / Decode -0.34 ms/tok / 少 3,528 次 Launch！</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- SECTION 7: QUIZ & CHEATSHEET -->
+      <section class="card" id="sec-quiz">
+        <h2>7. 自我检验（防遗忘复习） &amp; 常用命令速查</h2>
+        <p class="sec-sub">隔几天回头看时，试着先在心里回答下面 5 个问题，再点开核对，确保真正内化。</p>
+
+        <div class="qa-item">
+          <button class="qa-q"><span>Q1. 为什么我们要先用 C++ 调 ACLNN 补齐 3 个算子，而不是直接用九齿写？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            因为赛题 1-1 要求<strong>“优化前后的端到端性能对比”</strong>。先用厂商官方标准库（ACLNN）让模型完整跑通并通过正确性校验，拿到干净、客观的 Baseline；之后再用九齿做算子替换/融合或编译器优化，端到端加速比才有说服力。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span>Q2. 静态 KV Cache 和分页 KV Cache（PagedAttention）有什么区别？为什么当时 910B2 会出错？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            静态 KV Cache 预先给每个请求分配一整块连续显存（如长度 4096），容易造成显存碎片；分页 KV Cache 类似操作系统的虚拟内存分页，把 KV 切成固定大小的 Block（如每页 256 token）按需分配并用 <code>block_table</code> 索引。当时出错是因为静态路径把整块 4096 当成“1 页”传给了页上限为 512 的 CANN 融合算子，且 Release 下 <code>assert</code> 被移除导致静默读脏数据。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span>Q3. 为什么 ACLNN 要分 <code>GetWorkspaceSize</code> 和 <code>Execute</code> 两段？Repeatable Executor 省了什么？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            第一段根据张量形状和数据类型决定内部算子切分方案并计算需要多少临时显存（workspace）；第二段才真正往 NPU 流里发射核函数。因为推理时很多层输入形状完全相同，把第一段产生的执行器标记为 Repeatable 缓存起来，后续只需更新显存指针，省掉了反复构图和 CPU 调度开销。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span>Q4. MiniCPM-V 里 Resampler 的作用是什么？如果去掉它会怎样？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            每张 <code>448×448</code> 图像切片经过 SigLIP 后会变成 <code>32×32 = 1024</code> 个视觉 token，如果切 9 块就是近万个 token，直接送进 LLM 会让 Prefill 显存和注意力计算量爆炸。Resampler 用 64 个可学习 query 做 Cross-Attention，把每块切片的 1024 个 token 压缩成 64 个并投影到 LLM 的 3584 维空间。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span>Q5. 为什么 Decode 阶段是 Memory-bound？这和我们用九齿做算子融合有什么关系？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            Decode 每次只算 1 个新 token（batch=1），但每层都要把完整的权重矩阵和历史 KV Cache 从 HBM 搬进片上，算术强度（FLOPs / Byte）远低于芯片的 Roofline 拐点，芯片算力大部分时间在“等数据搬运”。把相邻算子融合后，中间结果留在片上 UB/寄存器里直接消费，不用写回 HBM 再读出，直接削减瓶颈处的访存量。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span>Q6. 为什么九齿核用 <code>dav-c220</code> 编译会拖慢端到端，改成 <code>dav-c220-vec</code> 后立刻快了 0.34 ms/tok？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            昇腾 910B 采用 AIC（Cube 矩阵核）与 AIV（Vector 向量核）分离架构。用 <code>--cce-aicore-arch=dav-c220</code> 编译会把核函数打包为 <code>MIX_AIC</code>（混合任务），每当它和 <code>MatMulV2</code>（<code>AI_CORE</code>）交替执行时，硬件任务调度器都要插入 <code>1.0–3.0 µs</code> 的模式切换屏障；而每 token 有 140 次向量核调用，累积白耗约 <code>0.31 ms/tok</code>。改为 <code>--cce-aicore-arch=dav-c220-vec</code> 编译为纯 AIVEC 后，核间等待降至 <code>0.00–0.09 µs</code>，纯九齿优势瞬间释放。
+          </div>
+        </div>
+
+        <div class="qa-item">
+          <button class="qa-q"><span>Q7. 为什么 <code>WorkspacePool</code> 改一行 <code>HUGE_FIRST</code> 能让视觉注意力快 5.85×？为什么 <code>MakeSeqLengths</code> 同步会打爆 Decode？</span><span class="qa-arrow">▼</span></button>
+          <div class="qa-a">
+            ① <strong>巨页 TLB 悬崖</strong>：27 层 SigLIP FlashAttention 需要 151 MB 临时 workspace。使用 4 KB 普通页需要近 <strong>38,656 个页表项</strong>，远超 NPU MMU 的 TLB 缓存容量，引发大量页表回溯（Page Walk）拖慢到 293.8 ms；改为 2 MB 巨页（<code>ACL_MEM_MALLOC_HUGE_FIRST</code>）后仅需 <strong>76 个页表项</strong>，TLB 全命中，直接降至 50.5 ms（5.85×）。<br />
+            ② <strong>流同步气泡</strong>：GPU/NPU 靠 CPU 提前异步发射（enqueue）算子来隐藏调度延迟。原生分页解码每层做一次 <code>D2H + aclrtSynchronizeStream</code>，等于每 token 强行把 CPU-NPU 流水线清空 28 次；改为 CPU 侧直传标量 <code>cache_seqlens</code> 后实现 0 同步，Decode 吞吐一口气从 56.3 跃升到 71.1 tok/s。
+          </div>
+        </div>
+
+        <h3>远端工作目录与常用命令速查（<code>/data/infinitensor-upstream</code>）</h3>
+<pre><code># 1. 查看 NPU 与磁盘状态
+npu-smi info
+df -h /data
+
+# 2. 一键运行 Qwen2.5 42/42 回归验证（静态 + 分页）
+cd /data/infinitensor-upstream
+bash verify-upstream.sh
+
+# 3. 单独复现视觉 3 算子 + 视觉 FlashAttention 数值校验
+.venv/bin/python logs/verify-minicpmv-vision-ops.py
+./logs/verify-vision-fa
+
+# 4. 运行 NineToothed AscendC 官方后端测试（2/2 PASS）
+.venv/bin/pytest -v src/ninetoothed/tests/test_ascendc_backend.py
+
+# 5. 一键复现 MiniCPM-V-2_6 端到端基准（默认开九齿 / 关九齿消融）
+.venv/bin/python -u logs/bench-minicpmv-baseline.py
+INFINI_OPS_DISABLE_NINETOOTHED=1 .venv/bin/python -u logs/bench-minicpmv-baseline.py
+
+# 6. 本地已备份的 3 仓库干净补丁 + 3 组基准 JSON（SHA-256 已校验）：
+#    ninetoothed-ascendc-vectorized.patch | infiniops-ascend-full.patch | infinilm-ascend-minicpmv-opt.patch
+#    minicpmv-baseline-ascend.json | minicpmv-ablation-nont-ascend.json | minicpmv-opt-ascend.json
+# ⚠️ 运维铁律：魔力方舟关机超过 36 小时会自动销毁 /data，停机前务必确认全部产物已备份本地！</code></pre>
+
+        <h3>手册更新记录</h3>
+        <div class="changelog">
+          <div class="cl-entry"><span class="cl-date">2026-12-02 (v1.4)</span><strong>Phase 3B 全链路打穿！</strong>九齿编译器升级至 v2 + <code>dav-c220-vec</code> 纯 AIVEC 编译（解决 <code>MIX_AIC</code> 1.2 µs 调度屏障）、单编译单元零依赖接入 <code>InfiniOps</code> 注册 8 个九齿算子（<code>RoPE T=1</code> 7.22×、<code>FusedAddRmsNorm</code> 1.80×、<code>SiluAndMul</code> 1.57×、<code>Gelu</code> 1.46×）、修复 <code>WorkspacePool</code> 5.85× 巨页 TLB 悬崖并启用视觉 FlashAttention、消除分页解码每 token 28 次流同步。端到端实测 <strong>TTFT 472 → 234 ms（2.02×）</strong>、<strong>Decode 56.3 → 71.1 tok/s（+26.3%）</strong>、64/128 tok 总耗时提速 <strong>1.34× / 1.30×</strong>；完成 3 组消融实验、<code>Qwen2.5</code> 42/42 回归与九齿 pytest 2/2 验证，3 仓库干净补丁全部备份回本地；新增 Q6/Q7 自测题。</div>
+          <div class="cl-entry"><span class="cl-date">2026-12-02 (v1.3)</span>完成 Phase 3A 九齿 AscendC 编译器升级（<code>ascendc_vec.py</code> + <code>ascendc.py</code>）：实现 48 核 AIV + 整块 <code>DataCopyPad</code> UB + AscendC Vector 向量化，实测 <code>Add</code> 较上游提速 <strong>4,675×</strong>（较 ACLNN 快 1.73×、带宽 1,435 GB/s），<code>RmsNorm</code>/<code>LayerNorm</code>/<code>Gelu</code>/<code>ScaledSoftmax</code> 5 算子编译与精度全部通过；补充编译器 Liveness、MTE 对齐与 <code>__ubuf__</code> 实战排错笔记。</div>
+          <div class="cl-entry"><span class="cl-date">2026-12-02 (v1.2)</span>完成 <code>msprof</code> 硬件热点剖析：定位 TTFT 52.6%（209 ms）卡在未融合 SigLIP 注意力、Decode 37.6%（504 ms）为 Host 调度气泡、88.7% NPU 算力在 <code>MatMulV2</code>；源码级定位九齿 AscendC 后端单核（<code>physical_blocks=1</code>）+ 逐元素 2 字节同步 DMA 瓶颈，确定 Phase 3 三路攻坚计划。</div>
+          <div class="cl-entry"><span class="cl-date">2026-12-02 (v1.1)</span>完成 Phase 2：拉取 <code>MiniCPM-V-2_6</code> 权重并跑通昇腾 910B2 端到端图文推理，中文 63/64 token 与纯贪心 PyTorch NPU 对齐，正式锁定子题 2；填入 64/128 tok 冻结基线数据（TTFT 472 ms，Decode 17.74 ms/tok / 56.37 tok/s），新增 Roofline 带宽极限拆解与 Phase 2 排错经验。</div>
+          <div class="cl-entry"><span class="cl-date">2026-12-02 (v1.0)</span>创建实战学习手册：涵盖 InfiniTensor 五层架构、CUDA→昇腾映射、MiniCPM-V-2_6 端到端数据流、Qwen2 解码修复与视觉 3 算子补齐复盘、九齿优化路线与自测题。</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // Layer interactive explorer
+    const layerData = {
+      app: {
+        title: "Layer 5 · Python 推理入口 & 多模态预处理器",
+        role: "面向用户的命令行/API 入口：负责加载 tokenizer、读取图片并按动态高清策略切片、拼装 prompt，然后驱动 C++ 引擎做 prefill 和自回归 decode 循环。",
+        analogy: "类比 HuggingFace Transformers 里的 AutoProcessor + model.generate() 外层循环。",
+        paths: "src/InfiniLM/examples/test_infer.py · src/InfiniLM/python/infinilm/infer_engine.py · src/InfiniLM/python/infinilm/processors/minicpmv_processor.py",
+        pitfall: "多模态模型一定要确认 Python 预处理生成的 pixel_values / tgt_sizes / image_bound 与 C++ 侧期望的 dtype（如 int64 vs int32）和维度完全一致。"
+      },
+      lm: {
+        title: "Layer 4 · InfiniLM（C++ 大模型推理框架）",
+        role: "用 C++ 实现模型前向图（Qwen2、MiniCPM-V 的 SigLIP + Resampler 等），管理权重加载、KV Cache（静态/分页）、计算图录制（graph capture），把每个数学计算通过 submit<infini::ops::XXX> 提交给 InfiniOps。",
+        analogy: "类比 vLLM / TensorRT-LLM / SGLang 的模型执行引擎层。",
+        paths: "src/InfiniLM/csrc/models/minicpmv/{minicpmv_model,siglip_vision,resampler}.cpp · src/InfiniLM/csrc/execution/submit.hpp",
+        pitfall: "InfiniLM 编译后会把底层 libinfiniops.so 等拷贝一份到 python/infinilm/_lib/ 并通过 RPATH 加载——改完 InfiniOps 后必须重编 InfiniLM 并核对 SHA-256，否则运行时加载的还是旧库！"
+      },
+      ops: {
+        title: "Layer 3 · InfiniOps（跨平台算子库与派发层）★ 比赛核心战场",
+        role: "向上提供硬件无关的算子接口（base/*.h，如 Gemm、Convolution、LayerNorm、Gelu、RmsNorm），向下按设备类型（Ascend / NVIDIA / Moore / MetaX 等）和 provider（native / ninetoothed / triton / torch）派发具体实现。",
+        analogy: "类比 PyTorch 的 ATen 算子派发层（Dispatcher）。",
+        paths: "src/InfiniOps/src/base/ · src/InfiniOps/src/native/ascend/ops/ · src/InfiniOps/src/ninetoothed/ops/ · src/InfiniOps/scripts/generate_wrappers.py",
+        pitfall: "赛题 1-1 严禁修改 InfiniOps 公共接口签名；新增算子时只要放到对应设备目录，CMake 会调用 generate_wrappers.py 自动注册。"
+      },
+      rt: {
+        title: "Layer 2 · InfiniRT（异构运行时）& InfiniCCL（集合通信）",
+        role: "抹平不同加速卡的底层驱动 API 差异：设备枚举、Stream 创建与同步、显存申请释放、Host↔Device 拷贝（InfiniRT），以及多卡张量并行时的 AllReduce / AllGather（InfiniCCL，昇腾底层对接 HCCL）。",
+        analogy: "类比 CUDA Runtime API (libcudart) + NCCL。",
+        paths: "third_party/InfiniCore/submodules/InfiniRT · third_party/InfiniCore/submodules/InfiniCCL",
+        pitfall: "单卡调试时主要用到 InfiniRT；若后续做 80B 等多卡模型才需要重点看 InfiniCCL/HCCL 通信耗时。"
+      },
+      hw: {
+        title: "Layer 1 · 硬件计算核与编译器（ACLNN / AscendC / NineToothed）",
+        role: "真正驱动芯片 AI Core / SM 计算的代码。既可以是厂商手调闭源库（华为 ACLNN / NVIDIA cuBLAS），也可以是用 NineToothed（九齿）编译生成的高性能自定义核（AscendC / Triton）。",
+        analogy: "类比 cuDNN/cuBLAS 预置核 vs 用 Triton/CUDA 自己写的融合算子核。",
+        paths: "src/ninetoothed/src/ninetoothed/backends/ascendc.py · /usr/local/Ascend/cann-9.0.0/aarch64-linux/include/aclnnop/",
+        pitfall: "ACLNN 在 Release 模式下若只用 assert 检查返回值会被编译掉导致静默出错；九齿当前上游 AscendC 后端是单核标量雏形，需要结合融合或编译器优化才能超越 ACLNN。"
+      }
+    };
+
+    const stackDetail = document.getElementById("stackDetail");
+    function renderLayer(key) {
+      const d = layerData[key];
+      stackDetail.innerHTML = `
+        <h3>${d.title}</h3>
+        <div class="kv-list">
+          <div class="kv-item"><strong>🎯 它是干什么用的？</strong>${d.role}</div>
+          <div class="kv-item"><strong>🔗 类比你熟悉的生态</strong>${d.analogy}</div>
+          <div class="kv-item"><strong>📂 本项目真实代码路径</strong><code>${d.paths}</code></div>
+          <div class="kv-item"><strong>⚠️ 工程排错与避坑要点</strong>${d.pitfall}</div>
+        </div>
+      `;
+    }
+    document.querySelectorAll(".layer-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".layer-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderLayer(btn.dataset.layer);
+      });
+    });
+    renderLayer("app");
+
+    // Quiz accordion
+    document.querySelectorAll(".qa-q").forEach(btn => {
+      btn.addEventListener("click", () => {
+        btn.parentElement.classList.toggle("open");
+      });
+    });
+
+    // Theme toggle
+    const themeToggle = document.getElementById("themeToggle");
+    const savedTheme = localStorage.getItem("it-study-theme") || "light";
+    if (savedTheme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+    themeToggle.addEventListener("click", () => {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      document.documentElement.setAttribute("data-theme", isDark ? "light" : "dark");
+      localStorage.setItem("it-study-theme", isDark ? "light" : "dark");
+    });
+
+    // Active nav highlight on scroll
+    const navLinks = Array.from(document.querySelectorAll("#navList a"));
+    const sections = navLinks.map(a => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+    window.addEventListener("scroll", () => {
+      let current = sections[0];
+      for (const sec of sections) {
+        if (window.scrollY + 120 >= sec.offsetTop) current = sec;
+      }
+      navLinks.forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + current.id));
+    });
+  </script>
+</body>
+</html>

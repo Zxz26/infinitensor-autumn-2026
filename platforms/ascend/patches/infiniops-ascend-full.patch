@@ -1,0 +1,2611 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bf0cb2f..2d853e3 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -421,7 +421,7 @@ if(_gpu_backend_count GREATER 1)
+     message(FATAL_ERROR "`WITH_NVIDIA`, `WITH_ILUVATAR`, `WITH_HYGON`, `WITH_THEAD`, `WITH_METAX`, `WITH_MARS`, `WITH_MOORE`, and `WITH_ASCEND` are mutually exclusive. Build one GPU backend at a time.")
+ endif()
+ 
+-if(WITH_NINETOOTHED AND NOT WITH_NVIDIA)
++if(WITH_NINETOOTHED AND NOT WITH_NVIDIA AND NOT WITH_ASCEND)
+     message(FATAL_ERROR "`WITH_NINETOOTHED` currently requires `WITH_NVIDIA=ON` because NineToothed AOT uses `caller=\"cuda\"`.")
+ endif()
+ 
+diff --git a/scripts/generate_ninetoothed_ops.py b/scripts/generate_ninetoothed_ops.py
+index 3875145..756ead0 100644
+--- a/scripts/generate_ninetoothed_ops.py
++++ b/scripts/generate_ninetoothed_ops.py
+@@ -74,12 +74,23 @@ def _parse_args():
+     )
+     parser.add_argument("--output-dir", required=True)
+     parser.add_argument("--ops", nargs="+", default=tuple(_find_op_modules()))
++    parser.add_argument("--device", default="nvidia", choices=("nvidia", "ascend"))
++    parser.add_argument("--arch", default="dav-c220-vec")
+ 
+     return parser.parse_args()
+ 
+ 
+ def main():
+     args = _parse_args()
++    if args.device == "ascend":
++        asc_gen = _PROJECT_DIR / "src" / "ninetoothed" / "ascend" / "generate.py"
++        spec = importlib.util.spec_from_file_location("nt_ascend_generate", asc_gen)
++        mod = importlib.util.module_from_spec(spec)
++        assert spec.loader is not None
++        sys.modules[spec.name] = mod
++        spec.loader.exec_module(mod)
++        mod.generate(pathlib.Path(args.output_dir), arch=args.arch)
++        return
+     generate(args.ops, output_dir=args.output_dir)
+ 
+ 
+diff --git a/scripts/generate_wrappers.py b/scripts/generate_wrappers.py
+index dc9f7bb..76bcd02 100644
+--- a/scripts/generate_wrappers.py
++++ b/scripts/generate_wrappers.py
+@@ -1861,6 +1861,18 @@ def _matches_scan_dir(impl_path, scan_dirs):
+         active_devices = scan_dirs - {"linked", "ninetoothed", "torch"}
+         return any(part in active_devices for part in platform_parts)
+ 
++    ninetoothed_root = _SRC_DIR / "ninetoothed"
++    try:
++        nt_path = impl_path.relative_to(ninetoothed_root)
++    except ValueError:
++        nt_path = None
++    if nt_path is not None:
++        if "ninetoothed" not in scan_dirs:
++            return False
++        if nt_path.parts and nt_path.parts[0] == "ascend":
++            return "ascend" in scan_dirs
++        return "nvidia" in scan_dirs
++
+     return any(part in scan_dirs for part in impl_path.parts)
+ 
+ 
+@@ -2020,6 +2032,7 @@ def _get_all_ops(
+     with_native_flash=False,
+     with_native_w4=False,
+ ):
++    unsupported_api = set(filter(None, os.environ.get("INFINIOPS_UNSUPPORTED_API", "").split(",")))
+     scan_dirs = set(devices)
+ 
+     if with_torch:
+@@ -2094,7 +2107,7 @@ def _get_all_ops(
+                 impl_headers_by_operator.get(_op_relative_type(op_name), ())
+             )
+ 
+-            if not implementations:
++            if not implementations and op_name not in unsupported_api:
+                 continue
+ 
+             ops[op_name] = implementations
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2765ab7..4f55d30 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -213,6 +213,9 @@ if(WITH_NINETOOTHED)
+     set(_ninetoothed_generator_args
+         "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
+         --output-dir "${_ninetoothed_output_dir}")
++    if(WITH_ASCEND AND NOT WITH_NVIDIA)
++        list(APPEND _ninetoothed_generator_args --device ascend)
++    endif()
+ 
+     execute_process(
+         COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
+@@ -225,6 +228,14 @@ if(WITH_NINETOOTHED)
+     endif()
+ 
+     include("${_ninetoothed_output_dir}/manifest.cmake")
++    foreach(_nt_src ${INFINI_OPS_NINETOOTHED_SOURCES})
++        if(_nt_src MATCHES "\\.o$")
++            set_source_files_properties("${_nt_src}" PROPERTIES
++                EXTERNAL_OBJECT TRUE
++                GENERATED TRUE)
++        endif()
++    endforeach()
++    target_compile_definitions(infiniops PUBLIC WITH_NINETOOTHED=1)
+     target_include_directories(infiniops PRIVATE
+         ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
+     target_sources(infiniops PRIVATE ${INFINI_OPS_NINETOOTHED_SOURCES})
+diff --git a/src/native/ascend/ops/convolution/kernel.h b/src/native/ascend/ops/convolution/kernel.h
+new file mode 100644
+index 0000000..c856168
+--- /dev/null
++++ b/src/native/ascend/ops/convolution/kernel.h
+@@ -0,0 +1,259 @@
++#ifndef INFINI_OPS_ASCEND_CONVOLUTION_KERNEL_H_
++#define INFINI_OPS_ASCEND_CONVOLUTION_KERNEL_H_
++
++#include <algorithm>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#include "acl/acl.h"
++#include "aclnn/aclnn_base.h"
++#include "aclnnop/aclnn_convolution.h"
++#include "base/convolution.h"
++#include "native/ascend/common.h"
++#include "native/ascend/workspace_pool_.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Convolution, Device::Type::kAscend> : public Convolution {
++ public:
++  static bool supports(const Tensor input, const Tensor weight,
++                       std::optional<Tensor> bias,
++                       const std::vector<int64_t> stride,
++                       const std::vector<int64_t> padding,
++                       const std::vector<int64_t> dilation,
++                       const bool transposed,
++                       const std::vector<int64_t> output_padding,
++                       const int64_t groups, const Tensor out) {
++    if (transposed || groups <= 0) return false;
++    if (input.ndim() < 3 || input.ndim() > 5) return false;
++    if (weight.ndim() != input.ndim() || out.ndim() != input.ndim()) {
++      return false;
++    }
++    const auto spatial = input.ndim() - 2;
++    if (stride.size() != spatial || padding.size() != spatial ||
++        dilation.size() != spatial || output_padding.size() != spatial) {
++      return false;
++    }
++    if (!std::all_of(output_padding.begin(), output_padding.end(),
++                     [](int64_t v) { return v == 0; })) {
++      return false;
++    }
++    if (input.device() != weight.device() || input.device() != out.device()) {
++      return false;
++    }
++    if (!IsSupportedDtype(input.dtype()) || input.dtype() != weight.dtype() ||
++        input.dtype() != out.dtype()) {
++      return false;
++    }
++    if (out.HasBroadcastDim()) return false;
++    if (bias.has_value()) {
++      if (bias->device() != input.device() || bias->ndim() != 1 ||
++          bias->size(0) != weight.size(0) ||
++          !IsSupportedDtype(bias->dtype())) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  Operator(const Tensor input, const Tensor weight, std::optional<Tensor> bias,
++           const std::vector<int64_t> stride,
++           const std::vector<int64_t> padding,
++           const std::vector<int64_t> dilation, const bool transposed,
++           const std::vector<int64_t> output_padding, const int64_t groups,
++           Tensor out)
++      : Convolution(input, weight, bias, stride, padding, dilation, transposed,
++                    output_padding, groups, out),
++        transposed_(transposed),
++        output_padding_(output_padding),
++        in_cache_(input, ConvFormat(input.ndim())),
++        weight_cache_(weight, ConvFormat(weight.ndim())),
++        out_cache_(out, ConvFormat(out.ndim())) {
++    if (bias.has_value()) {
++      bias_cache_ = FormattedTensorCache(*bias, ACL_FORMAT_ND);
++    }
++    stride_arr_ = aclCreateIntArray(metadata_.stride.data(),
++                                    metadata_.stride.size());
++    padding_arr_ = aclCreateIntArray(metadata_.padding.data(),
++                                     metadata_.padding.size());
++    dilation_arr_ = aclCreateIntArray(metadata_.dilation.data(),
++                                      metadata_.dilation.size());
++    output_padding_arr_ = aclCreateIntArray(output_padding_.data(),
++                                            output_padding_.size());
++    if (!stride_arr_ || !padding_arr_ || !dilation_arr_ ||
++        !output_padding_arr_) {
++      throw std::runtime_error("Convolution: aclCreateIntArray failed");
++    }
++  }
++
++  ~Operator() override {
++    if (!ascend::IsAclRuntimeAlive()) return;
++
++    if (stride_arr_) aclDestroyIntArray(stride_arr_);
++    if (padding_arr_) aclDestroyIntArray(padding_arr_);
++    if (dilation_arr_) aclDestroyIntArray(dilation_arr_);
++    if (output_padding_arr_) aclDestroyIntArray(output_padding_arr_);
++  }
++
++  bool capture_safe() const override { return false; }
++
++  void operator()(const Tensor input, const Tensor weight,
++                  std::optional<Tensor> bias,
++                  const std::vector<int64_t> /*stride*/,
++                  const std::vector<int64_t> /*padding*/,
++                  const std::vector<int64_t> /*dilation*/,
++                  const bool /*transposed*/,
++                  const std::vector<int64_t> /*output_padding*/,
++                  const int64_t /*groups*/, Tensor out) const override {
++    if (metadata_.output_size == 0) return;
++
++    auto stream = static_cast<aclrtStream>(stream_);
++    auto t_in = in_cache_.get(const_cast<void*>(input.data()));
++    auto t_weight = weight_cache_.get(const_cast<void*>(weight.data()));
++    aclTensor* t_bias =
++        metadata_.has_bias ? bias_cache_.get(const_cast<void*>(bias->data()))
++                           : nullptr;
++    auto t_out = out_cache_.get(out.data());
++
++    aclOpExecutor* executor = nullptr;
++    uint64_t ws_size = 0;
++    constexpr int8_t kCubeMathType = 0;
++    CheckStatus(aclnnConvolutionGetWorkspaceSize(
++                    t_in, t_weight, t_bias, stride_arr_, padding_arr_,
++                    dilation_arr_, transposed_, output_padding_arr_,
++                    metadata_.groups, t_out, kCubeMathType, &ws_size,
++                    &executor),
++                "aclnnConvolutionGetWorkspaceSize");
++
++    auto& arena =
++        ascend::GetWorkspacePool().Ensure(stream, ws_size, "convolution");
++    CheckStatus(aclnnConvolution(arena.buf, ws_size, executor, stream),
++                "aclnnConvolution");
++  }
++
++ private:
++  class FormattedTensorCache {
++   public:
++    FormattedTensorCache() = default;
++
++    FormattedTensorCache(const Tensor& t, aclFormat format)
++        : dtype_(ascend::ToAclDtype(t.dtype())), format_(format) {
++      shape_.assign(t.shape().begin(), t.shape().end());
++      strides_.assign(t.strides().begin(), t.strides().end());
++      int64_t storage_elems = 1;
++      for (size_t i = 0; i < shape_.size(); ++i) {
++        if (shape_[i] == 0) {
++          storage_elems = 0;
++          break;
++        }
++        if (strides_[i] > 0 && shape_[i] > 1) {
++          storage_elems += static_cast<int64_t>(shape_[i] - 1) * strides_[i];
++        }
++      }
++      storage_shape_ = {storage_elems};
++    }
++
++    ~FormattedTensorCache() {
++      if (tensor_ && ascend::IsAclRuntimeAlive()) {
++        aclDestroyTensor(tensor_);
++      }
++    }
++
++    FormattedTensorCache(const FormattedTensorCache&) = delete;
++    FormattedTensorCache& operator=(const FormattedTensorCache&) = delete;
++
++    FormattedTensorCache(FormattedTensorCache&& o) noexcept
++        : shape_(std::move(o.shape_)),
++          strides_(std::move(o.strides_)),
++          storage_shape_(std::move(o.storage_shape_)),
++          dtype_(o.dtype_),
++          format_(o.format_),
++          tensor_(o.tensor_) {
++      o.tensor_ = nullptr;
++    }
++
++    FormattedTensorCache& operator=(FormattedTensorCache&& o) noexcept {
++      if (this != &o) {
++        if (tensor_ && ascend::IsAclRuntimeAlive()) {
++          aclDestroyTensor(tensor_);
++        }
++        shape_ = std::move(o.shape_);
++        strides_ = std::move(o.strides_);
++        storage_shape_ = std::move(o.storage_shape_);
++        dtype_ = o.dtype_;
++        format_ = o.format_;
++        tensor_ = o.tensor_;
++        o.tensor_ = nullptr;
++      }
++      return *this;
++    }
++
++    aclTensor* get(void* data) const {
++      if (tensor_) {
++        aclSetRawTensorAddr(tensor_, data);
++        return tensor_;
++      }
++      tensor_ = aclCreateTensor(
++          shape_.data(), static_cast<int64_t>(shape_.size()), dtype_,
++          strides_.data(), /*storageOffset=*/0, format_, storage_shape_.data(),
++          static_cast<int64_t>(storage_shape_.size()), data);
++      if (!tensor_) {
++        throw std::runtime_error("Convolution: aclCreateTensor failed");
++      }
++      return tensor_;
++    }
++
++   private:
++    std::vector<int64_t> shape_;
++    std::vector<int64_t> strides_;
++    std::vector<int64_t> storage_shape_;
++    aclDataType dtype_{ACL_DT_UNDEFINED};
++    aclFormat format_{ACL_FORMAT_ND};
++    mutable aclTensor* tensor_{nullptr};
++  };
++
++  static bool IsSupportedDtype(DataType dtype) {
++    return dtype == DataType::kFloat16 || dtype == DataType::kBFloat16 ||
++           dtype == DataType::kFloat32;
++  }
++
++  static aclFormat ConvFormat(size_t ndim) {
++    switch (ndim) {
++      case 3:
++        return ACL_FORMAT_NCL;
++      case 4:
++        return ACL_FORMAT_NCHW;
++      case 5:
++        return ACL_FORMAT_NCDHW;
++      default:
++        return ACL_FORMAT_ND;
++    }
++  }
++
++  static void CheckStatus(int64_t status, const char* op) {
++    if (status != ACL_SUCCESS) {
++      throw std::runtime_error(std::string(op) + " failed with ACL status " +
++                               std::to_string(status));
++    }
++  }
++
++  bool transposed_{false};
++  std::vector<int64_t> output_padding_;
++  mutable FormattedTensorCache in_cache_;
++  mutable FormattedTensorCache weight_cache_;
++  mutable FormattedTensorCache bias_cache_;
++  mutable FormattedTensorCache out_cache_;
++  aclIntArray* stride_arr_{nullptr};
++  aclIntArray* padding_arr_{nullptr};
++  aclIntArray* dilation_arr_{nullptr};
++  aclIntArray* output_padding_arr_{nullptr};
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_ASCEND_CONVOLUTION_KERNEL_H_
+diff --git a/src/native/ascend/ops/flash_attn_with_kvcache/kernel.h b/src/native/ascend/ops/flash_attn_with_kvcache/kernel.h
+index 08f06e7..ef9b7f8 100644
+--- a/src/native/ascend/ops/flash_attn_with_kvcache/kernel.h
++++ b/src/native/ascend/ops/flash_attn_with_kvcache/kernel.h
+@@ -6,12 +6,21 @@
+ #include <cassert>
+ #include <cmath>
+ #include <cstdint>
++#include <cstring>
++#include <memory>
+ #include <optional>
++#include <stdexcept>
++#include <string>
+ #include <vector>
+ 
+ #include "acl/acl.h"
+ #include "aclnn/aclnn_base.h"
+ #include "aclnnop/aclnn_incre_flash_attention_v4.h"
++#include "aclnnop/aclnn_prompt_flash_attention_v3.h"
++#include "aclnnop/aclnn_copy.h"
++#ifdef WITH_NINETOOTHED
++#include "infini_ops_ninetoothed_ascend.h"
++#endif
+ #include "base/flash_attn_with_kvcache.h"
+ #include "native/ascend/common.h"
+ #include "native/ascend/workspace_pool_.h"
+@@ -113,14 +122,71 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+   }
+ 
+   using FlashAttnWithKvcache::operator();
++  using FlashAttnWithKvcache::supports;
++
++  template <typename Lengths>
++  static bool supports(
++      const Tensor q, Tensor k_cache, Tensor v_cache,
++      const std::optional<Tensor> k, const std::optional<Tensor> v,
++      const std::optional<Tensor> rotary_cos,
++      const std::optional<Tensor> rotary_sin, const Lengths cache_seqlens,
++      const std::optional<Tensor> cache_batch_idx,
++      const std::optional<Tensor> cache_leftpad,
++      const std::optional<Tensor> block_table,
++      const std::optional<Tensor> alibi_slopes,
++      const std::optional<double> softmax_scale, const bool causal,
++      const std::vector<int64_t> window_size, const double softcap,
++      const bool rotary_interleaved, const int64_t num_splits,
++      const bool return_softmax_lse, Tensor out,
++      std::optional<Tensor> softmax_lse) {
++    if (!FlashAttnWithKvcache::supports(
++            q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
++            cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
++            softmax_scale, causal, window_size, softcap, rotary_interleaved,
++            num_splits, return_softmax_lse, out, softmax_lse)) {
++      return false;
++    }
++    if (!block_table && q.size(1) > 1) {
++      const bool has_seqlens = [&] {
++        if constexpr (std::is_convertible_v<Lengths, int64_t>) {
++          return true;
++        } else {
++          return cache_seqlens.has_value();
++        }
++      }();
++      if (has_seqlens) return false;
++      return IsVisionPromptMha(q, k_cache, v_cache, k, v, rotary_cos,
++                               rotary_sin, cache_batch_idx, cache_leftpad,
++                               alibi_slopes, causal, window_size, softcap,
++                               num_splits, return_softmax_lse, out,
++                               softmax_lse);
++    }
++    if (!block_table || !UsesAclPagedAttention()) return true;
++    // A static cache row is exposed as one page. Its capacity often exceeds
++    // the ACLNN limit, so decline it before the LM selects fused decode.
++    return k_cache.size(1) <= 512 && q.size(1) == 1 && IsRowPackedDecode(q) &&
++           IsPackedDecode(out) && k_cache.size(3) == v_cache.size(3) &&
++           (k_cache.IsContiguous() || BnsdView(k_cache).IsContiguous()) &&
++           (v_cache.IsContiguous() || BnsdView(v_cache).IsContiguous());
++  }
+ 
+-  bool capture_safe() const override { return true; }
++  bool capture_safe() const override { return !use_acl_paged_attention_; }
+ 
+   ~Operator() override {
+-    if (fai_tiling_ != nullptr && ascend::IsAclRuntimeAlive()) {
++    if (!ascend::IsAclRuntimeAlive()) return;
++    if (fai_tiling_ != nullptr) {
+       (void)aclrtFree(fai_tiling_);
+       fai_tiling_ = nullptr;
+     }
++    if (packed_q_buf_ != nullptr) {
++      (void)aclrtFree(packed_q_buf_);
++      packed_q_buf_ = nullptr;
++      packed_q_bytes_ = 0;
++    }
++    pfa_q_cache_.release();
++    pfa_k_cache_.release();
++    pfa_v_cache_.release();
++    pfa_o_cache_.release();
+   }
+ 
+   void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
+@@ -170,6 +236,89 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+   }
+ 
+  private:
++  static bool IsVisionPromptMha(
++      const Tensor q, const Tensor k_cache, const Tensor v_cache,
++      const std::optional<Tensor>& k, const std::optional<Tensor>& v,
++      const std::optional<Tensor>& rotary_cos,
++      const std::optional<Tensor>& rotary_sin,
++      const std::optional<Tensor>& cache_batch_idx,
++      const std::optional<Tensor>& cache_leftpad,
++      const std::optional<Tensor>& alibi_slopes, const bool causal,
++      const std::vector<int64_t>& window_size, const double softcap,
++      const int64_t num_splits, const bool return_softmax_lse,
++      const Tensor out, const std::optional<Tensor>& softmax_lse) {
++    return !causal && !k.has_value() && !v.has_value() &&
++           !rotary_cos.has_value() && !rotary_sin.has_value() &&
++           !cache_batch_idx.has_value() && !cache_leftpad.has_value() &&
++           !alibi_slopes.has_value() &&
++           window_size == std::vector<int64_t>({-1, -1}) && softcap == 0.0 &&
++           num_splits == 0 && !return_softmax_lse && !softmax_lse.has_value() &&
++           q.ndim() == 4 && k_cache.ndim() == 4 && v_cache.ndim() == 4 &&
++           out.ndim() == 4 && q.size(0) == k_cache.size(0) &&
++           q.size(0) == v_cache.size(0) && q.size(0) == out.size(0) &&
++           q.size(1) == k_cache.size(1) && q.size(1) == v_cache.size(1) &&
++           q.size(1) == out.size(1) && q.size(2) == out.size(2) &&
++           k_cache.size(2) == v_cache.size(2) && q.size(3) == k_cache.size(3) &&
++           q.size(3) == v_cache.size(3) && q.size(3) == out.size(3) &&
++           (q.dtype() == DataType::kBFloat16 ||
++            q.dtype() == DataType::kFloat16) &&
++           k_cache.dtype() == q.dtype() &&
++           v_cache.dtype() == q.dtype() &&
++           out.dtype() == q.dtype() && out.IsContiguous() &&
++           q.stride(3) == 1 && k_cache.stride(3) == 1 && v_cache.stride(3) == 1;
++  }
++
++  static bool IsRowPacked4D(const Tensor t) {
++    const int64_t cols = static_cast<int64_t>(t.size(2) * t.size(3));
++    return t.stride(3) == 1 && t.stride(2) == static_cast<int64_t>(t.size(3)) &&
++           t.stride(0) == static_cast<int64_t>(t.size(1)) * t.stride(1) &&
++           t.stride(1) >= cols;
++  }
++
++  static bool UsesAclPagedAttention() {
++    const auto* soc = aclrtGetSocName();
++    return soc != nullptr && std::strncmp(soc, "Ascend910B", 10) == 0;
++  }
++
++  static void CheckAttentionStatus(int64_t status, const char* operation) {
++    if (status != ACL_SUCCESS) {
++      throw std::runtime_error(std::string(operation) + " failed with ACL status " +
++                               std::to_string(status));
++    }
++  }
++
++  static bool IsPackedDecode(const Tensor tensor) {
++    return tensor.stride(3) == 1 &&
++           (tensor.size(2) == 1 || tensor.stride(2) == tensor.size(3)) &&
++           (tensor.size(0) == 1 ||
++            tensor.stride(0) == tensor.size(2) * tensor.size(3));
++  }
++
++  static bool IsRowPackedDecode(const Tensor tensor) {
++    return tensor.stride(3) == 1 &&
++           (tensor.size(2) == 1 || tensor.stride(2) == tensor.size(3)) &&
++           (tensor.size(0) == 1 ||
++            static_cast<size_t>(tensor.stride(0)) >=
++                tensor.size(2) * tensor.size(3));
++  }
++
++  static Tensor AclPagedQueryView(const Tensor tensor) {
++    // The LM's unsqueeze gives the singleton sequence dimension stride 0.
++    // A packed one-token query is safe to describe with canonical BNSD strides.
++    return Tensor{const_cast<void*>(tensor.data()),
++                  {tensor.size(0), tensor.size(2), 1, tensor.size(3)},
++                  tensor.dtype(), tensor.device()};
++  }
++
++  static Tensor PagedCacheView(const Tensor tensor) {
++    if (!tensor.IsContiguous()) return BnsdView(tensor);
++    // ACLNN represents a contiguous NHD page pool as [blocks, page, H].
++    return Tensor{const_cast<void*>(tensor.data()),
++                  {tensor.size(0), tensor.size(1),
++                   tensor.size(2) * tensor.size(3)},
++                  tensor.dtype(), tensor.device()};
++  }
++
+   static Tensor BnsdView(const Tensor tensor) {
+     auto shape = Tensor::Shape{tensor.shape()};
+     auto strides = Tensor::Strides{tensor.strides()};
+@@ -200,10 +349,32 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+                   const std::vector<int64_t>& window_size, double softcap,
+                   int64_t num_splits, bool return_softmax_lse, const Tensor out,
+                   const std::optional<Tensor>& softmax_lse) {
++    if (!block_table.has_value() && q.size(1) > 1) {
++      vision_prompt_mha_ = true;
++      pfa_b_ = static_cast<int64_t>(q.size(0));
++      pfa_s_ = static_cast<int64_t>(q.size(1));
++      pfa_n_ = static_cast<int64_t>(q.size(2));
++      pfa_kvn_ = static_cast<int64_t>(k_cache.size(2));
++      pfa_d_ = static_cast<int64_t>(q.size(3));
++      std::vector<int64_t> q_sh{pfa_b_, pfa_s_, pfa_n_, pfa_d_};
++      std::vector<int64_t> kv_sh{pfa_b_, pfa_s_, pfa_kvn_, pfa_d_};
++      const aclDataType pfa_dt =
++          (q.dtype() == DataType::kFloat16) ? ACL_FLOAT16 : ACL_BF16;
++      pfa_q_cache_ = ascend::AclTensorCache(q_sh, pfa_dt, nullptr);
++      pfa_k_cache_ = ascend::AclTensorCache(kv_sh, pfa_dt, nullptr);
++      pfa_v_cache_ = ascend::AclTensorCache(kv_sh, pfa_dt, nullptr);
++      pfa_o_cache_ = ascend::AclTensorCache(q_sh, pfa_dt, nullptr);
++      return;
++    }
+     assert(q.size(1) == 1 &&
+            "Ascend `FlashAttnWithKvcache` supports single-token decode");
+-    assert(q.IsContiguous() && k_cache.IsContiguous() &&
+-           v_cache.IsContiguous() && out.IsContiguous() &&
++    const bool acl_paged = block_table && UsesAclPagedAttention();
++    assert((acl_paged ? IsRowPackedDecode(q) && IsPackedDecode(out)
++                      : q.IsContiguous() && out.IsContiguous()) &&
++           (k_cache.IsContiguous() ||
++            (block_table && BnsdView(k_cache).IsContiguous())) &&
++           (v_cache.IsContiguous() ||
++            (block_table && BnsdView(v_cache).IsContiguous())) &&
+            "Ascend `FlashAttnWithKvcache` requires contiguous tensors");
+     assert(!k.has_value() && !v.has_value() && !rotary_cos.has_value() &&
+            !rotary_sin.has_value() && !cache_batch_idx.has_value() &&
+@@ -216,14 +387,15 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+            "softcap, split execution, or softmax LSE output");
+ 
+     paged_ = block_table.has_value();
+-    auto q_view = paged_ ? BnsdView(q) : q;
+-    auto out_view = paged_ ? BnsdView(out) : out;
++    use_acl_paged_attention_ = acl_paged;
++    auto q_view = QueryView(q);
++    auto out_view = QueryView(out);
+     query_cache_ = ascend::AclTensorCache(q_view);
+     out_cache_ = ascend::AclTensorCache(out_view);
+     if (paged_) block_table_cache_ = ascend::AclTensorCache(*block_table);
+     seq_i32_host_.resize(batch_size_);
+     seq_i64_host_.resize(batch_size_);
+-    if (paged_ && q.dtype() == DataType::kBFloat16 &&
++    if (paged_ && !use_acl_paged_attention_ && q.dtype() == DataType::kBFloat16 &&
+         q.size(2) == k_cache.size(2) && q.size(3) == k_cache.size(3) &&
+         block_table->IsContiguous() && k_cache.IsContiguous() &&
+         v_cache.IsContiguous()) {
+@@ -233,12 +405,21 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+     }
+   }
+ 
++  Tensor QueryView(const Tensor tensor) const {
++    if (use_acl_paged_attention_) return AclPagedQueryView(tensor);
++    return paged_ ? BnsdView(tensor) : tensor;
++  }
++
+   void Run(const Tensor q, const Tensor k_cache, const Tensor v_cache,
+            const std::optional<Tensor> cache_seqlens,
+            const std::optional<int64_t> scalar_cache_seqlens,
+            const std::optional<Tensor> block_table,
+            const std::optional<double> softmax_scale, Tensor out) const {
+     auto stream = static_cast<aclrtStream>(stream_);
++    if (vision_prompt_mha_) {
++      RunVisionPromptMha(q, k_cache, v_cache, softmax_scale, out, stream);
++      return;
++    }
+     assert(block_table.has_value() == paged_ &&
+            "Ascend `FlashAttnWithKvcache` cache mode changed between calls");
+ #ifdef INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION
+@@ -254,17 +435,20 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+              softmax_scale, custom_out, stream);
+       return;
+     }
+-    if (CanRunPagedCustom(custom_q, k_cache, v_cache, cache_seqlens,
++    if (!use_acl_paged_attention_ &&
++        CanRunPagedCustom(custom_q, k_cache, v_cache, cache_seqlens,
+                           scalar_cache_seqlens, block_table, custom_out)) {
+       RunPagedCustom(custom_q, k_cache, v_cache, *cache_seqlens, *block_table,
+                      softmax_scale, custom_out, stream);
+       return;
+     }
+ #endif
+-    auto actual_seq_lengths =
+-        MakeSeqLengths(cache_seqlens, scalar_cache_seqlens, stream);
+-    assert(!paged_ || actual_seq_lengths != nullptr &&
+-                          "Ascend paged attention requires sequence lengths");
++    std::unique_ptr<aclIntArray, decltype(&aclDestroyIntArray)> actual_seq_lengths(
++        MakeSeqLengths(cache_seqlens, scalar_cache_seqlens, stream),
++        aclDestroyIntArray);
++    if (paged_ && !actual_seq_lengths) {
++      throw std::invalid_argument("Ascend paged attention requires sequence lengths");
++    }
+ 
+     auto max_cache_length = static_cast<int64_t>(
+         paged_ ? block_table->size(1) * k_cache.size(1) : k_cache.size(1));
+@@ -274,13 +458,61 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+                        }) &&
+            "Ascend `FlashAttnWithKvcache` received invalid sequence lengths");
+ 
+-    auto query_view = paged_ ? BnsdView(q) : q;
+-    auto key_view = paged_ ? BnsdView(k_cache) : k_cache;
+-    auto value_view = paged_ ? BnsdView(v_cache) : v_cache;
+-    auto out_view = paged_ ? BnsdView(out) : out;
+-    auto t_query = query_cache_.get(const_cast<void*>(query_view.data()));
+-    auto t_key = ascend::BuildAclTensor(key_view);
+-    auto t_value = ascend::BuildAclTensor(value_view);
++    auto query_view = QueryView(q);
++    auto key_view = paged_ && use_acl_paged_attention_ ? PagedCacheView(k_cache)
++                                                      : (paged_ ? BnsdView(k_cache) : k_cache);
++    auto value_view = paged_ && use_acl_paged_attention_ ? PagedCacheView(v_cache)
++                                                        : (paged_ ? BnsdView(v_cache) : v_cache);
++    auto out_view = QueryView(out);
++    void* q_exec_ptr = const_cast<void*>(query_view.data());
++    if (use_acl_paged_attention_ && q.size(0) > 1 &&
++        static_cast<size_t>(q.stride(0)) != q.size(2) * q.size(3)) {
++      const int64_t rows = static_cast<int64_t>(q.size(0));
++      const int64_t cols = static_cast<int64_t>(q.size(2) * q.size(3));
++      const size_t elem_bytes = (q.dtype() == DataType::kFloat32) ? 4u : 2u;
++      const size_t need_bytes = static_cast<size_t>(rows * cols) * elem_bytes;
++      if (need_bytes > packed_q_bytes_) {
++        if (packed_q_buf_ != nullptr) {
++          (void)aclrtFree(packed_q_buf_);
++          packed_q_buf_ = nullptr;
++          packed_q_bytes_ = 0;
++        }
++        CheckAttentionStatus(
++            aclrtMalloc(&packed_q_buf_, need_bytes, ACL_MEM_MALLOC_HUGE_FIRST),
++            "Ascend FlashAttnWithKvcache packed query allocation");
++        packed_q_bytes_ = need_bytes;
++      }
++#ifdef WITH_NINETOOTHED
++      if (detail::PreferNineToothedAscend() &&
++          (q.dtype() == DataType::kBFloat16 || q.dtype() == DataType::kFloat16)) {
++        const int64_t row_stride = static_cast<int64_t>(q.stride(0));
++        int rc = (q.dtype() == DataType::kFloat16)
++                     ? launch_nt_ascend_copy_strided_2d_fp16(
++                           reinterpret_cast<int64_t>(q.data()),
++                           reinterpret_cast<int64_t>(packed_q_buf_), rows, cols,
++                           row_stride, 1, rows, cols, cols, 1, stream)
++                     : launch_nt_ascend_copy_strided_2d_bf16(
++                           reinterpret_cast<int64_t>(q.data()),
++                           reinterpret_cast<int64_t>(packed_q_buf_), rows, cols,
++                           row_stride, 1, rows, cols, cols, 1, stream);
++        if (rc != 0) {
++          throw std::runtime_error(
++              "NineToothed Ascend packed decode query copy failed");
++        }
++      } else
++#endif
++      {
++        const size_t row_bytes = static_cast<size_t>(cols) * elem_bytes;
++        const size_t src_pitch = static_cast<size_t>(q.stride(0)) * elem_bytes;
++        CheckAttentionStatus(
++            aclrtMemcpy2dAsync(packed_q_buf_, row_bytes, q.data(), src_pitch,
++                               row_bytes, static_cast<size_t>(rows),
++                               ACL_MEMCPY_DEVICE_TO_DEVICE, stream),
++            "Ascend FlashAttnWithKvcache packed query copy");
++      }
++      q_exec_ptr = packed_q_buf_;
++    }
++    auto t_query = query_cache_.get(q_exec_ptr);
+     auto t_out = out_cache_.get(out_view.data());
+     aclTensor* t_block_table = nullptr;
+     if (block_table.has_value()) {
+@@ -288,12 +520,8 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+           block_table_cache_.get(const_cast<void*>(block_table->data()));
+     }
+ 
+-    const aclTensor* key_tensors[] = {t_key};
+-    const aclTensor* value_tensors[] = {t_value};
+-    auto key_list = aclCreateTensorList(key_tensors, 1);
+-    auto value_list = aclCreateTensorList(value_tensors, 1);
+-    assert(key_list && value_list &&
+-           "Ascend `FlashAttnWithKvcache` failed to create tensor lists");
++    auto key_list = MakeTensorList(key_view);
++    auto value_list = MakeTensorList(value_view);
+ 
+     auto scale = softmax_scale.value_or(
+         1.0 / std::sqrt(static_cast<double>(head_size_)));
+@@ -305,22 +533,17 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+     aclOpExecutor* executor = nullptr;
+     uint64_t workspace_size = 0;
+     auto ret = aclnnIncreFlashAttentionV4GetWorkspaceSize(
+-        t_query, key_list, value_list, nullptr, nullptr, actual_seq_lengths,
++        t_query, key_list.get(), value_list.get(), nullptr, nullptr,
++        actual_seq_lengths.get(),
+         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+         t_block_table, nullptr, num_heads, scale, layout, num_kv_heads,
+         block_size, 0, t_out, &workspace_size, &executor);
+-    assert(ret == ACL_SUCCESS &&
+-           "Ascend `FlashAttnWithKvcache` workspace query failed");
++    CheckAttentionStatus(ret, "Ascend FlashAttnWithKvcache workspace query");
+ 
+     auto& arena = ascend::GetWorkspacePool().Ensure(stream, workspace_size);
+     ret =
+         aclnnIncreFlashAttentionV4(arena.buf, workspace_size, executor, stream);
+-    assert(ret == ACL_SUCCESS &&
+-           "Ascend `FlashAttnWithKvcache` execution failed");
+-
+-    aclDestroyTensorList(key_list);
+-    aclDestroyTensorList(value_list);
+-    if (actual_seq_lengths) aclDestroyIntArray(actual_seq_lengths);
++    CheckAttentionStatus(ret, "Ascend FlashAttnWithKvcache execution");
+   }
+ 
+ #ifdef INFINILM_ENABLE_CUSTOM_PAGED_ATTENTION
+@@ -465,6 +688,21 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+   }
+ #endif
+ 
++  static std::unique_ptr<aclTensorList, decltype(&aclDestroyTensorList)>
++  MakeTensorList(const Tensor tensor) {
++    auto descriptor = ascend::OwnAclTensor(ascend::BuildAclTensor(tensor));
++    if (!descriptor) {
++      throw std::runtime_error("Ascend FlashAttnWithKvcache cannot create cache descriptor");
++    }
++    const aclTensor* descriptors[] = {descriptor.get()};
++    auto* list = aclCreateTensorList(descriptors, 1);
++    if (!list) {
++      throw std::runtime_error("Ascend FlashAttnWithKvcache cannot create tensor list");
++    }
++    descriptor.release();
++    return {list, aclDestroyTensorList};
++  }
++
+   aclIntArray* MakeSeqLengths(
+       const std::optional<Tensor>& cache_seqlens,
+       const std::optional<int64_t>& scalar_cache_seqlens,
+@@ -477,11 +715,9 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+       auto ret =
+           aclrtMemcpyAsync(seq_i32_host_.data(), bytes, cache_seqlens->data(),
+                            bytes, ACL_MEMCPY_DEVICE_TO_HOST, stream);
+-      assert(ret == ACL_SUCCESS &&
+-             "Ascend `FlashAttnWithKvcache` failed to copy sequence lengths");
++      CheckAttentionStatus(ret, "Ascend FlashAttnWithKvcache sequence length copy");
+       ret = aclrtSynchronizeStream(stream);
+-      assert(ret == ACL_SUCCESS &&
+-             "Ascend `FlashAttnWithKvcache` failed to synchronize lengths");
++      CheckAttentionStatus(ret, "Ascend FlashAttnWithKvcache sequence length sync");
+       std::transform(
+           seq_i32_host_.begin(), seq_i32_host_.end(), seq_i64_host_.begin(),
+           [](int32_t length) { return static_cast<int64_t>(length); });
+@@ -512,11 +748,128 @@ class Operator<FlashAttnWithKvcache, Device::Type::kAscend>
+            "Ascend `FlashAttnWithKvcache` received unsupported options");
+   }
+ 
++  static void PackToContiguous(const Tensor src, void* dst,
++                               aclrtStream stream) {
++    const int64_t m = static_cast<int64_t>(src.size(0) * src.size(1));
++    const int64_t k = static_cast<int64_t>(src.size(2) * src.size(3));
++#ifdef WITH_NINETOOTHED
++    if (detail::PreferNineToothedAscend() && IsRowPacked4D(src) &&
++        (src.dtype() == DataType::kBFloat16 ||
++         src.dtype() == DataType::kFloat16)) {
++      const int64_t s0 = static_cast<int64_t>(src.stride(1));
++      int rc = (src.dtype() == DataType::kFloat16)
++                   ? launch_nt_ascend_copy_strided_2d_fp16(
++                         reinterpret_cast<int64_t>(src.data()),
++                         reinterpret_cast<int64_t>(dst), m, k, s0, 1, m, k, k,
++                         1, stream)
++                   : launch_nt_ascend_copy_strided_2d_bf16(
++                         reinterpret_cast<int64_t>(src.data()),
++                         reinterpret_cast<int64_t>(dst), m, k, s0, 1, m, k, k,
++                         1, stream);
++      CheckAttentionStatus(rc, "NineToothed Vision QKV strided pack");
++      return;
++    }
++#endif
++    ascend::AclTensorCache src_c(src);
++    std::vector<int64_t> sh{static_cast<int64_t>(src.size(0)),
++                            static_cast<int64_t>(src.size(1)),
++                            static_cast<int64_t>(src.size(2)),
++                            static_cast<int64_t>(src.size(3))};
++    const aclDataType dst_dt =
++        (src.dtype() == DataType::kFloat16) ? ACL_FLOAT16 : ACL_BF16;
++    ascend::AclTensorCache dst_c(sh, dst_dt, dst);
++    aclOpExecutor* ex = nullptr;
++    uint64_t ws = 0;
++    CheckAttentionStatus(
++        aclnnInplaceCopyGetWorkspaceSize(dst_c.get(dst),
++                                         src_c.get(const_cast<void*>(src.data())),
++                                         &ws, &ex),
++        "Vision QKV copy ws");
++    auto& a = ascend::GetWorkspacePool().Ensure(stream, ws, "vision_qkv_copy");
++    CheckAttentionStatus(aclnnInplaceCopy(a.buf, ws, ex, stream),
++                         "Vision QKV copy");
++  }
++
++  void RunVisionPromptMha(const Tensor q, const Tensor k_cache,
++                          const Tensor v_cache,
++                          const std::optional<double> softmax_scale, Tensor out,
++                          aclrtStream stream) const {
++    const size_t q_bytes = static_cast<size_t>(pfa_b_ * pfa_s_ * pfa_n_ * pfa_d_) * 2;
++    const size_t kv_bytes = static_cast<size_t>(pfa_b_ * pfa_s_ * pfa_kvn_ * pfa_d_) * 2;
++    const auto align256 = [](size_t x) { return (x + 255) & ~size_t{255}; };
++
++    void* q_ptr = const_cast<void*>(q.data());
++    void* k_ptr = const_cast<void*>(k_cache.data());
++    void* v_ptr = const_cast<void*>(v_cache.data());
++
++    const bool need_q = !q.IsContiguous();
++    const bool need_k = !k_cache.IsContiguous();
++    const bool need_v = !v_cache.IsContiguous();
++    if (need_q || need_k || need_v) {
++      size_t total_pack = (need_q ? align256(q_bytes) : 0) +
++                          (need_k ? align256(kv_bytes) : 0) +
++                          (need_v ? align256(kv_bytes) : 0);
++      auto& pack_arena = ascend::GetWorkspacePool().Ensure(
++          stream, total_pack, "vision_pfa_pack");
++      auto* base = static_cast<uint8_t*>(pack_arena.buf);
++      size_t off = 0;
++      if (need_q) {
++        q_ptr = base + off;
++        PackToContiguous(q, q_ptr, stream);
++        off += align256(q_bytes);
++      }
++      if (need_k) {
++        k_ptr = base + off;
++        PackToContiguous(k_cache, k_ptr, stream);
++        off += align256(kv_bytes);
++      }
++      if (need_v) {
++        v_ptr = base + off;
++        PackToContiguous(v_cache, v_ptr, stream);
++      }
++    }
++
++    auto tq = pfa_q_cache_.get(q_ptr);
++    auto tk = pfa_k_cache_.get(k_ptr);
++    auto tv = pfa_v_cache_.get(v_ptr);
++    auto to = pfa_o_cache_.get(out.data());
++    double scale = softmax_scale.value_or(
++        1.0 / std::sqrt(static_cast<double>(pfa_d_)));
++
++    uint64_t ws_size = 0;
++    aclOpExecutor* executor = nullptr;
++    auto ret = aclnnPromptFlashAttentionV3GetWorkspaceSize(
++        tq, tk, tv, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
++        nullptr, nullptr, nullptr, pfa_n_, scale,
++        std::numeric_limits<int32_t>::max(),
++        std::numeric_limits<int32_t>::max(), bsnd_layout_.data(), pfa_kvn_,
++        0, 0, to, &ws_size, &executor);
++    CheckAttentionStatus(ret, "Vision PromptFlashAttentionV3 ws");
++    auto& ws_arena = ascend::GetWorkspacePool().Ensure(
++        stream, ws_size, "vision_pfa_ws");
++    CheckAttentionStatus(
++        aclnnPromptFlashAttentionV3(ws_arena.buf, ws_size, executor, stream),
++        "Vision PromptFlashAttentionV3 exec");
++  }
++
++  bool vision_prompt_mha_{false};
++  int64_t pfa_b_{0}, pfa_s_{0}, pfa_n_{0}, pfa_kvn_{0}, pfa_d_{0};
++  mutable ascend::AclTensorCache pfa_q_cache_;
++  mutable ascend::AclTensorCache pfa_k_cache_;
++  mutable ascend::AclTensorCache pfa_v_cache_;
++  mutable ascend::AclTensorCache pfa_o_cache_;
++  mutable aclOpExecutor* pfa_executor_{nullptr};
++  mutable uint64_t pfa_ws_size_{0};
++  mutable double pfa_scale_{0.0};
++
+   bool paged_{false};
++  bool use_acl_paged_attention_{false};
+   mutable ascend::AclTensorCache query_cache_;
+   mutable ascend::AclTensorCache out_cache_;
+   mutable ascend::AclTensorCache block_table_cache_;
+   void* fai_tiling_ = nullptr;
++  mutable void* packed_q_buf_{nullptr};
++  mutable size_t packed_q_bytes_{0};
+   mutable std::vector<int32_t> seq_i32_host_;
+   mutable std::vector<int64_t> seq_i64_host_;
+   mutable std::array<char, 5> bsnd_layout_{'B', 'S', 'N', 'D', '\0'};
+diff --git a/src/native/ascend/ops/gelu/kernel.h b/src/native/ascend/ops/gelu/kernel.h
+new file mode 100644
+index 0000000..921949c
+--- /dev/null
++++ b/src/native/ascend/ops/gelu/kernel.h
+@@ -0,0 +1,98 @@
++#ifndef INFINI_OPS_ASCEND_GELU_KERNEL_H_
++#define INFINI_OPS_ASCEND_GELU_KERNEL_H_
++
++#include <cstdint>
++#include <stdexcept>
++#include <string>
++
++#include "acl/acl.h"
++#include "aclnn/aclnn_base.h"
++#include "aclnnop/aclnn_gelu_v2.h"
++#include "base/gelu.h"
++#include "native/ascend/common.h"
++#include "native/ascend/workspace_pool_.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Gelu, Device::Type::kAscend> : public Gelu {
++ public:
++  static bool supports(const Tensor input, const std::string approximate,
++                       const Tensor out) {
++    return input.device() == out.device() && input.shape() == out.shape() &&
++           input.dtype() == out.dtype() && IsSupportedDtype(input.dtype()) &&
++           (approximate == "none" || approximate == "tanh") &&
++           !out.HasBroadcastDim();
++  }
++
++  Operator(const Tensor input, const std::string approximate, Tensor out)
++      : Gelu(input, approximate, out),
++        approx_mode_(approximate == "tanh" ? 1 : 0),
++        in_cache_(input),
++        out_cache_(out) {}
++
++  ~Operator() override {
++    if (!ascend::IsAclRuntimeAlive()) return;
++
++    in_cache_.release();
++    out_cache_.release();
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const std::string approximate,
++                  Tensor out) const override {
++    const int64_t mode = approximate == "tanh" ? 1 : 0;
++    if (mode != approx_mode_) {
++      throw std::invalid_argument(
++          "`Gelu`: approximate mode changed after descriptor creation");
++    }
++    if (output_size_ == 0) return;
++
++    auto stream = static_cast<aclrtStream>(stream_);
++    auto t_in = in_cache_.get(const_cast<void*>(input.data()));
++    auto t_out = out_cache_.get(out.data());
++
++    if (!executor_) {
++      CheckStatus(aclnnGeluV2GetWorkspaceSize(t_in, approx_mode_, t_out,
++                                              &ws_size_, &executor_),
++                  "aclnnGeluV2GetWorkspaceSize");
++      CheckStatus(aclSetAclOpExecutorRepeatable(executor_),
++                  "aclnnGeluV2 aclSetAclOpExecutorRepeatable");
++    } else {
++      CheckStatus(aclSetInputTensorAddr(executor_, 0, t_in,
++                                        const_cast<void*>(input.data())),
++                  "aclnnGeluV2 aclSetInputTensorAddr");
++      CheckStatus(aclSetOutputTensorAddr(executor_, 0, t_out, out.data()),
++                  "aclnnGeluV2 aclSetOutputTensorAddr");
++    }
++
++    auto& arena = ascend::GetWorkspacePool().Ensure(stream, ws_size_, "gelu");
++    CheckStatus(aclnnGeluV2(arena.buf, ws_size_, executor_, stream),
++                "aclnnGeluV2");
++  }
++
++ private:
++  static bool IsSupportedDtype(DataType dtype) {
++    return dtype == DataType::kFloat16 || dtype == DataType::kBFloat16 ||
++           dtype == DataType::kFloat32;
++  }
++
++  static void CheckStatus(int64_t status, const char* op) {
++    if (status != ACL_SUCCESS) {
++      throw std::runtime_error(std::string(op) + " failed with ACL status " +
++                               std::to_string(status));
++    }
++  }
++
++  int64_t approx_mode_{0};
++  mutable ascend::AclTensorCache in_cache_;
++  mutable ascend::AclTensorCache out_cache_;
++  mutable aclOpExecutor* executor_{nullptr};
++  mutable uint64_t ws_size_{0};
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_ASCEND_GELU_KERNEL_H_
+diff --git a/src/native/ascend/ops/layer_norm/kernel.h b/src/native/ascend/ops/layer_norm/kernel.h
+new file mode 100644
+index 0000000..523d28f
+--- /dev/null
++++ b/src/native/ascend/ops/layer_norm/kernel.h
+@@ -0,0 +1,202 @@
++#ifndef INFINI_OPS_ASCEND_LAYER_NORM_KERNEL_H_
++#define INFINI_OPS_ASCEND_LAYER_NORM_KERNEL_H_
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#include "acl/acl.h"
++#include "aclnn/aclnn_base.h"
++#include "aclnnop/aclnn_layer_norm.h"
++#include "base/layer_norm.h"
++#include "native/ascend/common.h"
++#include "native/ascend/workspace_pool_.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kAscend> : public LayerNorm {
++ public:
++  static bool supports(const Tensor input, const Tensor weight,
++                       const std::optional<Tensor> bias, float eps,
++                       const Tensor out) {
++    if (input.ndim() < 1 || input.shape() != out.shape() ||
++        input.size(-1) == 0) {
++      return false;
++    }
++    if (input.device() != weight.device() || input.device() != out.device()) {
++      return false;
++    }
++    if (weight.ndim() != 1 || weight.size(0) != input.size(-1)) return false;
++    if (!IsSupportedDtype(input.dtype()) || input.dtype() != out.dtype() ||
++        input.dtype() != weight.dtype()) {
++      return false;
++    }
++    if (bias.has_value()) {
++      if (bias->device() != input.device() || bias->ndim() != 1 ||
++          bias->size(0) != weight.size(0) || bias->dtype() != weight.dtype()) {
++        return false;
++      }
++    }
++    if (!std::isfinite(eps) || eps < 0.0f) return false;
++    if (out.HasBroadcastDim()) return false;
++    return true;
++  }
++
++  Operator(const Tensor input, const Tensor weight,
++           const std::optional<Tensor> bias, float eps, Tensor out)
++      : LayerNorm(input, weight, bias, eps, out),
++        has_bias_(bias.has_value()),
++        output_size_(out.numel()),
++        norm_shape_{static_cast<int64_t>(weight.size(0))},
++        in_cache_(input),
++        weight_cache_(weight),
++        out_cache_(out) {
++    if (has_bias_) {
++      bias_cache_ = ascend::AclTensorCache(*bias);
++    }
++    norm_shape_arr_ = aclCreateIntArray(norm_shape_.data(), norm_shape_.size());
++    if (!norm_shape_arr_) {
++      throw std::runtime_error("LayerNorm: aclCreateIntArray failed");
++    }
++
++    // Scratch buffers for meanOut and rstdOut (shape = [d0, ..., d_{r-2}, 1], FP32).
++    // CANN aclnnLayerNorm expects non-null mean/rstd output tensors with trailing dim 1.
++    stat_shape_.assign(input.shape().begin(), input.shape().end());
++    stat_shape_.back() = 1;
++    stat_strides_.resize(stat_shape_.size());
++    int64_t stride = 1;
++    for (int64_t i = static_cast<int64_t>(stat_shape_.size()) - 1; i >= 0; --i) {
++      stat_strides_[i] = stride;
++      stride *= stat_shape_[i];
++    }
++    stat_elems_ = static_cast<uint64_t>(stride);
++    stat_bytes_ = ((stat_elems_ * sizeof(float) + 255) / 256) * 256;
++
++    mean_tensor_ = aclCreateTensor(
++        stat_shape_.data(), static_cast<int64_t>(stat_shape_.size()), ACL_FLOAT,
++        stat_strides_.data(), /*storageOffset=*/0, ACL_FORMAT_ND,
++        stat_shape_.data(), static_cast<int64_t>(stat_shape_.size()), nullptr);
++    rstd_tensor_ = aclCreateTensor(
++        stat_shape_.data(), static_cast<int64_t>(stat_shape_.size()), ACL_FLOAT,
++        stat_strides_.data(), /*storageOffset=*/0, ACL_FORMAT_ND,
++        stat_shape_.data(), static_cast<int64_t>(stat_shape_.size()), nullptr);
++    if (!mean_tensor_ || !rstd_tensor_) {
++      throw std::runtime_error("LayerNorm: stat aclCreateTensor failed");
++    }
++  }
++
++  ~Operator() override {
++    if (!ascend::IsAclRuntimeAlive()) return;
++
++    if (executor_) {
++      in_cache_.release();
++      weight_cache_.release();
++      bias_cache_.release();
++      out_cache_.release();
++    } else {
++      if (mean_tensor_) aclDestroyTensor(mean_tensor_);
++      if (rstd_tensor_) aclDestroyTensor(rstd_tensor_);
++    }
++    if (norm_shape_arr_) aclDestroyIntArray(norm_shape_arr_);
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const Tensor weight,
++                  const std::optional<Tensor> bias, float eps,
++                  Tensor out) const override {
++    if (output_size_ == 0) return;
++
++    auto stream = static_cast<aclrtStream>(stream_);
++    auto t_in = in_cache_.get(const_cast<void*>(input.data()));
++    auto t_weight = weight_cache_.get(const_cast<void*>(weight.data()));
++    aclTensor* t_bias =
++        has_bias_ ? bias_cache_.get(const_cast<void*>(bias->data())) : nullptr;
++    auto t_out = out_cache_.get(out.data());
++
++    if (!executor_) {
++      CheckStatus(aclnnLayerNormGetWorkspaceSize(
++                      t_in, norm_shape_arr_, t_weight, t_bias,
++                      static_cast<double>(eps), t_out, mean_tensor_,
++                      rstd_tensor_, &ws_size_, &executor_),
++                  "aclnnLayerNormGetWorkspaceSize");
++      CheckStatus(aclSetAclOpExecutorRepeatable(executor_),
++                  "aclnnLayerNorm aclSetAclOpExecutorRepeatable");
++      ws_aligned_ = ((ws_size_ + 255) / 256) * 256;
++      total_ws_size_ = ws_aligned_ + 2 * stat_bytes_;
++    }
++
++    auto& arena =
++        ascend::GetWorkspacePool().Ensure(stream, total_ws_size_, "layer_norm");
++    auto* base = static_cast<uint8_t*>(arena.buf);
++    void* mean_data = base + ws_aligned_;
++    void* rstd_data = base + ws_aligned_ + stat_bytes_;
++
++    CheckStatus(aclSetRawTensorAddr(mean_tensor_, mean_data),
++                "aclnnLayerNorm mean raw addr");
++    CheckStatus(aclSetRawTensorAddr(rstd_tensor_, rstd_data),
++                "aclnnLayerNorm rstd raw addr");
++
++    CheckStatus(aclSetInputTensorAddr(executor_, 0, t_in,
++                                      const_cast<void*>(input.data())),
++                "aclnnLayerNorm input addr");
++    CheckStatus(aclSetInputTensorAddr(executor_, 1, t_weight,
++                                      const_cast<void*>(weight.data())),
++                "aclnnLayerNorm weight addr");
++    if (has_bias_) {
++      CheckStatus(aclSetInputTensorAddr(executor_, 2, t_bias,
++                                        const_cast<void*>(bias->data())),
++                  "aclnnLayerNorm bias addr");
++    }
++    CheckStatus(aclSetOutputTensorAddr(executor_, 0, t_out, out.data()),
++                "aclnnLayerNorm out addr");
++    CheckStatus(aclSetOutputTensorAddr(executor_, 1, mean_tensor_, mean_data),
++                "aclnnLayerNorm mean addr");
++    CheckStatus(aclSetOutputTensorAddr(executor_, 2, rstd_tensor_, rstd_data),
++                "aclnnLayerNorm rstd addr");
++
++    CheckStatus(aclnnLayerNorm(arena.buf, ws_size_, executor_, stream),
++                "aclnnLayerNorm");
++  }
++
++ private:
++  static bool IsSupportedDtype(DataType dtype) {
++    return dtype == DataType::kFloat16 || dtype == DataType::kBFloat16 ||
++           dtype == DataType::kFloat32;
++  }
++
++  static void CheckStatus(int64_t status, const char* op) {
++    if (status != ACL_SUCCESS) {
++      throw std::runtime_error(std::string(op) + " failed with ACL status " +
++                               std::to_string(status));
++    }
++  }
++
++  bool has_bias_{false};
++  Tensor::Size output_size_{0};
++  std::vector<int64_t> norm_shape_;
++  std::vector<int64_t> stat_shape_;
++  std::vector<int64_t> stat_strides_;
++  uint64_t stat_elems_{0};
++  uint64_t stat_bytes_{0};
++  aclIntArray* norm_shape_arr_{nullptr};
++  mutable ascend::AclTensorCache in_cache_;
++  mutable ascend::AclTensorCache weight_cache_;
++  mutable ascend::AclTensorCache bias_cache_;
++  mutable ascend::AclTensorCache out_cache_;
++  mutable aclTensor* mean_tensor_{nullptr};
++  mutable aclTensor* rstd_tensor_{nullptr};
++  mutable aclOpExecutor* executor_{nullptr};
++  mutable uint64_t ws_size_{0};
++  mutable uint64_t ws_aligned_{0};
++  mutable uint64_t total_ws_size_{0};
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_ASCEND_LAYER_NORM_KERNEL_H_
+diff --git a/src/native/ascend/workspace_pool_.h b/src/native/ascend/workspace_pool_.h
+index 33a9e16..e8f241b 100644
+--- a/src/native/ascend/workspace_pool_.h
++++ b/src/native/ascend/workspace_pool_.h
+@@ -3,6 +3,8 @@
+ 
+ #include <algorithm>
+ #include <cassert>
++#include <stdexcept>
++#include <string>
+ #include <cinttypes>
+ #include <cstdint>
+ #include <cstdio>
+@@ -77,8 +79,12 @@ class WorkspacePool {
+ 
+       if (new_capacity > 0) {
+         auto ret =
+-            aclrtMalloc(&new_buf, new_capacity, ACL_MEM_MALLOC_NORMAL_ONLY);
+-        assert(ret == ACL_SUCCESS && "`WorkspacePool`: `aclrtMalloc` failed");
++            aclrtMalloc(&new_buf, new_capacity, ACL_MEM_MALLOC_HUGE_FIRST);
++        if (ret != ACL_SUCCESS) {
++          throw std::runtime_error(
++              "`WorkspacePool`: `aclrtMalloc` failed with ACL status " +
++              std::to_string(ret));
++        }
+       }
+ 
+       // CANN RI graphs capture the raw workspace address. A graph may outlive
+diff --git a/src/ninetoothed/ascend/generate.py b/src/ninetoothed/ascend/generate.py
+new file mode 100644
+index 0000000..9be784c
+--- /dev/null
++++ b/src/ninetoothed/ascend/generate.py
+@@ -0,0 +1,601 @@
++"""Generate and compile NineToothed AscendC operator kernels for InfiniOps."""
++
++from __future__ import annotations
++
++import argparse
++import hashlib
++import math
++import pathlib
++import re
++import subprocess
++import sys
++
++import ninetoothed
++from ninetoothed import Tensor, language as ntl
++from ninetoothed.backends.toolchain import (
++    _ascend_home_for,
++    _ccec_include_dirs,
++    _cxx_system_include_dirs,
++    find_ccec,
++)
++from ninetoothed.compiler import CompileRequest, DEFAULT_COMPILER
++
++# ---------------------------------------------------------------------------
++# NineToothed DSL kernel definitions (arrangement + application)
++# ---------------------------------------------------------------------------
++
++
++def _arr_1d_binary_unit(x, other, y):
++    B = 4096
++    return x.tile((B,)), other.tile((B,)), y.tile((B,))
++
++
++def nt_ascend_add_1d_unit_bf16(x, other, y):
++    xf = ntl.cast(x, ntl.float32)
++    of = ntl.cast(other, ntl.float32)
++    y = ntl.cast(xf + of, y.dtype)
++
++
++def _arr_2d_bias_add_unit(x, b, y):
++    B = 4096
++    return x.tile((1, B)), b.tile((B,)).expand((1, B)), y.tile((1, B))
++
++
++def nt_ascend_bias_add_2d_unit_bf16(x, b, y):
++    xf = ntl.cast(x, ntl.float32)
++    bf = ntl.cast(b, ntl.float32)
++    y = ntl.cast(xf + bf, y.dtype)
++
++
++def _arr_1d_binary(x, other, alpha, y):
++    B = 4096
++    return x.tile((B,)), other.tile((B,)), alpha, y.tile((B,))
++
++
++def nt_ascend_add_1d_bf16(x, other, alpha, y):
++    xf = ntl.cast(x, ntl.float32)
++    of = ntl.cast(other, ntl.float32)
++    y = ntl.cast(xf + alpha * of, y.dtype)
++
++
++def _arr_2d_bias_add(x, b, alpha, y):
++    B = 4096
++    return x.tile((1, B)), b.tile((B,)).expand((1, B)), alpha, y.tile((1, B))
++
++
++def nt_ascend_bias_add_2d_bf16(x, b, alpha, y):
++    xf = ntl.cast(x, ntl.float32)
++    bf = ntl.cast(b, ntl.float32)
++    y = ntl.cast(xf + alpha * bf, y.dtype)
++
++
++def _arr_rms_norm(x, w, eps, y):
++    B = 8192
++    return x.tile((1, B)), w.tile((B,)).expand((1, B)), eps, y.tile((1, B))
++
++
++def nt_ascend_rms_norm_bf16(x, w, eps, y):
++    xf = ntl.cast(x, ntl.float32)
++    wf = ntl.cast(w, ntl.float32)
++    ms = ntl.sum(xf * xf, axis=1) / x.source.shape[-1]
++    y = ntl.cast(xf * ntl.rsqrt(ms + eps) * wf, y.dtype)
++
++
++def _arr_fused_add_rms_norm(x, r, w, eps, out_x, out_r):
++    B = 8192
++    return (
++        x.tile((1, B)),
++        r.tile((1, B)),
++        w.tile((B,)).expand((1, B)),
++        eps,
++        out_x.tile((1, B)),
++        out_r.tile((1, B)),
++    )
++
++
++def nt_ascend_fused_add_rms_norm_bf16(x, r, w, eps, out_x, out_r):
++    xf = ntl.cast(x, ntl.float32)
++    rf = ntl.cast(r, ntl.float32)
++    wf = ntl.cast(w, ntl.float32)
++    s = xf + rf
++    out_r = ntl.cast(s, out_r.dtype)
++    ms = ntl.sum(s * s, axis=1) / x.source.shape[-1]
++    out_x = ntl.cast(s * ntl.rsqrt(ms + eps) * wf, out_x.dtype)
++
++
++def _arr_layer_norm(x, w, b, eps, y):
++    B = 8192
++    return (
++        x.tile((1, B)),
++        w.tile((B,)).expand((1, B)),
++        b.tile((B,)).expand((1, B)),
++        eps,
++        y.tile((1, B)),
++    )
++
++
++def nt_ascend_layer_norm_bf16(x, w, b, eps, y):
++    xf = ntl.cast(x, ntl.float32)
++    wf = ntl.cast(w, ntl.float32)
++    bf = ntl.cast(b, ntl.float32)
++    mean = ntl.sum(xf, axis=1) / x.source.shape[-1]
++    diff = xf - mean
++    var = ntl.sum(diff * diff, axis=1) / x.source.shape[-1]
++    y = ntl.cast(diff * ntl.rsqrt(var + eps) * wf + bf, y.dtype)
++
++
++def _arr_1d_unary(x, y):
++    B = 4096
++    return x.tile((B,)), y.tile((B,))
++
++
++def nt_ascend_gelu_none_bf16(x, y):
++    xf = ntl.cast(x, ntl.float32)
++    y = ntl.cast(0.5 * xf * (1.0 + ntl.erf(xf * 0.7071067811865476)), y.dtype)
++
++
++def nt_ascend_gelu_tanh_bf16(x, y):
++    xf = ntl.cast(x, ntl.float32)
++    inner = 0.7978845608028654 * (xf + 0.044715 * xf * xf * xf)
++    y = ntl.cast(0.5 * xf * (1.0 + ntl.tanh(inner)), y.dtype)
++
++
++def _arr_silu_and_mul(gate, up, out):
++    B = 4096
++    return gate.tile((1, B)), up.tile((1, B)), out.tile((1, B))
++
++
++def nt_ascend_silu_and_mul_bf16(gate, up, out):
++    gf = ntl.cast(gate, ntl.float32)
++    uf = ntl.cast(up, ntl.float32)
++    out = ntl.cast(gf * ntl.sigmoid(gf) * uf, out.dtype)
++
++
++def _arr_copy_strided_2d(x, y):
++    B = 4096
++    return x.tile((1, B)), y.tile((1, B))
++
++
++def nt_ascend_copy_strided_2d_bf16(x, y):
++    y = x
++
++
++def _arr_softmax(x, y):
++    B = 8192
++    return x.tile((1, B)), y.tile((1, B))
++
++
++def nt_ascend_softmax_bf16(x, y):
++    xf = ntl.cast(x, ntl.float32)
++    mx = ntl.max(xf, axis=1)
++    ex = ntl.exp(xf - mx)
++    sm = ntl.sum(ex, axis=1)
++    y = ntl.cast(ex / sm, y.dtype)
++
++
++_BF16 = ninetoothed.bfloat16
++_FP16 = ninetoothed.float16
++_F32 = ninetoothed.float32
++
++
++def nt_ascend_add_1d_unit_fp16(x, other, y):
++    y = x + other
++
++
++def nt_ascend_bias_add_2d_unit_fp16(x, bias, y):
++    y = x + bias
++
++
++def nt_ascend_add_1d_fp16(x, other, alpha, y):
++    y = x + other * alpha
++
++
++def nt_ascend_bias_add_2d_fp16(x, bias, alpha, y):
++    y = x + bias * alpha
++
++
++def nt_ascend_rms_norm_fp16(x, w, eps, y):
++    xf = ntl.cast(x, ntl.float32)
++    wf = ntl.cast(w, ntl.float32)
++    ms = ntl.sum(xf * xf, axis=1) / x.source.shape[-1]
++    y = ntl.cast(xf * ntl.rsqrt(ms + eps) * wf, y.dtype)
++
++
++def nt_ascend_fused_add_rms_norm_fp16(x, r, w, eps, out_r, out_x):
++    s = ntl.cast(x, ntl.float32) + ntl.cast(r, ntl.float32)
++    out_r = ntl.cast(s, out_r.dtype)
++    ms = ntl.sum(s * s, axis=1) / x.source.shape[-1]
++    out_x = ntl.cast(s * ntl.rsqrt(ms + eps) * ntl.cast(w, ntl.float32), out_x.dtype)
++
++
++def nt_ascend_layer_norm_fp16(x, w, b, eps, y):
++    xf = ntl.cast(x, ntl.float32)
++    wf = ntl.cast(w, ntl.float32)
++    bf = ntl.cast(b, ntl.float32)
++    mean = ntl.sum(xf, axis=1) / x.source.shape[-1]
++    diff = xf - mean
++    var = ntl.sum(diff * diff, axis=1) / x.source.shape[-1]
++    y = ntl.cast(diff * ntl.rsqrt(var + eps) * wf + bf, y.dtype)
++
++
++def nt_ascend_gelu_none_fp16(x, y):
++    xf = ntl.cast(x, ntl.float32)
++    y = 0.5 * xf * (1.0 + ntl.erf(xf * 0.7071067811865476))
++
++
++def nt_ascend_silu_and_mul_fp16(gate, up, y):
++    gf = ntl.cast(gate, ntl.float32)
++    uf = ntl.cast(up, ntl.float32)
++    y = gf * ntl.sigmoid(gf) * uf
++
++
++def nt_ascend_copy_strided_2d_fp16(x, y):
++    y = x
++
++
++def nt_ascend_softmax_fp16(x, y):
++    xf = ntl.cast(x, ntl.float32)
++    mx = ntl.max(xf, axis=1)
++    ex = ntl.exp(xf - mx)
++    sm = ntl.sum(ex, axis=1)
++    y = ntl.cast(ex / sm, y.dtype)
++
++
++_KERNEL_SPECS = (
++    (
++        _arr_1d_binary_unit,
++        nt_ascend_add_1d_unit_bf16,
++        (Tensor(1, dtype=_BF16), Tensor(1, dtype=_BF16), Tensor(1, dtype=_BF16)),
++    ),
++    (
++        _arr_2d_bias_add_unit,
++        nt_ascend_bias_add_2d_unit_bf16,
++        (Tensor(2, dtype=_BF16), Tensor(1, dtype=_BF16), Tensor(2, dtype=_BF16)),
++    ),
++    (
++        _arr_1d_binary,
++        nt_ascend_add_1d_bf16,
++        (Tensor(1, dtype=_BF16), Tensor(1, dtype=_BF16), Tensor(0, dtype=_F32), Tensor(1, dtype=_BF16)),
++    ),
++    (
++        _arr_2d_bias_add,
++        nt_ascend_bias_add_2d_bf16,
++        (Tensor(2, dtype=_BF16), Tensor(1, dtype=_BF16), Tensor(0, dtype=_F32), Tensor(2, dtype=_BF16)),
++    ),
++    (
++        _arr_rms_norm,
++        nt_ascend_rms_norm_bf16,
++        (Tensor(2, dtype=_BF16), Tensor(1, dtype=_BF16), Tensor(0, dtype=_F32), Tensor(2, dtype=_BF16)),
++    ),
++    (
++        _arr_fused_add_rms_norm,
++        nt_ascend_fused_add_rms_norm_bf16,
++        (
++            Tensor(2, dtype=_BF16),
++            Tensor(2, dtype=_BF16),
++            Tensor(1, dtype=_BF16),
++            Tensor(0, dtype=_F32),
++            Tensor(2, dtype=_BF16),
++            Tensor(2, dtype=_BF16),
++        ),
++    ),
++    (
++        _arr_layer_norm,
++        nt_ascend_layer_norm_bf16,
++        (
++            Tensor(2, dtype=_BF16),
++            Tensor(1, dtype=_BF16),
++            Tensor(1, dtype=_BF16),
++            Tensor(0, dtype=_F32),
++            Tensor(2, dtype=_BF16),
++        ),
++    ),
++    (
++        _arr_1d_unary,
++        nt_ascend_gelu_none_bf16,
++        (Tensor(1, dtype=_BF16), Tensor(1, dtype=_BF16)),
++    ),
++    (
++        _arr_1d_unary,
++        nt_ascend_gelu_tanh_bf16,
++        (Tensor(1, dtype=_BF16), Tensor(1, dtype=_BF16)),
++    ),
++    (
++        _arr_silu_and_mul,
++        nt_ascend_silu_and_mul_bf16,
++        (Tensor(2, dtype=_BF16), Tensor(2, dtype=_BF16), Tensor(2, dtype=_BF16)),
++    ),
++    (
++        _arr_copy_strided_2d,
++        nt_ascend_copy_strided_2d_bf16,
++        (Tensor(2, dtype=_BF16), Tensor(2, dtype=_BF16)),
++    ),
++    (
++        _arr_copy_strided_2d,
++        nt_ascend_copy_strided_2d_fp16,
++        (Tensor(2, dtype=_FP16), Tensor(2, dtype=_FP16)),
++    ),
++    (
++        _arr_softmax,
++        nt_ascend_softmax_bf16,
++        (Tensor(2, dtype=_BF16), Tensor(2, dtype=_BF16)),
++    ),
++    (
++        _arr_1d_binary_unit,
++        nt_ascend_add_1d_unit_fp16,
++        (Tensor(1, dtype=_FP16), Tensor(1, dtype=_FP16), Tensor(1, dtype=_FP16)),
++    ),
++    (
++        _arr_2d_bias_add_unit,
++        nt_ascend_bias_add_2d_unit_fp16,
++        (Tensor(2, dtype=_FP16), Tensor(1, dtype=_FP16), Tensor(2, dtype=_FP16)),
++    ),
++    (
++        _arr_1d_binary,
++        nt_ascend_add_1d_fp16,
++        (
++            Tensor(1, dtype=_FP16),
++            Tensor(1, dtype=_FP16),
++            Tensor(0, dtype=_F32),
++            Tensor(1, dtype=_FP16),
++        ),
++    ),
++    (
++        _arr_2d_bias_add,
++        nt_ascend_bias_add_2d_fp16,
++        (
++            Tensor(2, dtype=_FP16),
++            Tensor(1, dtype=_FP16),
++            Tensor(0, dtype=_F32),
++            Tensor(2, dtype=_FP16),
++        ),
++    ),
++    (
++        _arr_rms_norm,
++        nt_ascend_rms_norm_fp16,
++        (
++            Tensor(2, dtype=_FP16),
++            Tensor(1, dtype=_FP16),
++            Tensor(0, dtype=_F32),
++            Tensor(2, dtype=_FP16),
++        ),
++    ),
++    (
++        _arr_fused_add_rms_norm,
++        nt_ascend_fused_add_rms_norm_fp16,
++        (
++            Tensor(2, dtype=_FP16),
++            Tensor(2, dtype=_FP16),
++            Tensor(1, dtype=_FP16),
++            Tensor(0, dtype=_F32),
++            Tensor(2, dtype=_FP16),
++            Tensor(2, dtype=_FP16),
++        ),
++    ),
++    (
++        _arr_layer_norm,
++        nt_ascend_layer_norm_fp16,
++        (
++            Tensor(2, dtype=_FP16),
++            Tensor(1, dtype=_FP16),
++            Tensor(1, dtype=_FP16),
++            Tensor(0, dtype=_F32),
++            Tensor(2, dtype=_FP16),
++        ),
++    ),
++    (
++        _arr_1d_unary,
++        nt_ascend_gelu_none_fp16,
++        (Tensor(1, dtype=_FP16), Tensor(1, dtype=_FP16)),
++    ),
++    (
++        _arr_silu_and_mul,
++        nt_ascend_silu_and_mul_fp16,
++        (Tensor(2, dtype=_FP16), Tensor(2, dtype=_FP16), Tensor(2, dtype=_FP16)),
++    ),
++    (
++        _arr_softmax,
++        nt_ascend_softmax_fp16,
++        (Tensor(2, dtype=_FP16), Tensor(2, dtype=_FP16)),
++    ),
++)
++
++
++def _split_top_level_blocks(preamble: str) -> list[str]:
++    """Split C++ preamble into top-level declarations/definitions by brace depth."""
++    blocks: list[str] = []
++    cur: list[str] = []
++    depth = 0
++    for line in preamble.splitlines():
++        stripped = line.strip()
++        if not cur and (not stripped or stripped.startswith("//")):
++            continue
++        cur.append(line)
++        # Track brace depth (naive but exact for NineToothed's generated helpers)
++        for ch in line:
++            if ch == "{":
++                depth += 1
++            elif ch == "}":
++                depth -= 1
++        if depth == 0 and cur:
++            if stripped.endswith(";") or stripped.endswith("}"):
++                blocks.append("\n".join(cur))
++                cur = []
++    if cur:
++        blocks.append("\n".join(cur))
++    return blocks
++
++
++def _merge_ascendc_sources(sources: list[str]) -> tuple[str, list[str]]:
++    """Merge multiple NineToothed .ascendc sources into one translation unit."""
++    includes: list[str] = []
++    seen_includes: set[str] = set()
++    helper_blocks: list[str] = []
++    seen_helpers: set[str] = set()
++    kernel_sections: list[str] = []
++    launch_decls: list[str] = []
++
++    for src in sources:
++        m = re.search(r'^extern "C" __global__ __aicore__', src, flags=re.M)
++        if not m:
++            raise RuntimeError("Generated AscendC source missing __global__ kernel")
++        preamble = src[: m.start()]
++        body = src[m.start() :]
++
++        non_inc_lines: list[str] = []
++        for line in preamble.splitlines():
++            s = line.strip()
++            if s.startswith("#include"):
++                if s not in seen_includes:
++                    seen_includes.add(s)
++                    includes.append(s)
++            elif s == "using namespace AscendC;":
++                continue
++            else:
++                non_inc_lines.append(line)
++
++        for blk in _split_top_level_blocks("\n".join(non_inc_lines)):
++            key = blk.strip()
++            if key and key not in seen_helpers:
++                seen_helpers.add(key)
++                helper_blocks.append(blk)
++
++        kernel_sections.append(body)
++
++        # Extract extern "C" int launch_*(...) prototype
++        lm = re.search(r'extern "C"\s+int\s+(launch_[A-Za-z0-9_]+\s*\([^)]*\))', body, flags=re.S)
++        if not lm:
++            raise RuntimeError("Generated AscendC source missing extern C launch function")
++        sig = " ".join(lm.group(1).split())
++        launch_decls.append(f'extern "C" int {sig};')
++
++    merged = "\n".join(
++        [
++            "// Auto-generated by InfiniOps NineToothed AscendC generator.",
++            *includes,
++            "",
++            "using namespace AscendC;",
++            "",
++            *helper_blocks,
++            "",
++            *kernel_sections,
++        ]
++    )
++    return merged + "\n", launch_decls
++
++
++def _compile_ascendc_object(source_path: pathlib.Path, obj_path: pathlib.Path, arch: str) -> None:
++    ccec = find_ccec()
++    home = _ascend_home_for(ccec)
++    cmd = [
++        ccec,
++        "-O2",
++        "-std=c++17",
++        "-xcce",
++        f"--cce-aicore-arch={arch}",
++        "--cce-auto-sync",
++        "-DL2_CACHE_HINT",
++        "-Wno-macro-redefined",
++        "-Wno-ignored-attributes",
++        "-fPIC",
++        "-c",
++        str(source_path),
++        "-o",
++        str(obj_path),
++    ]
++    cmd += [f"-I{d}" for d in _ccec_include_dirs(home)]
++    for d in _cxx_system_include_dirs():
++        cmd += ["-isystem", d]
++
++    result = subprocess.run(cmd, capture_output=True, text=True)
++    if result.returncode != 0:
++        sys.stderr.write(result.stdout)
++        sys.stderr.write(result.stderr)
++        raise RuntimeError(f"ccec failed with exit code {result.returncode}")
++
++
++def generate(output_dir: pathlib.Path, arch: str = "dav-c220-vec") -> list[str]:
++    output_dir = pathlib.Path(output_dir)
++    output_dir.mkdir(parents=True, exist_ok=True)
++
++    sources: list[str] = []
++    for arr, app, tensors in _KERNEL_SPECS:
++        req = CompileRequest(
++            arrangement=arr,
++            application=app,
++            tensors=tensors,
++            backend="ascendc",
++        )
++        comp = DEFAULT_COMPILER.compile(req)
++        src = next(iter(comp.artifact.sources.values()))
++        if "nt_vpipe" not in src:
++            raise RuntimeError(f"NineToothed AscendC kernel `{app.__name__}` failed to vectorize!")
++        sources.append(src)
++
++    merged_src, launch_decls = _merge_ascendc_sources(sources)
++    merged_src += '\n// NineToothed AscendC Fused NeoX Rotary Position Embedding (48-core AIV UB vectorized)\nextern "C" __global__ __aicore__ void nt_ascend_rope_neox_bf16_kernel(\n    GM_ADDR positions_gm, GM_ADDR query_gm, GM_ADDR cos_sin_gm,\n    int64_t num_tokens, int64_t num_heads, int64_t rot_dim,\n    int64_t token_stride, int64_t head_stride, int64_t rope_offset,\n    int32_t inverse_flag) {\n  KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);\n#ifdef __DAV_C220_CUBE__\n  return;\n#endif\n  int64_t bid = (int64_t)GetBlockIdx();\n  int64_t bnum = (int64_t)GetBlockNum();\n\n  // For Decode (small num_tokens), split heads across cores (4 heads/group)\n  // For Prefill (large num_tokens), split tokens across cores (all heads per core)\n  const bool split_heads = (num_tokens < 48 && num_heads > 4);\n  const int64_t h_step = split_heads ? 4 : num_heads;\n  const int64_t head_groups = (num_heads + h_step - 1) / h_step;\n  const int64_t total_work = num_tokens * head_groups;\n  const int64_t per = (total_work + bnum - 1) / bnum;\n  const int64_t w0 = bid * per;\n  int64_t w1 = w0 + per;\n  if (w1 > total_work) w1 = total_work;\n  if (w0 >= w1) return;\n\n  constexpr int32_t H_CHUNK = 32;\n  int32_t rdim = (int32_t)rot_dim;\n  int32_t half_dim = rdim / 2;\n\n  TPipe pipe;\n  TBuf<QuePosition::VECCALC> vbuf;\n  int32_t total_ub = 64 + rdim * 6 + H_CHUNK * rdim * 6 + 6 * H_CHUNK * half_dim * 4 + 512;\n  pipe.InitBuffer(vbuf, total_ub);\n  LocalTensor<uint8_t> raw = vbuf.Get<uint8_t>();\n  int32_t off = 0;\n\n  LocalTensor<int64_t> ub_pos = raw[off].ReinterpretCast<int64_t>();\n  off += 64;\n  LocalTensor<bfloat16_t> ub_cs_bf = raw[off].ReinterpretCast<bfloat16_t>();\n  off += rdim * 2;\n  LocalTensor<float> ub_cs_f = raw[off].ReinterpretCast<float>();\n  off += rdim * 4;\n  LocalTensor<bfloat16_t> ub_q_bf = raw[off].ReinterpretCast<bfloat16_t>();\n  off += H_CHUNK * rdim * 2;\n  LocalTensor<float> ub_q_f = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * rdim * 4;\n  LocalTensor<float> ub_t1 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * half_dim * 4;\n  LocalTensor<float> ub_t2 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * half_dim * 4;\n  LocalTensor<float> ub_t3 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * half_dim * 4;\n  LocalTensor<float> ub_t4 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * half_dim * 4;\n  LocalTensor<float> ub_y1 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * half_dim * 4;\n  LocalTensor<float> ub_y2 = raw[off].ReinterpretCast<float>();\n\n  GlobalTensor<int64_t> gt_pos;\n  gt_pos.SetGlobalBuffer((__gm__ int64_t*)positions_gm);\n  GlobalTensor<bfloat16_t> gt_q;\n  gt_q.SetGlobalBuffer((__gm__ bfloat16_t*)query_gm);\n  GlobalTensor<bfloat16_t> gt_cs;\n  gt_cs.SetGlobalBuffer((__gm__ bfloat16_t*)cos_sin_gm);\n\n  bool contiguous_heads = (head_stride == rot_dim && rope_offset == 0 &&\n                           (((uintptr_t)query_gm & 31) == 0) &&\n                           ((token_stride & 15) == 0));\n\n  int64_t last_t = -1;\n  LocalTensor<float> cos_f = ub_cs_f[0];\n  LocalTensor<float> sin_f = ub_cs_f[half_dim];\n\n  for (int64_t w = w0; w < w1; ++w) {\n    int64_t t = w / head_groups;\n    int64_t hg = w % head_groups;\n    int64_t h_beg = hg * h_step;\n    int64_t h_end = h_beg + h_step;\n    if (h_end > num_heads) h_end = num_heads;\n\n    if (t != last_t) {\n      last_t = t;\n      SetFlag<HardEvent::S_MTE2>(0);\n      WaitFlag<HardEvent::S_MTE2>(0);\n      DataCopyExtParams cp_pos{1, 8, 0, 0, 0};\n      DataCopyPadExtParams<int64_t> pad_pos{false, 0, 0, 0};\n      DataCopyPad(ub_pos, gt_pos[t], cp_pos, pad_pos);\n      SetFlag<HardEvent::MTE2_S>(0);\n      WaitFlag<HardEvent::MTE2_S>(0);\n      int64_t pos = ub_pos.GetValue(0);\n\n      SetFlag<HardEvent::S_MTE2>(0);\n      WaitFlag<HardEvent::S_MTE2>(0);\n      DataCopy(ub_cs_bf, gt_cs[pos * rot_dim], (uint32_t)rdim);\n      SetFlag<HardEvent::MTE2_V>(0);\n      WaitFlag<HardEvent::MTE2_V>(0);\n      Cast(ub_cs_f, ub_cs_bf, RoundMode::CAST_NONE, rdim);\n      PipeBarrier<PIPE_V>();\n      if (inverse_flag != 0) {\n        Muls(sin_f, sin_f, -1.0f, half_dim);\n        PipeBarrier<PIPE_V>();\n      }\n    }\n\n    for (int64_t h0 = h_beg; h0 < h_end; h0 += H_CHUNK) {\n      int32_t hn = (int32_t)((h_end - h0 < H_CHUNK) ? (h_end - h0) : H_CHUNK);\n      SetFlag<HardEvent::S_MTE2>(0);\n      WaitFlag<HardEvent::S_MTE2>(0);\n      if (contiguous_heads) {\n        DataCopy(ub_q_bf, gt_q[t * token_stride + h0 * head_stride], (uint32_t)(hn * rdim));\n      } else {\n        for (int32_t hi = 0; hi < hn; ++hi) {\n          int64_t qoff = t * token_stride + (h0 + hi) * head_stride + rope_offset;\n          if ((((uintptr_t)query_gm & 31) == 0) && ((qoff & 15) == 0)) {\n            DataCopy(ub_q_bf[hi * rdim], gt_q[qoff], (uint32_t)rdim);\n          } else {\n            DataCopyExtParams cp_q{1, (uint32_t)(rdim * 2), 0, 0, 0};\n            DataCopyPadExtParams<bfloat16_t> pad_q{false, 0, 0, (bfloat16_t)0};\n            DataCopyPad(ub_q_bf[hi * rdim], gt_q[qoff], cp_q, pad_q);\n          }\n        }\n      }\n      SetFlag<HardEvent::MTE2_V>(0);\n      WaitFlag<HardEvent::MTE2_V>(0);\n\n      Cast(ub_q_f, ub_q_bf, RoundMode::CAST_NONE, hn * rdim);\n      PipeBarrier<PIPE_V>();\n\n      for (int32_t hi = 0; hi < hn; ++hi) {\n        LocalTensor<float> x1 = ub_q_f[hi * rdim];\n        LocalTensor<float> x2 = ub_q_f[hi * rdim + half_dim];\n        Mul(ub_t1[hi * half_dim], x1, cos_f, half_dim);\n        Mul(ub_t2[hi * half_dim], x2, sin_f, half_dim);\n        Mul(ub_t3[hi * half_dim], x2, cos_f, half_dim);\n        Mul(ub_t4[hi * half_dim], x1, sin_f, half_dim);\n      }\n      PipeBarrier<PIPE_V>();\n\n      Sub(ub_y1, ub_t1, ub_t2, hn * half_dim);\n      Add(ub_y2, ub_t3, ub_t4, hn * half_dim);\n      PipeBarrier<PIPE_V>();\n\n      for (int32_t hi = 0; hi < hn; ++hi) {\n        Cast(ub_q_bf[hi * rdim], ub_y1[hi * half_dim], RoundMode::CAST_RINT, half_dim);\n        Cast(ub_q_bf[hi * rdim + half_dim], ub_y2[hi * half_dim], RoundMode::CAST_RINT, half_dim);\n      }\n      PipeBarrier<PIPE_V>();\n\n      SetFlag<HardEvent::V_MTE3>(0);\n      WaitFlag<HardEvent::V_MTE3>(0);\n      if (contiguous_heads) {\n        DataCopy(gt_q[t * token_stride + h0 * head_stride], ub_q_bf, (uint32_t)(hn * rdim));\n      } else {\n        for (int32_t hi = 0; hi < hn; ++hi) {\n          int64_t qoff = t * token_stride + (h0 + hi) * head_stride + rope_offset;\n          if ((((uintptr_t)query_gm & 31) == 0) && ((qoff & 15) == 0)) {\n            DataCopy(gt_q[qoff], ub_q_bf[hi * rdim], (uint32_t)rdim);\n          } else {\n            DataCopyExtParams cp_qo{1, (uint32_t)(rdim * 2), 0, 0, 0};\n            DataCopyPad(gt_q[qoff], ub_q_bf[hi * rdim], cp_qo);\n          }\n        }\n      }\n      SetFlag<HardEvent::MTE3_S>(0);\n      WaitFlag<HardEvent::MTE3_S>(0);\n    }\n  }\n}\n\nextern "C" int launch_nt_ascend_rope_neox_bf16(\n    int64_t positions_ptr, int64_t query_ptr, int64_t cos_sin_ptr,\n    int64_t num_tokens, int64_t num_heads, int64_t rot_dim,\n    int64_t token_stride, int64_t head_stride, int64_t rope_offset,\n    int32_t inverse_flag, aclrtStream nt_stream) {\n  if (num_tokens <= 0 || num_heads <= 0) return 0;\n  const bool split_heads = (num_tokens < 48 && num_heads > 4);\n  const int64_t h_step = split_heads ? 4 : num_heads;\n  const int64_t head_groups = (num_heads + h_step - 1) / h_step;\n  const int64_t total_work = num_tokens * head_groups;\n  uint32_t blocks = (uint32_t)(total_work > 48 ? 48 : total_work);\n  nt_ascend_rope_neox_bf16_kernel<<<blocks, nullptr, nt_stream>>>(\n      (GM_ADDR)(uintptr_t)positions_ptr, (GM_ADDR)(uintptr_t)query_ptr,\n      (GM_ADDR)(uintptr_t)cos_sin_ptr, num_tokens, num_heads, rot_dim,\n      token_stride, head_stride, rope_offset, inverse_flag);\n  return 0;\n}\n'
++    merged_src += '\n// NineToothed AscendC Fused NeoX Rotary Position Embedding (48-core AIV UB vectorized)\nextern "C" __global__ __aicore__ void nt_ascend_rope_neox_fp16_kernel(\n    GM_ADDR positions_gm, GM_ADDR query_gm, GM_ADDR cos_sin_gm,\n    int64_t num_tokens, int64_t num_heads, int64_t rot_dim,\n    int64_t token_stride, int64_t head_stride, int64_t rope_offset,\n    int32_t inverse_flag) {\n  KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);\n#ifdef __DAV_C220_CUBE__\n  return;\n#endif\n  int64_t bid = (int64_t)GetBlockIdx();\n  int64_t bnum = (int64_t)GetBlockNum();\n\n  // For Decode (small num_tokens), split heads across cores (4 heads/group)\n  // For Prefill (large num_tokens), split tokens across cores (all heads per core)\n  const bool split_heads = (num_tokens < 48 && num_heads > 4);\n  const int64_t h_step = split_heads ? 4 : num_heads;\n  const int64_t head_groups = (num_heads + h_step - 1) / h_step;\n  const int64_t total_work = num_tokens * head_groups;\n  const int64_t per = (total_work + bnum - 1) / bnum;\n  const int64_t w0 = bid * per;\n  int64_t w1 = w0 + per;\n  if (w1 > total_work) w1 = total_work;\n  if (w0 >= w1) return;\n\n  constexpr int32_t H_CHUNK = 32;\n  int32_t rdim = (int32_t)rot_dim;\n  int32_t hdim = rdim / 2;\n\n  TPipe pipe;\n  TBuf<QuePosition::VECCALC> vbuf;\n  int32_t total_ub = 64 + rdim * 6 + H_CHUNK * rdim * 6 + 6 * H_CHUNK * hdim * 4 + 512;\n  pipe.InitBuffer(vbuf, total_ub);\n  LocalTensor<uint8_t> raw = vbuf.Get<uint8_t>();\n  int32_t off = 0;\n\n  LocalTensor<int64_t> ub_pos = raw[off].ReinterpretCast<int64_t>();\n  off += 64;\n  LocalTensor<half> ub_cs_bf = raw[off].ReinterpretCast<half>();\n  off += rdim * 2;\n  LocalTensor<float> ub_cs_f = raw[off].ReinterpretCast<float>();\n  off += rdim * 4;\n  LocalTensor<half> ub_q_bf = raw[off].ReinterpretCast<half>();\n  off += H_CHUNK * rdim * 2;\n  LocalTensor<float> ub_q_f = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * rdim * 4;\n  LocalTensor<float> ub_t1 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * hdim * 4;\n  LocalTensor<float> ub_t2 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * hdim * 4;\n  LocalTensor<float> ub_t3 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * hdim * 4;\n  LocalTensor<float> ub_t4 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * hdim * 4;\n  LocalTensor<float> ub_y1 = raw[off].ReinterpretCast<float>();\n  off += H_CHUNK * hdim * 4;\n  LocalTensor<float> ub_y2 = raw[off].ReinterpretCast<float>();\n\n  GlobalTensor<int64_t> gt_pos;\n  gt_pos.SetGlobalBuffer((__gm__ int64_t*)positions_gm);\n  GlobalTensor<half> gt_q;\n  gt_q.SetGlobalBuffer((__gm__ half*)query_gm);\n  GlobalTensor<half> gt_cs;\n  gt_cs.SetGlobalBuffer((__gm__ half*)cos_sin_gm);\n\n  bool contiguous_heads = (head_stride == rot_dim && rope_offset == 0 &&\n                           (((uintptr_t)query_gm & 31) == 0) &&\n                           ((token_stride & 15) == 0));\n\n  int64_t last_t = -1;\n  LocalTensor<float> cos_f = ub_cs_f[0];\n  LocalTensor<float> sin_f = ub_cs_f[hdim];\n\n  for (int64_t w = w0; w < w1; ++w) {\n    int64_t t = w / head_groups;\n    int64_t hg = w % head_groups;\n    int64_t h_beg = hg * h_step;\n    int64_t h_end = h_beg + h_step;\n    if (h_end > num_heads) h_end = num_heads;\n\n    if (t != last_t) {\n      last_t = t;\n      SetFlag<HardEvent::S_MTE2>(0);\n      WaitFlag<HardEvent::S_MTE2>(0);\n      DataCopyExtParams cp_pos{1, 8, 0, 0, 0};\n      DataCopyPadExtParams<int64_t> pad_pos{false, 0, 0, 0};\n      DataCopyPad(ub_pos, gt_pos[t], cp_pos, pad_pos);\n      SetFlag<HardEvent::MTE2_S>(0);\n      WaitFlag<HardEvent::MTE2_S>(0);\n      int64_t pos = ub_pos.GetValue(0);\n\n      SetFlag<HardEvent::S_MTE2>(0);\n      WaitFlag<HardEvent::S_MTE2>(0);\n      DataCopy(ub_cs_bf, gt_cs[pos * rot_dim], (uint32_t)rdim);\n      SetFlag<HardEvent::MTE2_V>(0);\n      WaitFlag<HardEvent::MTE2_V>(0);\n      Cast(ub_cs_f, ub_cs_bf, RoundMode::CAST_NONE, rdim);\n      PipeBarrier<PIPE_V>();\n      if (inverse_flag != 0) {\n        Muls(sin_f, sin_f, -1.0f, hdim);\n        PipeBarrier<PIPE_V>();\n      }\n    }\n\n    for (int64_t h0 = h_beg; h0 < h_end; h0 += H_CHUNK) {\n      int32_t hn = (int32_t)((h_end - h0 < H_CHUNK) ? (h_end - h0) : H_CHUNK);\n      SetFlag<HardEvent::S_MTE2>(0);\n      WaitFlag<HardEvent::S_MTE2>(0);\n      if (contiguous_heads) {\n        DataCopy(ub_q_bf, gt_q[t * token_stride + h0 * head_stride], (uint32_t)(hn * rdim));\n      } else {\n        for (int32_t hi = 0; hi < hn; ++hi) {\n          int64_t qoff = t * token_stride + (h0 + hi) * head_stride + rope_offset;\n          if ((((uintptr_t)query_gm & 31) == 0) && ((qoff & 15) == 0)) {\n            DataCopy(ub_q_bf[hi * rdim], gt_q[qoff], (uint32_t)rdim);\n          } else {\n            DataCopyExtParams cp_q{1, (uint32_t)(rdim * 2), 0, 0, 0};\n            DataCopyPadExtParams<half> pad_q{false, 0, 0, (half)0};\n            DataCopyPad(ub_q_bf[hi * rdim], gt_q[qoff], cp_q, pad_q);\n          }\n        }\n      }\n      SetFlag<HardEvent::MTE2_V>(0);\n      WaitFlag<HardEvent::MTE2_V>(0);\n\n      Cast(ub_q_f, ub_q_bf, RoundMode::CAST_NONE, hn * rdim);\n      PipeBarrier<PIPE_V>();\n\n      for (int32_t hi = 0; hi < hn; ++hi) {\n        LocalTensor<float> x1 = ub_q_f[hi * rdim];\n        LocalTensor<float> x2 = ub_q_f[hi * rdim + hdim];\n        Mul(ub_t1[hi * hdim], x1, cos_f, hdim);\n        Mul(ub_t2[hi * hdim], x2, sin_f, hdim);\n        Mul(ub_t3[hi * hdim], x2, cos_f, hdim);\n        Mul(ub_t4[hi * hdim], x1, sin_f, hdim);\n      }\n      PipeBarrier<PIPE_V>();\n\n      Sub(ub_y1, ub_t1, ub_t2, hn * hdim);\n      Add(ub_y2, ub_t3, ub_t4, hn * hdim);\n      PipeBarrier<PIPE_V>();\n\n      for (int32_t hi = 0; hi < hn; ++hi) {\n        Cast(ub_q_bf[hi * rdim], ub_y1[hi * hdim], RoundMode::CAST_NONE, hdim);\n        Cast(ub_q_bf[hi * rdim + hdim], ub_y2[hi * hdim], RoundMode::CAST_NONE, hdim);\n      }\n      PipeBarrier<PIPE_V>();\n\n      SetFlag<HardEvent::V_MTE3>(0);\n      WaitFlag<HardEvent::V_MTE3>(0);\n      if (contiguous_heads) {\n        DataCopy(gt_q[t * token_stride + h0 * head_stride], ub_q_bf, (uint32_t)(hn * rdim));\n      } else {\n        for (int32_t hi = 0; hi < hn; ++hi) {\n          int64_t qoff = t * token_stride + (h0 + hi) * head_stride + rope_offset;\n          if ((((uintptr_t)query_gm & 31) == 0) && ((qoff & 15) == 0)) {\n            DataCopy(gt_q[qoff], ub_q_bf[hi * rdim], (uint32_t)rdim);\n          } else {\n            DataCopyExtParams cp_qo{1, (uint32_t)(rdim * 2), 0, 0, 0};\n            DataCopyPad(gt_q[qoff], ub_q_bf[hi * rdim], cp_qo);\n          }\n        }\n      }\n      SetFlag<HardEvent::MTE3_S>(0);\n      WaitFlag<HardEvent::MTE3_S>(0);\n    }\n  }\n}\n\nextern "C" int launch_nt_ascend_rope_neox_fp16(\n    int64_t positions_ptr, int64_t query_ptr, int64_t cos_sin_ptr,\n    int64_t num_tokens, int64_t num_heads, int64_t rot_dim,\n    int64_t token_stride, int64_t head_stride, int64_t rope_offset,\n    int32_t inverse_flag, aclrtStream nt_stream) {\n  if (num_tokens <= 0 || num_heads <= 0) return 0;\n  const bool split_heads = (num_tokens < 48 && num_heads > 4);\n  const int64_t h_step = split_heads ? 4 : num_heads;\n  const int64_t head_groups = (num_heads + h_step - 1) / h_step;\n  const int64_t total_work = num_tokens * head_groups;\n  uint32_t blocks = (uint32_t)(total_work > 48 ? 48 : total_work);\n  nt_ascend_rope_neox_fp16_kernel<<<blocks, nullptr, nt_stream>>>(\n      (GM_ADDR)(uintptr_t)positions_ptr, (GM_ADDR)(uintptr_t)query_ptr,\n      (GM_ADDR)(uintptr_t)cos_sin_ptr, num_tokens, num_heads, rot_dim,\n      token_stride, head_stride, rope_offset, inverse_flag);\n  return 0;\n}\n'
++    launch_decls.append('extern "C" int launch_nt_ascend_rope_neox_fp16(int64_t positions_ptr, int64_t query_ptr, int64_t cos_sin_ptr, int64_t num_tokens, int64_t num_heads, int64_t rot_dim, int64_t token_stride, int64_t head_stride, int64_t rope_offset, int32_t inverse_flag, aclrtStream nt_stream);')
++    launch_decls.append('extern "C" int launch_nt_ascend_rope_neox_bf16(int64_t positions_ptr, int64_t query_ptr, int64_t cos_sin_ptr, int64_t num_tokens, int64_t num_heads, int64_t rot_dim, int64_t token_stride, int64_t head_stride, int64_t rope_offset, int32_t inverse_flag, aclrtStream nt_stream);')
++
++    ascendc_path = output_dir / "infini_ops_ninetoothed_ascend.ascendc"
++    header_path = output_dir / "infini_ops_ninetoothed_ascend.h"
++    obj_path = output_dir / "infini_ops_ninetoothed_ascend.o"
++    hash_path = output_dir / "infini_ops_ninetoothed_ascend.sha256"
++
++    header_text = "\n".join(
++        [
++            "#ifndef INFINI_OPS_NINETOOTHED_ASCEND_GENERATED_H_",
++            "#define INFINI_OPS_NINETOOTHED_ASCEND_GENERATED_H_",
++            "",
++            "#include <cstdint>",
++            '#include "acl/acl.h"',
++            "",
++            *launch_decls,
++            "",
++            "#endif  // INFINI_OPS_NINETOOTHED_ASCEND_GENERATED_H_",
++            "",
++        ]
++    )
++
++    digest = hashlib.sha256((arch + "\n" + merged_src).encode("utf-8")).hexdigest()
++    need_compile = not (
++        obj_path.is_file()
++        and hash_path.is_file()
++        and hash_path.read_text().strip() == digest
++    )
++
++    if not header_path.is_file() or header_path.read_text() != header_text:
++        header_path.write_text(header_text)
++
++    if need_compile:
++        ascendc_path.write_text(merged_src)
++        _compile_ascendc_object(ascendc_path, obj_path, arch=arch)
++        hash_path.write_text(digest + "\n")
++
++    manifest_path = output_dir / "manifest.cmake"
++    manifest_path.write_text(
++        "\n".join(
++            [
++                "set(INFINI_OPS_NINETOOTHED_SOURCES",
++                f'    "{obj_path}"',
++                ")",
++                "",
++                f'set(INFINI_OPS_NINETOOTHED_INCLUDE_DIRS "{output_dir}")',
++                "",
++            ]
++        )
++    )
++    return [str(obj_path)]
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description="Generate NineToothed AscendC kernels for InfiniOps.")
++    parser.add_argument("--output-dir", required=True)
++    parser.add_argument("--arch", default="dav-c220-vec")
++    args = parser.parse_args()
++    generate(pathlib.Path(args.output_dir), arch=args.arch)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/ninetoothed/ascend/ops/add/add.h b/src/ninetoothed/ascend/ops/add/add.h
+new file mode 100644
+index 0000000..cb0c5e9
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/add/add.h
+@@ -0,0 +1,119 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
++
++#include <cstdint>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/add.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Add, Device::Type::kAscend, 9> : public Add {
++ public:
++  using Add::Add;
++  using Add::operator();
++
++  static bool supports(const Tensor input, const Tensor other,
++                       const double /*alpha*/, const Tensor out) {
++    const auto dt = input.dtype();
++    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
++        other.dtype() != dt || out.dtype() != dt) {
++      return false;
++    }
++    if (!input.IsContiguous() || !other.IsContiguous() || !out.IsContiguous()) {
++      return false;
++    }
++    if (out.numel() == 0) return false;
++    if (input.shape() == other.shape() && input.shape() == out.shape()) {
++      return true;
++    }
++    if (other.ndim() == 1 && input.ndim() >= 2 && input.shape() == out.shape() &&
++        input.size(-1) == other.size(0)) {
++      return true;
++    }
++    return false;
++  }
++
++  static bool supports(const Tensor input, const Tensor other,
++                       const Tensor out) {
++    return supports(input, other, 1.0, out);
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const Tensor other, const double alpha,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const float alpha_f = static_cast<float>(alpha);
++    const bool is_fp16 = (input.dtype() == DataType::kFloat16);
++    int rc = 0;
++    if (input.shape() == other.shape()) {
++      const int64_t n = static_cast<int64_t>(out.numel());
++      if (alpha == 1.0) {
++        rc = is_fp16
++                 ? launch_nt_ascend_add_1d_unit_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()),
++                       reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
++                       stream)
++                 : launch_nt_ascend_add_1d_unit_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()),
++                       reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
++                       stream);
++      } else {
++        rc = is_fp16
++                 ? launch_nt_ascend_add_1d_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()), alpha_f,
++                       reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
++                       stream)
++                 : launch_nt_ascend_add_1d_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()), alpha_f,
++                       reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
++                       stream);
++      }
++    } else {
++      const int64_t k = static_cast<int64_t>(out.size(-1));
++      const int64_t m = static_cast<int64_t>(out.numel()) / k;
++      if (alpha == 1.0) {
++        rc = is_fp16
++                 ? launch_nt_ascend_bias_add_2d_unit_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()),
++                       reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
++                       m, k, k, 1, stream)
++                 : launch_nt_ascend_bias_add_2d_unit_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()),
++                       reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
++                       m, k, k, 1, stream);
++      } else {
++        rc = is_fp16
++                 ? launch_nt_ascend_bias_add_2d_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()), alpha_f,
++                       reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
++                       m, k, k, 1, stream)
++                 : launch_nt_ascend_bias_add_2d_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(other.data()), alpha_f,
++                       reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
++                       m, k, k, 1, stream);
++      }
++    }
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `Add` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
+diff --git a/src/ninetoothed/ascend/ops/fused_add_rms_norm/fused_add_rms_norm.h b/src/ninetoothed/ascend/ops/fused_add_rms_norm/fused_add_rms_norm.h
+new file mode 100644
+index 0000000..a65db64
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/fused_add_rms_norm/fused_add_rms_norm.h
+@@ -0,0 +1,67 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_FUSED_ADD_RMS_NORM_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_FUSED_ADD_RMS_NORM_H_
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/fused_add_rms_norm.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<FusedAddRmsNorm, Device::Type::kAscend, 9>
++    : public FusedAddRmsNorm {
++ public:
++  using FusedAddRmsNorm::FusedAddRmsNorm;
++  using FusedAddRmsNorm::operator();
++
++  static bool supports(const Tensor input, const Tensor residual,
++                       const std::optional<Tensor> weight, float) {
++    const auto dt = input.dtype();
++    return input.ndim() >= 2 && input.shape() == residual.shape() &&
++           (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
++           residual.dtype() == dt && input.IsContiguous() &&
++           residual.IsContiguous() && weight.has_value() &&
++           weight->ndim() == 1 && weight->size(0) == input.size(-1) &&
++           weight->dtype() == dt && weight->IsContiguous() &&
++           input.size(-1) <= 5120 && input.numel() > 0;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(Tensor input, Tensor residual,
++                  const std::optional<Tensor> weight,
++                  float epsilon) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t n = static_cast<int64_t>(input.size(-1));
++    const int64_t m = static_cast<int64_t>(input.numel()) / n;
++    int rc = (input.dtype() == DataType::kFloat16)
++                 ? launch_nt_ascend_fused_add_rms_norm_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(residual.data()),
++                       reinterpret_cast<int64_t>(weight->data()), epsilon,
++                       reinterpret_cast<int64_t>(residual.data()),
++                       reinterpret_cast<int64_t>(input.data()), m, n, n, 1, m,
++                       n, n, 1, n, 1, m, n, n, 1, m, n, n, 1, stream)
++                 : launch_nt_ascend_fused_add_rms_norm_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(residual.data()),
++                       reinterpret_cast<int64_t>(weight->data()), epsilon,
++                       reinterpret_cast<int64_t>(residual.data()),
++                       reinterpret_cast<int64_t>(input.data()), m, n, n, 1, m,
++                       n, n, 1, n, 1, m, n, n, 1, m, n, n, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error(
++          "NineToothed Ascend `FusedAddRmsNorm` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_FUSED_ADD_RMS_NORM_H_
+diff --git a/src/ninetoothed/ascend/ops/gelu/gelu.h b/src/ninetoothed/ascend/ops/gelu/gelu.h
+new file mode 100644
+index 0000000..ec96fe7
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/gelu/gelu.h
+@@ -0,0 +1,56 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_GELU_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_GELU_H_
++
++#include <cstdint>
++#include <stdexcept>
++#include <string>
++
++#include "acl/acl.h"
++#include "base/gelu.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Gelu, Device::Type::kAscend, 9> : public Gelu {
++ public:
++  using Gelu::Gelu;
++  using Gelu::operator();
++
++  static bool supports(const Tensor input, const std::string approximate,
++                       const Tensor out) {
++    // Dispatch slot-9 for approximate=="none" (1.46x faster than ACLNN GeluV2);
++    // approximate=="tanh" falls back cleanly to ACLNN's hardware tanh polynomial.
++    const auto dt = input.dtype();
++    return (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
++           out.dtype() == dt && input.shape() == out.shape() &&
++           input.IsContiguous() && out.IsContiguous() &&
++           approximate == "none" && out.numel() > 0;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const std::string /*approximate*/,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t n = static_cast<int64_t>(out.numel());
++    int rc = (input.dtype() == DataType::kFloat16)
++                 ? launch_nt_ascend_gelu_none_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(out.data()), n, 1, n, 1,
++                       stream)
++                 : launch_nt_ascend_gelu_none_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(out.data()), n, 1, n, 1,
++                       stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `Gelu` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_GELU_H_
+diff --git a/src/ninetoothed/ascend/ops/layer_norm/layer_norm.h b/src/ninetoothed/ascend/ops/layer_norm/layer_norm.h
+new file mode 100644
+index 0000000..2df313b
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/layer_norm/layer_norm.h
+@@ -0,0 +1,65 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_LAYER_NORM_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_LAYER_NORM_H_
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/layer_norm.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kAscend, 9> : public LayerNorm {
++ public:
++  using LayerNorm::LayerNorm;
++  using LayerNorm::operator();
++
++  static bool supports(const Tensor input, const Tensor weight,
++                       const std::optional<Tensor> bias, float,
++                       const Tensor out) {
++    const auto dt = input.dtype();
++    return input.ndim() >= 2 && input.shape() == out.shape() &&
++           (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
++           weight.dtype() == dt && out.dtype() == dt && input.IsContiguous() &&
++           weight.IsContiguous() && out.IsContiguous() && weight.ndim() == 1 &&
++           weight.size(0) == input.size(-1) && bias.has_value() &&
++           bias->dtype() == dt && bias->IsContiguous() && bias->ndim() == 1 &&
++           bias->size(0) == input.size(-1) && input.size(-1) <= 4608 &&
++           out.numel() > 0;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const Tensor weight,
++                  const std::optional<Tensor> bias, float eps,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t n = static_cast<int64_t>(out.size(-1));
++    const int64_t m = static_cast<int64_t>(out.numel()) / n;
++    int rc = (input.dtype() == DataType::kFloat16)
++                 ? launch_nt_ascend_layer_norm_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(weight.data()),
++                       reinterpret_cast<int64_t>(bias->data()), eps,
++                       reinterpret_cast<int64_t>(out.data()), m, n, n, 1, n, 1,
++                       n, 1, m, n, n, 1, stream)
++                 : launch_nt_ascend_layer_norm_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(weight.data()),
++                       reinterpret_cast<int64_t>(bias->data()), eps,
++                       reinterpret_cast<int64_t>(out.data()), m, n, n, 1, n, 1,
++                       n, 1, m, n, n, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `LayerNorm` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_LAYER_NORM_H_
+diff --git a/src/ninetoothed/ascend/ops/rms_norm/rms_norm.h b/src/ninetoothed/ascend/ops/rms_norm/rms_norm.h
+new file mode 100644
+index 0000000..5e7562d
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/rms_norm/rms_norm.h
+@@ -0,0 +1,61 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
++
++#include <cstdint>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/rms_norm.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<RmsNorm, Device::Type::kAscend, 9> : public RmsNorm {
++ public:
++  using RmsNorm::RmsNorm;
++  using RmsNorm::operator();
++
++  static bool supports(const Tensor input, const Tensor weight, float,
++                       const Tensor out) {
++    const auto dt = input.dtype();
++    return Valid(input, weight, out) &&
++           (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
++           input.IsContiguous() && weight.IsContiguous() &&
++           out.IsContiguous() && input.size(-1) <= 7168 && out.numel() > 0;
++  }
++
++  static bool supports(const Tensor input, const Tensor weight,
++                       const Tensor out) {
++    return supports(input, weight, 1e-6f, out);
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const Tensor weight, float eps,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t n = static_cast<int64_t>(out.size(-1));
++    const int64_t m = static_cast<int64_t>(out.numel()) / n;
++    int rc = (input.dtype() == DataType::kFloat16)
++                 ? launch_nt_ascend_rms_norm_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(weight.data()), eps,
++                       reinterpret_cast<int64_t>(out.data()), m, n, n, 1, n, 1,
++                       m, n, n, 1, stream)
++                 : launch_nt_ascend_rms_norm_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(weight.data()), eps,
++                       reinterpret_cast<int64_t>(out.data()), m, n, n, 1, n, 1,
++                       m, n, n, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `RmsNorm` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
+diff --git a/src/ninetoothed/ascend/ops/rotary_embedding/rotary_embedding.h b/src/ninetoothed/ascend/ops/rotary_embedding/rotary_embedding.h
+new file mode 100644
+index 0000000..84450b3
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/rotary_embedding/rotary_embedding.h
+@@ -0,0 +1,112 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/rotary_embedding.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<RotaryEmbedding, Device::Type::kAscend, 9>
++    : public RotaryEmbedding {
++ public:
++  using RotaryEmbedding::RotaryEmbedding;
++  using RotaryEmbedding::operator();
++
++  static bool supports(const Tensor positions, const Tensor query,
++                       const std::optional<Tensor> key,
++                       const Tensor cos_sin_cache, const int64_t head_size,
++                       const bool is_neox, const int64_t rope_dim_offset = 0,
++                       const bool /*inverse*/ = false) {
++    if (!is_neox) return false;
++    if (positions.dtype() != DataType::kInt64 || !positions.IsContiguous()) {
++      return false;
++    }
++    const auto dt = query.dtype();
++    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
++        cos_sin_cache.dtype() != dt) {
++      return false;
++    }
++    if (cos_sin_cache.ndim() != 2 || !cos_sin_cache.IsContiguous()) return false;
++    const int64_t rot_dim = static_cast<int64_t>(cos_sin_cache.size(1));
++    if (rot_dim <= 0 || (rot_dim % 32) != 0 || rot_dim > 256) return false;
++    if (rope_dim_offset < 0 || rope_dim_offset + rot_dim > head_size) {
++      return false;
++    }
++    if (query.stride(-1) != 1) return false;
++    if (positions.ndim() != 1) return false;
++    if (key.has_value()) {
++      if (key->dtype() != dt || key->stride(-1) != 1) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor positions, Tensor query,
++                  std::optional<Tensor> key, const Tensor cos_sin_cache,
++                  int64_t /*head_size*/, bool /*is_neox*/,
++                  int64_t rope_dim_offset = 0,
++                  bool inverse = false) const override {
++    if (num_tokens_ == 0) return;
++    auto stream = static_cast<aclrtStream>(stream_);
++    const bool is_fp16 = (query.dtype() == DataType::kFloat16);
++    int rc = is_fp16
++                 ? launch_nt_ascend_rope_neox_fp16(
++                       reinterpret_cast<int64_t>(positions.data()),
++                       reinterpret_cast<int64_t>(query.data()),
++                       reinterpret_cast<int64_t>(cos_sin_cache.data()),
++                       static_cast<int64_t>(num_tokens_),
++                       static_cast<int64_t>(num_heads_), rot_dim_,
++                       query_token_stride_, query_head_stride_, rope_dim_offset,
++                       inverse ? 1 : 0, stream)
++                 : launch_nt_ascend_rope_neox_bf16(
++                       reinterpret_cast<int64_t>(positions.data()),
++                       reinterpret_cast<int64_t>(query.data()),
++                       reinterpret_cast<int64_t>(cos_sin_cache.data()),
++                       static_cast<int64_t>(num_tokens_),
++                       static_cast<int64_t>(num_heads_), rot_dim_,
++                       query_token_stride_, query_head_stride_, rope_dim_offset,
++                       inverse ? 1 : 0, stream);
++    if (rc != 0) {
++      throw std::runtime_error(
++          "NineToothed Ascend `RotaryEmbedding` (query) launch failed");
++    }
++    if (key.has_value() && num_kv_heads_ > 0) {
++      rc = is_fp16
++               ? launch_nt_ascend_rope_neox_fp16(
++                     reinterpret_cast<int64_t>(positions.data()),
++                     reinterpret_cast<int64_t>(key->data()),
++                     reinterpret_cast<int64_t>(cos_sin_cache.data()),
++                     static_cast<int64_t>(num_tokens_),
++                     static_cast<int64_t>(num_kv_heads_), rot_dim_,
++                     key_token_stride_, key_head_stride_, rope_dim_offset,
++                     inverse ? 1 : 0, stream)
++               : launch_nt_ascend_rope_neox_bf16(
++                     reinterpret_cast<int64_t>(positions.data()),
++                     reinterpret_cast<int64_t>(key->data()),
++                     reinterpret_cast<int64_t>(cos_sin_cache.data()),
++                     static_cast<int64_t>(num_tokens_),
++                     static_cast<int64_t>(num_kv_heads_), rot_dim_,
++                     key_token_stride_, key_head_stride_, rope_dim_offset,
++                     inverse ? 1 : 0, stream);
++      if (rc != 0) {
++        throw std::runtime_error(
++            "NineToothed Ascend `RotaryEmbedding` (key) launch failed");
++      }
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
+diff --git a/src/ninetoothed/ascend/ops/silu_and_mul/silu_and_mul.h b/src/ninetoothed/ascend/ops/silu_and_mul/silu_and_mul.h
+new file mode 100644
+index 0000000..793e927
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/silu_and_mul/silu_and_mul.h
+@@ -0,0 +1,58 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
++
++#include <cstdint>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/silu_and_mul.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<SiluAndMul, Device::Type::kAscend, 9> : public SiluAndMul {
++ public:
++  using SiluAndMul::SiluAndMul;
++  using SiluAndMul::operator();
++
++  static bool supports(const Tensor input, const Tensor out) {
++    const auto dt = input.dtype();
++    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
++        out.dtype() != dt || input.ndim() < 2 || out.ndim() != input.ndim() ||
++        !input.IsContiguous() || !out.IsContiguous() ||
++        input.size(-1) != 2 * out.size(-1) || out.numel() == 0) {
++      return false;
++    }
++    for (size_t i = 0; i + 1 < input.ndim(); ++i) {
++      if (input.size(i) != out.size(i)) return false;
++    }
++    return true;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t d = static_cast<int64_t>(out.size(-1));
++    const int64_t m = static_cast<int64_t>(out.numel()) / d;
++    const int64_t gate_ptr = reinterpret_cast<int64_t>(input.data());
++    const int64_t up_ptr = gate_ptr + d * 2;
++    int rc = (input.dtype() == DataType::kFloat16)
++                 ? launch_nt_ascend_silu_and_mul_fp16(
++                       gate_ptr, up_ptr, reinterpret_cast<int64_t>(out.data()),
++                       m, d, 2 * d, 1, m, d, 2 * d, 1, m, d, d, 1, stream)
++                 : launch_nt_ascend_silu_and_mul_bf16(
++                       gate_ptr, up_ptr, reinterpret_cast<int64_t>(out.data()),
++                       m, d, 2 * d, 1, m, d, 2 * d, 1, m, d, d, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `SiluAndMul` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
+diff --git a/src/ninetoothed/ascend/ops/softmax/softmax.h b/src/ninetoothed/ascend/ops/softmax/softmax.h
+new file mode 100644
+index 0000000..808db58
+--- /dev/null
++++ b/src/ninetoothed/ascend/ops/softmax/softmax.h
+@@ -0,0 +1,62 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/softmax.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Softmax, Device::Type::kAscend, 9> : public Softmax {
++ public:
++  using Softmax::Softmax;
++  using Softmax::operator();
++
++  static bool supports(const Tensor input, const int64_t dim,
++                       const std::optional<DataType> dtype, const Tensor out) {
++    if (input.ndim() < 2 || input.shape() != out.shape()) return false;
++    const int64_t norm_dim =
++        dim < 0 ? dim + static_cast<int64_t>(input.ndim()) : dim;
++    if (norm_dim != static_cast<int64_t>(input.ndim()) - 1) return false;
++    const auto dt = input.dtype();
++    // Guard against regressions on very large multi-million-element Softmax
++    // tensors where CANN's native SoftmaxV2 has higher sustained throughput.
++    return (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
++           out.dtype() == dt && (!dtype.has_value() || *dtype == dt) &&
++           input.IsContiguous() && out.IsContiguous() &&
++           input.size(-1) <= 5120 && out.numel() > 0 && out.numel() <= 1048576;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const int64_t /*dim*/,
++                  const std::optional<DataType> /*dtype*/,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t n = static_cast<int64_t>(out.size(-1));
++    const int64_t m = static_cast<int64_t>(out.numel()) / n;
++    int rc = (input.dtype() == DataType::kFloat16)
++                 ? launch_nt_ascend_softmax_fp16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(out.data()), m, n, n, 1, m, n,
++                       n, 1, stream)
++                 : launch_nt_ascend_softmax_bf16(
++                       reinterpret_cast<int64_t>(input.data()),
++                       reinterpret_cast<int64_t>(out.data()), m, n, n, 1, m, n,
++                       n, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `Softmax` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
+diff --git a/src/operator.h b/src/operator.h
+index 4b19415..20c8361 100644
+--- a/src/operator.h
++++ b/src/operator.h
+@@ -123,7 +123,7 @@ std::vector<std::size_t> ListToVector(List<values...>) {
+ }
+ 
+ template <typename ValueType, auto... values>
+-bool ListContains(ValueType value, List<values...>) {
++constexpr bool ListContains(ValueType value, List<values...>) {
+   return ((value == static_cast<ValueType>(values)) || ...);
+ }
+ 
+@@ -196,6 +196,18 @@ class HasMakeReturnValue
+     : public HasMakeReturnValueImpl<Key, std::decay_t<TensorLike>,
+                                     std::tuple<Args...>> {};
+ 
++inline bool PreferNineToothedAscend() {
++#if defined(WITH_NINETOOTHED) && defined(WITH_ASCEND)
++  static const bool enabled = [] {
++    const char* v = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++    return !(v != nullptr && v[0] == '1');
++  }();
++  return enabled;
++#else
++  return false;
++#endif
++}
++
+ inline bool TraceOperatorCallsEnabled() {
+   static const bool enabled = [] {
+     const char* value = std::getenv("INFINI_OPS_TRACE_CALLS");
+@@ -576,6 +588,17 @@ class Operator : public OperatorBase {
+ 
+   static Config DefaultConfig(Device::Type dev_type) {
+     const auto default_index = DefaultImplementationIndex(dev_type);
++#if defined(WITH_NINETOOTHED) && defined(WITH_ASCEND)
++    if (dev_type == Device::Type::kAscend &&
++        detail::PreferNineToothedAscend()) {
++      if constexpr (detail::ListContains(
++                        std::size_t{9},
++                        typename ActiveImplementations<
++                            Key, Device::Type::kAscend>::type{})) {
++        return Config::Automatic();
++      }
++    }
++#endif
+     if constexpr (detail::AutomaticDefault<Key>::value) {
+       return Config::Automatic();
+     }
+@@ -757,7 +780,21 @@ class Operator : public OperatorBase {
+           if (automatic) {
+             // Selection has no kernel side effects. A constructor failure is
+             // propagated, never treated as permission to try another provider.
+-            for (const auto index : detail::ListToVector(Implementations{})) {
++            auto candidate_indices = detail::ListToVector(Implementations{});
++            if constexpr (kDev == Device::Type::kAscend) {
++              auto it9 = std::find(candidate_indices.begin(),
++                                   candidate_indices.end(), std::size_t{9});
++              if (it9 != candidate_indices.end()) {
++                if (detail::PreferNineToothedAscend()) {
++                  candidate_indices.erase(it9);
++                  candidate_indices.insert(candidate_indices.begin(),
++                                           std::size_t{9});
++                } else {
++                  candidate_indices.erase(it9);
++                }
++              }
++            }
++            for (const auto index : candidate_indices) {
+               detail::DispatchImplementation(index, construct,
+                                              "Operator::Make(automatic)",
+                                              Implementations{});

@@ -1,0 +1,201 @@
+{
+  "model": "models/MiniCPM-V-2_6",
+  "image": "models/MiniCPM-V-2_6/assets/radar_final.png",
+  "image_size": [
+    1822,
+    1314
+  ],
+  "prompt": "请详细描述这张图表展示的内容、坐标轴维度以及各模型的表现趋势。",
+  "device": "Ascend 910B2 (1x64GB, CANN 9.0.0)",
+  "cache": "paged (num_blocks=64, block_size=256, prefix_caching=False)",
+  "benchmarks": [
+    {
+      "max_tokens": 64,
+      "warmup": 1,
+      "repeats": 5,
+      "total_ms": {
+        "median": 1866.66,
+        "mean": 1867.1,
+        "min": 1857.1,
+        "max": 1874.73
+      },
+      "preprocess_ms": {
+        "median": 275.69,
+        "mean": 276.8,
+        "min": 274.89,
+        "max": 279.17
+      },
+      "ttft_ms": {
+        "median": 472.2,
+        "mean": 471.98,
+        "min": 470.04,
+        "max": 473.71
+      },
+      "decode_ms": {
+        "median": 1118.9,
+        "mean": 1118.32,
+        "min": 1111.37,
+        "max": 1126.14
+      },
+      "tpot_ms": {
+        "median": 17.76,
+        "mean": 17.75,
+        "min": 17.64,
+        "max": 17.88
+      },
+      "decode_tps": {
+        "median": 56.31,
+        "mean": 56.34,
+        "min": 55.94,
+        "max": 56.69
+      },
+      "sample_text": "这张图表展示了几种不同模型在多个基准测试中的表现。图表的中心是一个雷达图，每个模型在不同基准测试中的得分用不同颜色的线条表示。图表的坐标轴代表了各个基准测试的名称，如Hallusion Bench、MathVista、AI2D等。每个基准",
+      "runs": [
+        {
+          "total_ms": 1871.6920300212223,
+          "preprocess_ms": 279.16571000241674,
+          "ttft_ms": 470.6309400207829,
+          "decode_ms": 1121.8953799980227,
+          "decode_steps": 63,
+          "tpot_ms": 17.80786317457179,
+          "decode_tps": 56.15496874593693,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1866.6577600233722,
+          "preprocess_ms": 275.5540701036807,
+          "ttft_ms": 472.19954000320286,
+          "decode_ms": 1118.9041499164887,
+          "decode_steps": 63,
+          "tpot_ms": 17.760383332007756,
+          "decode_tps": 56.305091016689964,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1874.733450007625,
+          "preprocess_ms": 274.88547016400844,
+          "ttft_ms": 473.7108600093052,
+          "decode_ms": 1126.1371198343113,
+          "decode_steps": 63,
+          "tpot_ms": 17.875192378322403,
+          "decode_tps": 55.94345385690616,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1865.3353500121739,
+          "preprocess_ms": 278.6867801041808,
+          "ttft_ms": 473.33941000397317,
+          "decode_ms": 1113.30915990402,
+          "decode_steps": 63,
+          "tpot_ms": 17.671573966730474,
+          "decode_tps": 56.588055024564184,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1857.1022999822162,
+          "preprocess_ms": 275.6877298816107,
+          "ttft_ms": 470.0406999909319,
+          "decode_ms": 1111.3738701096736,
+          "decode_steps": 63,
+          "tpot_ms": 17.64085508110593,
+          "decode_tps": 56.68659457845899,
+          "out_tokens": 64
+        }
+      ]
+    },
+    {
+      "max_tokens": 128,
+      "warmup": 1,
+      "repeats": 5,
+      "total_ms": {
+        "median": 2997.51,
+        "mean": 2995.83,
+        "min": 2983.71,
+        "max": 3012.77
+      },
+      "preprocess_ms": {
+        "median": 266.72,
+        "mean": 266.58,
+        "min": 264.76,
+        "max": 269.34
+      },
+      "ttft_ms": {
+        "median": 472.31,
+        "mean": 475.79,
+        "min": 469.22,
+        "max": 485.61
+      },
+      "decode_ms": {
+        "median": 2253.05,
+        "mean": 2253.46,
+        "min": 2246.32,
+        "max": 2260.52
+      },
+      "tpot_ms": {
+        "median": 17.74,
+        "mean": 17.74,
+        "min": 17.69,
+        "max": 17.8
+      },
+      "decode_tps": {
+        "median": 56.37,
+        "mean": 56.36,
+        "min": 56.18,
+        "max": 56.54
+      },
+      "sample_text": "这张图表展示了几种不同模型在多个基准测试中的表现。图表的中心是一个雷达图，每个模型在不同基准测试中的得分用不同颜色的线条表示。图表的坐标轴代表了各个基准测试的名称，如Hallusion Bench、MathVista、AI2D等。每个基准测试的得分用数字表示，位于相应模型的线条上。\n\n### 坐标轴维度\n- 横轴（X轴）：不同基准测试的名称，如Hallusion Bench、MathVista、AI2D等。\n- 纵轴（Y轴）：不同模型",
+      "runs": [
+        {
+          "total_ms": 3012.769680004567,
+          "preprocess_ms": 269.33614001609385,
+          "ttft_ms": 485.61202999553643,
+          "decode_ms": 2257.8215099929366,
+          "decode_steps": 127,
+          "tpot_ms": 17.778122125928636,
+          "decode_tps": 56.248910482032436,
+          "out_tokens": 128
+        },
+        {
+          "total_ms": 2999.33588001295,
+          "preprocess_ms": 266.7184599849861,
+          "ttft_ms": 472.100600018166,
+          "decode_ms": 2260.516820009798,
+          "decode_steps": 127,
+          "tpot_ms": 17.79934503944723,
+          "decode_tps": 56.181842521945725,
+          "out_tokens": 128
+        },
+        {
+          "total_ms": 2983.7148200022057,
+          "preprocess_ms": 264.9138400447555,
+          "ttft_ms": 469.21656001359224,
+          "decode_ms": 2249.584419943858,
+          "decode_steps": 127,
+          "tpot_ms": 17.713263149164234,
+          "decode_tps": 56.45487178612728,
+          "out_tokens": 128
+        },
+        {
+          "total_ms": 2985.8291799901053,
+          "preprocess_ms": 267.196790111484,
+          "ttft_ms": 472.30796999065205,
+          "decode_ms": 2246.3244198879693,
+          "decode_steps": 127,
+          "tpot_ms": 17.687593857385586,
+          "decode_tps": 56.53680246521731,
+          "out_tokens": 128
+        },
+        {
+          "total_ms": 2997.510719986167,
+          "preprocess_ms": 264.7579800686799,
+          "ttft_ms": 479.706329992041,
+          "decode_ms": 2253.046409925446,
+          "decode_steps": 127,
+          "tpot_ms": 17.740522912798788,
+          "decode_tps": 56.36812426078807,
+          "out_tokens": 128
+        }
+      ]
+    }
+  ]
+}
