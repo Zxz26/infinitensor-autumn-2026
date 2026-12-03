@@ -1,17 +1,13 @@
 """Rigorous MiniCPM-V-2_6 correctness verification:
 Records full token IDs and per-step logits (BF16->FP32) on identical inputs and
-teacher-forced generation history, comparing NT_ON vs strict NT_OFF (pure ACLNN).
+teacher-forced generation history, comparing against a native or PyTorch reference.
 """
 
+import argparse
 import ctypes
 import json
-import os
-import sys
+from pathlib import Path
 import numpy as np
-from infinilm import _core as core
-from infinilm.infer_engine import InferEngine
-from infinilm.llm.llm import LLM
-from infinilm.llm.sampling_params import SamplingParams
 
 MODEL_DIR = "models/MiniCPM-V-2_6"
 RADAR_PATH = f"{MODEL_DIR}/assets/radar_final.png"
@@ -20,6 +16,8 @@ PROMPT_TXT = "请用中文简明解释什么是 GPU 的 Roofline 模型以及算
 
 
 def get_scores(tensor):
+    from infinilm import _core as core
+
     tensor = core.Tensor(tensor)
     if tensor.dtype != core.bfloat16:
         return tensor.to_numpy().astype(np.float32)
@@ -29,12 +27,23 @@ def get_scores(tensor):
     return (bits.astype(np.uint32) << 16).view(np.float32)
 
 
-def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_tokens=None):
+def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_tokens=None, device="npu"):
+    if device == "metax":
+        import torch  # Initialize MACA's linked PyTorch runtime before the native module.
+    from infinilm import _core as core
+    from infinilm.infer_engine import InferEngine
+    from infinilm.llm.llm import LLM
+    from infinilm.llm.sampling_params import SamplingParams
+
     records = []
+    prompt_ids = []
     orig_forward = InferEngine.forward
 
     def traced_forward(self, input_ids, **kwargs):
         step_idx = len(records)
+        if step_idx == 0:
+            ids = core.Tensor(getattr(input_ids, "_underlying", input_ids))
+            prompt_ids.extend(ids.to_numpy().ravel().tolist())
         args = self._build_input(input_ids, **kwargs)
         output = super(InferEngine, self).forward(args)
         selected = core.Tensor(output.output_ids)
@@ -52,11 +61,12 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
             return core.from_list([int(teacher_tokens[step_idx])], dtype=selected.dtype).to(selected.device)
         return selected
 
+    model = None
     InferEngine.forward = traced_forward
     try:
         model = LLM(
             model_path=MODEL_DIR,
-            device="npu",
+            device=device,
             tensor_parallel_size=1,
             cache_type="paged",
             attn_backend="paged-attn",
@@ -68,6 +78,7 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
             top_k=1,
             top_p=1.0,
             enable_prefix_caching=False,
+            enable_graph=False,
         )
         sp = SamplingParams(
             top_k=1, top_p=1.0, temperature=1.0, max_tokens=max_tokens, ignore_eos=True
@@ -77,6 +88,8 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
         out_text = outs[0].outputs[0].text
     finally:
         InferEngine.forward = orig_forward
+        if model is not None:
+            model.close()
 
     logits_mat = np.stack([r["logits"] for r in records], axis=0)  # [T, V]
     meta = {
@@ -84,6 +97,7 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
         "case": case_name,
         "max_tokens": max_tokens,
         "token_ids": out_ids,
+        "prompt_ids": prompt_ids,
         "selected_ids": [r["selected"] for r in records],
         "argmax_ids": [r["argmax"] for r in records],
         "all_finite": all(r["finite"] for r in records),
@@ -92,46 +106,106 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
     return meta, logits_mat
 
 
-def main():
-    action = sys.argv[1]
-    if action == "dump_off":
-        # Run under INFINI_OPS_DISABLE_NINETOOTHED=1 (strict 0 NineToothed kernels!)
-        c_img = [[{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": RADAR_PATH}},
-            {"type": "text", "text": PROMPT_IMG},
-        ]}]]
-        c_txt = [[{"role": "user", "content": PROMPT_TXT}]]
-        m_img, l_img = run_trace("NT_OFF_STRICT", "radar_128", c_img, 128)
-        m_txt, l_txt = run_trace("NT_OFF_STRICT", "text_64", c_txt, 64)
-        np.savez("logs/verify-minicpmv-off-logits.npz", radar_128=l_img, text_64=l_txt)
-        with open("logs/verify-minicpmv-off-meta.json", "w", encoding="utf-8") as f:
-            json.dump({"radar_128": m_img, "text_64": m_txt}, f, ensure_ascii=False, indent=2)
-        print("Dumped strict NT_OFF logits & full token IDs.", flush=True)
+def pytorch_reference(device):
+    import torch
+    from PIL import Image
+    from transformers import AutoModel, AutoProcessor, GenerationConfig
 
-    elif action == "compare_on":
-        off_meta = json.load(open("logs/verify-minicpmv-off-meta.json", encoding="utf-8"))
-        off_npz = np.load("logs/verify-minicpmv-off-logits.npz")
-        c_img = [[{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": RADAR_PATH}},
-            {"type": "text", "text": PROMPT_IMG},
-        ]}]]
-        c_txt = [[{"role": "user", "content": PROMPT_TXT}]]
+    torch_device = "cuda" if device == "metax" else device
+    processor = AutoProcessor.from_pretrained(MODEL_DIR, trust_remote_code=True)
+    model = AutoModel.from_pretrained(
+        MODEL_DIR, trust_remote_code=True, torch_dtype=torch.bfloat16,
+        attn_implementation="sdpa",
+    ).eval().to(torch_device)
+    meta, logits = {}, {}
+    with torch.inference_mode():
+        for name, text, length in (("radar_128", PROMPT_IMG, 128), ("text_64", PROMPT_TXT, 64)):
+            content = "(<image>./</image>)\n" + text if name == "radar_128" else text
+            prompt = processor.tokenizer.apply_chat_template(
+                [{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True
+            )
+            if name == "radar_128":
+                with Image.open(RADAR_PATH) as im:
+                    inputs = processor([prompt], [[im.convert("RGB")]], return_tensors="pt", max_slice_nums=9).to(torch_device)
+                embeds, _ = model.get_vllm_embedding(inputs)
+            else:
+                inputs = processor.tokenizer([prompt], return_tensors="pt").to(torch_device)
+                embeds = model.llm.get_input_embeddings()(inputs.input_ids)
+            config = GenerationConfig(
+                do_sample=False, num_beams=1, repetition_penalty=1.0, max_new_tokens=length,
+                eos_token_id=None, pad_token_id=0, return_dict_in_generate=True, output_logits=True,
+            )
+            output = model.llm.generate(inputs_embeds=embeds, attention_mask=inputs.attention_mask,
+                                        generation_config=config, eos_token_id=None)
+            scores = torch.stack([step[0] for step in output.logits]).float().cpu().numpy()
+            ids = output.sequences[0].tolist()
+            argmax = scores.argmax(axis=1).tolist()
+            if len(ids) != length or ids != argmax:
+                raise RuntimeError(f"{name}: PyTorch trace differs from raw greedy argmax")
+            logits[name] = scores
+            meta[name] = dict(mode="PYTORCH", case=name, max_tokens=length, token_ids=ids,
+                              selected_ids=ids, argmax_ids=argmax, all_finite=bool(np.isfinite(scores).all()),
+                              prompt_ids=inputs.input_ids[0].tolist(), text=processor.tokenizer.decode(ids),
+                              device=device, repetition_penalty=1.0)
+    return meta, logits
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("dump_off", "compare_on", "dump_pytorch", "compare_native"))
+    parser.add_argument("--device", default="npu")
+    parser.add_argument("--out", type=Path, help="Reference metadata JSON for dump, or comparison report JSON")
+    parser.add_argument("--reference", type=Path, help="Metadata JSON previously written by the dump command")
+    args = parser.parse_args()
+    action = args.action
+    is_pytorch = action in ("dump_pytorch", "compare_native")
+    kind = "pytorch" if is_pytorch else "off"
+    default_ref = Path(f"logs/verify-minicpmv-{kind}-meta.json")
+    c_img = [[{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": RADAR_PATH}},
+        {"type": "text", "text": PROMPT_IMG},
+    ]}]]
+    c_txt = [[{"role": "user", "content": PROMPT_TXT}]]
+    cases = [("radar_128", c_img, 128), ("text_64", c_txt, 64)]
+    dumping = action.startswith("dump_")
+    reference = (args.out if dumping else args.reference) or default_ref
+    stem = reference.stem.removesuffix("-meta")
+    archive = reference.with_name(f"{stem}-logits.npz")
+    if dumping:
+        reference.parent.mkdir(parents=True, exist_ok=True)
+        if is_pytorch:
+            meta, logits = pytorch_reference(args.device)
+        else:
+            meta, logits = {}, {}
+            for name, conv, mt in cases:
+                meta[name], logits[name] = run_trace("NT_OFF_STRICT", name, conv, mt, device=args.device)
+        np.savez(archive, **logits)
+        reference.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("Saved", reference, archive, flush=True)
+    else:
+        off_meta = json.loads(reference.read_text(encoding="utf-8"))
+        off_npz = np.load(archive)
 
         report = {}
-        for cname, conv, mt in [("radar_128", c_img, 128), ("text_64", c_txt, 64)]:
+        for cname, conv, mt in cases:
             ref_m = off_meta[cname]
             ref_l = off_npz[cname]
             ref_ids = ref_m["selected_ids"]
             ref_argmax_ids = ref_m["argmax_ids"]
 
             # 1) Free greedy generation under NT_ON
-            free_m, _ = run_trace("NT_ON_FREE", cname, conv, mt, teacher_tokens=None)
+            label = "NATIVE" if is_pytorch else "NT_ON"
+            free_m, _ = run_trace(label + "_FREE", cname, conv, mt, device=args.device)
             free_ids = free_m["selected_ids"]
             assert len(free_ids) == len(ref_ids) == mt, f"trace length mismatch: {len(free_ids)} vs {len(ref_ids)}"
             first_div = next((i for i, (a, b) in enumerate(zip(free_ids, ref_ids)) if a != b), None)
 
             # 2) Teacher-forced generation under NT_ON (exact same token history as strict NT_OFF!)
-            tf_m, tf_l = run_trace("NT_ON_TEACHER_FORCED", cname, conv, mt, teacher_tokens=ref_ids)
+            tf_m, tf_l = run_trace(label + "_TEACHER_FORCED", cname, conv, mt, teacher_tokens=ref_ids, device=args.device)
+            if "prompt_ids" in ref_m and not (ref_m["prompt_ids"] == free_m["prompt_ids"] == tf_m["prompt_ids"]):
+                raise ValueError(f"{cname}: input token IDs differ")
+            if tf_m["token_ids"] != ref_ids:
+                raise ValueError(f"{cname}: teacher-forced token history differs")
             tf_ids = tf_m["argmax_ids"]
             tf_selected_ids = tf_m["selected_ids"]
             assert len(tf_l) == len(ref_l) == mt, f"logits length mismatch: {len(tf_l)} vs {len(ref_l)}"
@@ -185,6 +259,10 @@ def main():
                 flush=True,
             )
             report[cname] = {
+                "device": args.device,
+                "reference": ref_m["mode"],
+                "prompt_tokens": len(free_m["prompt_ids"]),
+                "prompt_ids_verified": "prompt_ids" in ref_m,
                 "max_tokens": mt,
                 "all_finite": ref_m["all_finite"] and free_m["all_finite"] and tf_m["all_finite"],
                 "free_first_divergence_step": first_div,
@@ -196,15 +274,19 @@ def main():
                 "mean_cosine": round(mean_cos, 6),
                 "mean_mae": round(mean_mae, 6),
                 "tf_mismatches": mismatches,
+                "tf_argmax_ids": tf_ids,
+                "tf_selected_ids": tf_selected_ids,
                 "ref_token_ids": ref_ids,
                 "free_on_token_ids": free_ids,
                 "ref_text": ref_m["text"],
                 "free_on_text": free_m["text"],
             }
 
-        with open("logs/minicpmv-logits-verify.json", "w", encoding="utf-8") as f:
+        out = args.out or Path("logs/minicpmv-logits-verify.json")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("w", encoding="utf-8") as f:
             json.dump(report, f, ensure_ascii=False, indent=2)
-        print("Saved logs/minicpmv-logits-verify.json", flush=True)
+        print("Saved", out, flush=True)
 
 
 if __name__ == "__main__":

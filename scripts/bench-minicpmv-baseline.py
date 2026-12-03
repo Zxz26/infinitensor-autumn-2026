@@ -1,15 +1,22 @@
-import json, statistics, time
-from infinilm.llm.llm import LLM
-from infinilm.llm.sampling_params import SamplingParams
+import argparse
+import json
+import statistics
+import time
+from pathlib import Path
 
 MODEL_DIR = "models/MiniCPM-V-2_6"
 IMAGE_PATH = "models/MiniCPM-V-2_6/assets/radar_final.png"
 PROMPT = "请详细描述这张图表展示的内容、坐标轴维度以及各模型的表现趋势。"
 
-def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5):
+def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5, device: str = "npu"):
+    if device == "metax":
+        import torch  # Initialize MACA's linked PyTorch runtime before the native module.
+    from infinilm.llm.llm import LLM
+    from infinilm.llm.sampling_params import SamplingParams
+
     model = LLM(
         model_path=MODEL_DIR,
-        device="npu",
+        device=device,
         tensor_parallel_size=1,
         cache_type="paged",
         attn_backend="paged-attn",
@@ -21,6 +28,7 @@ def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5):
         top_k=1,
         top_p=1.0,
         enable_prefix_caching=False,
+        enable_graph=False,
     )
     step_times_ms = []
     orig_step = model.engine.step
@@ -39,6 +47,7 @@ def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5):
 
     runs = []
     sample_text = ""
+    sample_token_ids = []
     try:
         for i in range(warmup + repeats):
             step_times_ms.clear()
@@ -53,6 +62,8 @@ def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5):
             tpot_ms = (decode_ms / len(decode_steps)) if decode_steps else 0.0
             tps = (1000.0 / tpot_ms) if tpot_ms > 0 else 0.0
             n_out_tokens = len(outs[0].outputs[0].token_ids)
+            if n_out_tokens != max_tokens or n_steps != max_tokens:
+                raise RuntimeError(f"Expected {max_tokens} tokens and steps, got {n_out_tokens} and {n_steps}")
             tag = "WARMUP" if i < warmup else f"RUN {i - warmup + 1}"
             print(
                 f"[max_tokens={max_tokens}][{tag}] total={total_ms:.1f}ms | "
@@ -63,6 +74,7 @@ def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5):
             )
             if i == warmup:
                 sample_text = outs[0].outputs[0].text
+                sample_token_ids = list(outs[0].outputs[0].token_ids)
             if i >= warmup:
                 runs.append({
                     "total_ms": total_ms,
@@ -97,24 +109,38 @@ def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5):
         "tpot_ms": agg("tpot_ms"),
         "decode_tps": agg("decode_tps"),
         "sample_text": sample_text,
+        "sample_token_ids": sample_token_ids,
         "runs": runs,
     }
     print(f"=== SUMMARY max_tokens={max_tokens} ===", flush=True)
     print(json.dumps({k: v for k, v in summary.items() if k not in ("runs", "sample_text")}, indent=2), flush=True)
     return summary
 
-all_res = {
-    "model": MODEL_DIR,
-    "image": IMAGE_PATH,
-    "image_size": [1822, 1314],
-    "prompt": PROMPT,
-    "device": "Ascend 910B2 (1x64GB, CANN 9.0.0)",
-    "cache": "paged (num_blocks=64, block_size=256, prefix_caching=False)",
-    "benchmarks": [
-        run_bench(64, warmup=1, repeats=5),
-        run_bench(128, warmup=1, repeats=5),
-    ],
-}
-with open("logs/minicpmv-baseline-ascend.json", "w", encoding="utf-8") as f:
-    json.dump(all_res, f, ensure_ascii=False, indent=2)
-print("Saved logs/minicpmv-baseline-ascend.json", flush=True)
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--device", default="npu")
+    parser.add_argument("--device-name", help="Hardware label for the JSON report")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    platform = "ascend" if args.device == "npu" else args.device
+    out = args.out or Path(f"logs/minicpmv-baseline-{platform}.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    all_res = {
+        "model": MODEL_DIR,
+        "image": IMAGE_PATH,
+        "image_size": [1822, 1314],
+        "prompt": PROMPT,
+        "device": args.device_name or ("Ascend 910B2 (1x64GB, CANN 9.0.0)" if args.device == "npu" else args.device),
+        "llm_device": args.device,
+        "cache": "paged (num_blocks=64, block_size=256, prefix_caching=False)",
+        "enable_graph": False,
+        "ignore_eos": True,
+        "benchmarks": [run_bench(length, device=args.device) for length in (64, 128)],
+    }
+    with out.open("w", encoding="utf-8") as f:
+        json.dump(all_res, f, ensure_ascii=False, indent=2)
+    print("Saved", out, flush=True)
+
+
+if __name__ == "__main__":
+    main()

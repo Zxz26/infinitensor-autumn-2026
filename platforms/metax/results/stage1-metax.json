@@ -1,0 +1,198 @@
+{
+  "model": "OpenBMB/MiniCPM-V-2_6",
+  "model_source": "ModelScope",
+  "model_shards": {
+    "model-00001-of-00004.safetensors": "327b5e63ac7729d00b0b17233a0d648a623fc080cc1069dce9cb79478cdaf2b5",
+    "model-00002-of-00004.safetensors": "e6d7af1f12ba8c72fec16ba3f3951df5643bef24de8b0af5baec67290c07ca4f",
+    "model-00003-of-00004.safetensors": "e9ba1332c74a92b9c8af5fbc2c2da1baa8cd5ed4fd8056b98a586ff4bc3e54cf",
+    "model-00004-of-00004.safetensors": "16fcfafa8caaa67e16f9dae7cc79bf081eb59d4e248723a8e79d9678e42732fe"
+  },
+  "radar_sha256": "70c06ada634e439926167f97db1eda35ba691a238a84bb2a3ab08996b6ff1dc3",
+  "env": {
+    "card": "MetaX C500",
+    "count": 1,
+    "vram_MiB": 65536,
+    "driver": "3.9.35",
+    "maca": "3.8.4.9",
+    "mx_smi": "2.3.4",
+    "mxcc": "1.0.0 (890c70f3aa)",
+    "arch": "xcore1000",
+    "python": "3.12.11",
+    "packages": {
+      "torch": "2.10.0+metax3.8.4.1",
+      "triton": "3.6.0+metax3.8.4.1",
+      "ninetoothed": "0.26.0",
+      "transformers": "4.44.2",
+      "modelscope": "1.40.3",
+      "cmake": "4.5.1",
+      "pybind11": "3.0.4"
+    },
+    "torch_cuda_available": true,
+    "bf16": true,
+    "os": "Ubuntu 24.04.1 LTS"
+  },
+  "commits": {
+    "InfiniCCL": "eed517b0a60d820984cdec86773742364665c4d9",
+    "InfiniCore": "b350edf6d06f6c312ac7eb2c115008799e05e5e6",
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "InfiniRT": "05865f0e342d7b8836665a950b3d3cba8ef815e9",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "build": {
+    "with_ninetoothed": false,
+    "with_linked": true,
+    "with_torch": false,
+    "profile": "metax-ops.json",
+    "profile_sha256": "0cfe8894efcd1a4566454c5f4b7857af7154bf9ca761c60e9977f8c4463ddd3f",
+    "cmake": [
+      "cmake -S src/InfiniOps -B build/Ops -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=\"$INFINI_ROOT\" -DWITH_METAX=ON -DWITH_LINKED=ON -DINFINI_OPS_OPS=$W/build/metax-ops.json -DCMAKE_CXX_FLAGS=-I/opt/maca/tools/cu-bridge/include \"-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--no-as-needed -L/opt/maca/mxgpu_llvm/lib -lomp -lruntime_cu -Wl,--as-needed\" \"-DCMAKE_EXE_LINKER_FLAGS=-Wl,--no-as-needed -L/opt/conda/lib -lpython3.12 -Wl,--as-needed\" -DWITH_CPU=ON -DWITH_NINETOOTHED=OFF -DGENERATE_OPERATOR_CALL_INSTANTIATIONS=ON -DINFINI_RT_ROOT=\"$INFINI_ROOT\" -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=\"$W/build/json\"",
+      "cmake --build build/Ops -j10 && cmake --install build/Ops"
+    ],
+    "xmake": [
+      "xmake f -y -m release --cxx11-abi=1 --cxflags=\"-I/opt/maca/include -I/opt/maca/include/mcr\" --shflags=\"-L/opt/maca/lib -lmcruntime\"",
+      "xmake build -j10 infinilm_runtime && xmake install infinilm_runtime",
+      "xmake build -j10 _infinilm && xmake install _infinilm",
+      "python -m pip install --no-deps --no-build-isolation -e ."
+    ],
+    "torch_cxx11_abi": 1,
+    "omp_num_threads": 2,
+    "openblas_num_threads": 1,
+    "ops_mapped_in_benchmark": "/data/infinitensor-metax/install/lib/libinfiniops.so",
+    "ops_loaded_sha256": "3486558d1a1322adda872826e45c523bd55727357c7f7352d067ea5eefad54f2",
+    "ops_staged_sha256": "3486558d1a1322adda872826e45c523bd55727357c7f7352d067ea5eefad54f2",
+    "source_patches": []
+  },
+  "ninetoothed_probe": {
+    "dtype": "BF16",
+    "elements": 1027,
+    "tile": 128,
+    "triton": "exact match, torch reference",
+    "cuda_plain_error": "cuda_runtime.h missing",
+    "cu_bridge_only_error": "using namespace nvcuda expands to undeclared mxmaca",
+    "cuda_compat_header": "namespace mxmaca {}",
+    "cu_sha256": "418faa0657457d453e311f93bef8908deaaf2f8c87f92465bd0007cd4144d54e",
+    "cuda_cpp": "1027/1027 exact BF16 encodings",
+    "mxcc_arch": "xcore1000",
+    "runtime_libraries": [
+      "mcruntime",
+      "runtime_cu"
+    ]
+  },
+  "profiler": {
+    "tool": "mcTracer 3.8.4.9-00717f5",
+    "torch_activities": [
+      "CPU",
+      "CUDA"
+    ],
+    "trace_sha256": "253de1d60e1cc4132846227ed373267cd420aa926caeecde93d91908b9f054a0",
+    "workload": "radar, 4 tokens, one warmup + one traced request, final four MCTX markers",
+    "steps": [
+      {
+        "marker": "stage1-step-4",
+        "wall_ms": 1047.240187,
+        "kernels": 938,
+        "device_kernel_ms": 974.601728,
+        "gemv_kernels": 0,
+        "gemv_ms": 0.0,
+        "stream_sync_calls": 52,
+        "d2h_sizes_bytes": [
+          8,
+          4,
+          160,
+          160,
+          160,
+          8
+        ],
+        "top_kernels_by_total_ms": {
+          "void infini::ops::ConvKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, __maca_bfloat16 const*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, long const*, long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, long, bool)": 429.2928,
+          "void infini::ops::SoftmaxInfinilmKernel<256u, (infini::rt::Device::Type)4, __maca_bfloat16>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, unsigned long)": 118.807808,
+          "mcblas__Mck_bf16gemm_full_1m1n1k_256t_bf16_bf16_fp32_sb_nn_0_256_256x64_0": 94.531584,
+          "mcblas__Mck_bf16gemm_tn_256x256x64_2m1n8k_512t_bf16_bf16_fp32_sb_0_0": 66.656512,
+          "void infini::ops::AddKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, unsigned long, unsigned long, bool, bool, bool, double)": 64.483072,
+          "mcblas__Mck_bf16gemm_tn_256x192x64_2m1n8k_512t_4stage_bf16_bf16_fp32_sb_0_0": 46.881792,
+          "mcblas__Mck_bf16gemm_tn_256x256x64_2m1n8k_512t_4stage_bf16_bf16_fp32_sb_0_0": 40.453888,
+          "mcblas__Mck_bf16gemm_tn_128x128x128_4m1n8k_256t_4stage_bf16_bf16_fp32_sb_0_0": 37.620992
+        }
+      },
+      {
+        "marker": "stage1-step-5",
+        "wall_ms": 17.860678,
+        "kernels": 370,
+        "device_kernel_ms": 11.984896,
+        "gemv_kernels": 113,
+        "gemv_ms": 9.402112,
+        "stream_sync_calls": 38,
+        "d2h_sizes_bytes": [
+          8
+        ],
+        "top_kernels_by_total_ms": {
+          "void b16gemvt_wave_kernel<64, 2, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 5.504,
+          "void b16gemvt_wave_kernel<64, 4, 4, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 2.552576,
+          "void infini::ops::FusedAddRmsNormKernel<256u, (infini::rt::Device::Type)4, float, __maca_bfloat16>(__maca_bfloat16*, long, __maca_bfloat16*, long, __maca_bfloat16 const*, unsigned long, float)": 0.985856,
+          "void b16gemvt_kernel<512, 8, 4, 2, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 0.73728,
+          "void b16gemvt_wave_kernel<512, 8, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 0.608256,
+          "void flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, 8, 6, true, false>(mcFlashAttn::Flash_fwd_params)": 0.379136,
+          "void infini::ops::SiluAndMulKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, bool, bool)": 0.295168,
+          "void flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, false, false, false, false, true, false, true, false, true, (Arch)1000>(mcFlashAttn::Flash_fwd_params, int, int)": 0.2624
+        }
+      },
+      {
+        "marker": "stage1-step-6",
+        "wall_ms": 17.637367,
+        "kernels": 370,
+        "device_kernel_ms": 11.952128,
+        "gemv_kernels": 113,
+        "gemv_ms": 9.385728,
+        "stream_sync_calls": 38,
+        "d2h_sizes_bytes": [
+          8
+        ],
+        "top_kernels_by_total_ms": {
+          "void b16gemvt_wave_kernel<64, 2, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 5.494528,
+          "void b16gemvt_wave_kernel<64, 4, 4, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 2.547968,
+          "void infini::ops::FusedAddRmsNormKernel<256u, (infini::rt::Device::Type)4, float, __maca_bfloat16>(__maca_bfloat16*, long, __maca_bfloat16*, long, __maca_bfloat16 const*, unsigned long, float)": 0.983552,
+          "void b16gemvt_kernel<512, 8, 4, 2, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 0.736,
+          "void b16gemvt_wave_kernel<512, 8, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 0.607232,
+          "void flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, 8, 6, true, false>(mcFlashAttn::Flash_fwd_params)": 0.380416,
+          "void infini::ops::SiluAndMulKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, bool, bool)": 0.28928,
+          "void flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, false, false, false, false, true, false, true, false, true, (Arch)1000>(mcFlashAttn::Flash_fwd_params, int, int)": 0.260864
+        }
+      },
+      {
+        "marker": "stage1-step-7",
+        "wall_ms": 17.632747,
+        "kernels": 370,
+        "device_kernel_ms": 11.956224,
+        "gemv_kernels": 113,
+        "gemv_ms": 9.3824,
+        "stream_sync_calls": 38,
+        "d2h_sizes_bytes": [
+          8
+        ],
+        "top_kernels_by_total_ms": {
+          "void b16gemvt_wave_kernel<64, 2, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 5.489152,
+          "void b16gemvt_wave_kernel<64, 4, 4, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 2.551296,
+          "void infini::ops::FusedAddRmsNormKernel<256u, (infini::rt::Device::Type)4, float, __maca_bfloat16>(__maca_bfloat16*, long, __maca_bfloat16*, long, __maca_bfloat16 const*, unsigned long, float)": 0.985344,
+          "void b16gemvt_kernel<512, 8, 4, 2, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 0.737024,
+          "void b16gemvt_wave_kernel<512, 8, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)": 0.604928,
+          "void flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, 8, 6, true, false>(mcFlashAttn::Flash_fwd_params)": 0.379904,
+          "void infini::ops::SiluAndMulKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, bool, bool)": 0.295424,
+          "void flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, false, false, false, false, true, false, true, false, true, (Arch)1000>(mcFlashAttn::Flash_fwd_params, int, int)": 0.260096
+        }
+      }
+    ]
+  },
+  "bandwidth": {
+    "clock_khz": 1800000,
+    "bus_bits": 4096,
+    "peak_GB_s": 1843.2,
+    "decoder_matrix_weight_bytes": 14137718784,
+    "decoder_matrix_scope": "BF16 decoder attention and MLP projections + LM head; one read per generated token",
+    "gemv_only_GB_s": 1506.299648146633,
+    "effective_GB_s_by_output_tokens": {
+      "64": 937.4552129412273,
+      "128": 939.7682826412195
+    }
+  }
+}

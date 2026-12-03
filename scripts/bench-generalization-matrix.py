@@ -1,4 +1,4 @@
-"""Generalization & stress benchmark matrix for MiniCPM-V-2_6 on Ascend 910B2.
+"""Generalization & stress benchmark matrix for MiniCPM-V-2_6.
 Tests 9 diverse scenarios simulating unseen contest judge benchmarks:
   1. Single square image (448x448, 1 slice, 64 tok)
   2. High-res landscape radar_final.png (1822x1314, 10 slices, 64 tok)
@@ -11,14 +11,13 @@ Tests 9 diverse scenarios simulating unseen contest judge benchmarks:
   7. Long multi-page generation (high-res image + 256 tok, spanning >4 KV pages)
 """
 
+import argparse
 import json
 import os
 import statistics
-import sys
 import time
+from pathlib import Path
 from PIL import Image, ImageDraw
-from infinilm.llm.llm import LLM
-from infinilm.llm.sampling_params import SamplingParams
 
 MODEL_DIR = "models/MiniCPM-V-2_6"
 RADAR_PATH = f"{MODEL_DIR}/assets/radar_final.png"
@@ -48,6 +47,8 @@ def prepare_images():
 
 
 def run_case(model, step_times_ms, name, convs, max_tokens, warmup=1, repeats=3):
+    from infinilm.llm.sampling_params import SamplingParams
+
     sp = SamplingParams(
         top_k=1, top_p=1.0, temperature=1.0, max_tokens=max_tokens, ignore_eos=True
     )
@@ -110,12 +111,24 @@ def run_case(model, step_times_ms, name, convs, max_tokens, warmup=1, repeats=3)
 
 def main():
     mode = "NT_OFF" if os.environ.get("INFINI_OPS_DISABLE_NINETOOTHED") == "1" else "NT_ON"
-    out_path = sys.argv[1] if len(sys.argv) > 1 else f"logs/gen-matrix-{mode}.json"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", nargs="?", type=Path, help="Legacy positional output path")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--device", default="npu")
+    args = parser.parse_args()
+    if args.out and args.output:
+        parser.error("Use one output path")
+    out_path = args.out or args.output or Path(f"logs/gen-matrix-{mode}.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     sq_path, wide_path, chart2_path = prepare_images()
+
+    if args.device == "metax":
+        import torch  # Initialize MACA's linked PyTorch runtime before the native module.
+    from infinilm.llm.llm import LLM
 
     model = LLM(
         model_path=MODEL_DIR,
-        device="npu",
+        device=args.device,
         tensor_parallel_size=1,
         cache_type="paged",
         attn_backend="paged-attn",
@@ -180,10 +193,10 @@ def main():
                 print(f"[{name:30s}] FAILED: {type(e).__name__}: {e}", flush=True)
                 results.append({"name": name, "error": f"{type(e).__name__}: {e}"})
     finally:
-        pass
+        model.close()
 
     with open(out_path, "w", encoding="utf-8") as f:
-        json.dump({"mode": mode, "results": results}, f, ensure_ascii=False, indent=2)
+        json.dump({"device": args.device, "mode": mode, "results": results}, f, ensure_ascii=False, indent=2)
     print("Saved", out_path, flush=True)
 
 

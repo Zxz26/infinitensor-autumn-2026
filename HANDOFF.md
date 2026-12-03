@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-03（北京时间）
-> **一句话状态**：**昇腾 910B2（子题 2 `MiniCPM-V-2_6`）已彻底封板并通过两轮独立交叉审计**，全部终版补丁与 JSON 已校验落盘本地，昇腾实例可保持关机；下一步进入 **Phase 4：拓展第二家国产平台（天数智芯 / 沐曦）并准备 12/25 中期报告**。
+> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Phase 4 · Stage 1，原生基线、同卡 PyTorch 正确性对照和硬件 trace 均已归档。等待主控审阅后决定 Stage 2。
 
 ---
 
@@ -10,8 +10,8 @@
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
-| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **下一步优先** | 在 ¥400 算力券范围内，待租用实例启动 Phase 4 |
-| **沐曦（MetaX）** | `platforms/metax/` | **下一步优先** | 在 ¥400 算力券范围内，与天数智芯择一先行 |
+| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | 待启动 | 待排期 |
+| **沐曦（MetaX）** | `platforms/metax/` | **原生基线已冻结** | 九齿两条通路均通过 BF16 add 验证，详见 §3 |
 | **摩尔线程（Moore）** | `platforms/moore/` | 待启动 | 目录已预建 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
 | **英伟达（NVIDIA）** | — | 暂缓 | 独立算力审批慢，暂不阻塞国产平台推进 |
@@ -77,26 +77,68 @@
 
 ---
 
-## 3. 遗留问题与待确认项
+## 3. 沐曦 C500 · Stage 1 冻结数据
+
+### 3.1 环境与构建
+
+单卡 C500，65,536 MiB，驱动 `3.9.35`，MACA `3.8.4.9`，mxcc `1.0.0 (890c70f3aa)`，架构 `xcore1000`。Ubuntu 24.04.1、Python 3.12.11、PyTorch `2.10.0+metax3.8.4.1`、Triton `3.6.0+metax3.8.4.1`，BF16 实测可用。InfiniLM 接受 `metax`，PyTorch 使用 `cuda`。源码、虚拟环境、权重、缓存及日志位于独立数据盘 `/data/infinitensor-metax`。
+
+六仓均为 `CONTEXT.md` §3.2 的精确 SHA。InfiniCore 为聚合仓，RT、CCL（MCCL）、Ops、LM 均已完成 Release 构建和安装，NineToothed 0.26.0 已可编辑安装。Ops 使用 `WITH_METAX=ON`、`WITH_LINKED=ON`、`WITH_NINETOOTHED=OFF`。MiniCPM-V 分页 prefill/decode 使用上游对镜像 flash-attn 2.6.3 的链接实现。构建配置选用已有 provider，避开无关 MoE 依赖；通过 cu-bridge include、OpenMP/运行库链接和 LM 的 MACA include 解决构建兼容问题。业务源码补丁为零。该镜像应先导入 `torch` 再加载 InfiniLM，以避免进程退出时报 double free；三个通用脚本均已处理。基线进程映射库与 SDK 安装件、LM 打包件 SHA-256 均为 `3486558d1a1322adda872826e45c523bd55727357c7f7352d067ea5eefad54f2`。[环境、权重指纹和编译命令](platforms/metax/results/stage1-metax.json) · [Ops 构建配置](platforms/metax/results/metax-ops.json)
+
+### 3.2 固定图文基准与正确性
+
+ModelScope 的 `OpenBMB/MiniCPM-V-2_6` BF16，固定中文提示词与 `radar_final.png`，B=TP=1，Paged KV `64×256`，关闭 prefix cache 和 graph，忽略 EOS。两组各 1 次预热、5 次实测，表中各列均单独取中位数。TTFT 沿用昇腾脚本口径，计首个 engine step，不含图像预处理；Decode 分别含 63 和 127 步。[原始五轮、完整样例 token IDs](platforms/metax/results/minicpmv-baseline-metax.json)
+
+| 输出 | Total (ms) | TTFT (ms) | Decode (ms) | TPOT (ms/tok) | Decode (tok/s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 tok | 2191.62 | 1035.47 | 950.10 | 15.08 | 66.31 |
+| 128 tok | 3151.73 | 1036.68 | 1910.57 | 15.04 | 66.47 |
+
+同卡 PyTorch 参考使用 BF16、SDPA、单 beam、关闭采样、`repetition_penalty=1.0`；核对原始 logits argmax 与实际所选 token。两端的输入 token ID 和强制历史逐项一致，所有步 logits 有限。图文 702 个输入 token，强制历史下 argmax 与 sampler 均为 **126/128**，余弦均值 **0.999959**、最低 **0.999272**。自由生成从零基步 61 首次分歧；强制历史的分歧在步 61、73，参考前两名间隔分别为 0、0.125。纯文本 38 个输入 token，自由生成及强制历史均为 **64/64**，余弦均值 **0.999964**、最低 **0.999867**。官方容差待公布。[逐项对照](platforms/metax/results/minicpmv-logits-metax.json)
+
+### 3.3 九齿通路与热点
+
+- **Triton**：九齿 BF16 加法，tile=128、长度 1,027（含尾块），C500 上与 PyTorch 逐元素完全相等。
+- **CUDA → mxcc**：九齿生成的原始 `.cu` 直接编译缺 `cuda_runtime.h`；加入 MACA cu-bridge 后，`using namespace nvcuda` 映射到未声明的 `mxmaca`。编译时注入空 namespace，并链接 `mcruntime` 和 `runtime_cu`，以 `--offload-arch=xcore1000` 构建，C++ 启动和回读 **1,027/1,027** 完全一致。九齿默认 CUDA JIT 在此镜像仍需要适配编译器发现。此证据限于 BF16 add。[九齿探针](scripts/metax/probe-add.py) · [C++ 启动校验](scripts/metax/check-add.cpp)
+- **Profiler**：`mcTracer 3.8.4.9-00717f5` 已采到设备核、拷贝、运行时 API 及 MCTX 步边界。PyTorch profiler 枚举出 CPU/CUDA；PATH 中未发现 `mcprof`、`mctrace` 或 `nsys`。独立 trace 采用同一图文输入、4 tok，预热一次后取 1 个 prefill 和 3 个 decode step。[压缩原始 trace](platforms/metax/results/minicpmv-metax-mctracer.json.gz) · [复现入口](scripts/metax/profile-steps.py)
+- **视觉**：`minicpmv_model.cpp` 将 paged 后端传入 `siglip_vision.cpp`，视觉 Attention 走两次 Gemm 与中间 Softmax。实测 prefill 最耗时的是视觉 patch 卷积 `ConvKernel`（429.29 ms），Softmax 核合计 118.81 ms；该次 trace 的 prefill step 为 1047.24 ms。
+- **分页与带宽**：`paged_attn.cpp` 向 slot 16 的 flash-attn 传设备长度张量。3 个 decode step 各有 370 个设备核、38 次 `mcStreamSynchronize`，各仅 1 次 8 B D2H；轨迹未呈现每层一次的 D2H+同步对。按每 token 读取 14.138 GB 解码投影与 lm_head 权重估算，冻结的 64/128 tok 分别为 **937/940 GB/s**，约为本卡理论峰值 **1843.2 GB/s** 的 **51%**（设备报告 1.8 GHz、4096 bit、DDR）。仅计每步 113 个 GEMV 核，中位合计 9.386 ms，约 **1506 GB/s（82%）**。两者均为按权重字节推算的有效带宽；剩余时间包括其他设备核和调度。
+
+在保留数据盘的实例上复现（首次重建按 §3.1 的构建配置，并从 ModelScope 获取同指纹权重）：
+
+```bash
+source /data/infinitensor-metax/env.sh
+R=platforms/metax/results
+python scripts/verify-minicpmv-logits.py dump_pytorch --device metax
+python scripts/verify-minicpmv-logits.py compare_native --device metax --out "$R/minicpmv-logits-metax.json"
+python scripts/bench-minicpmv-baseline.py --device metax --device-name 'MetaX C500 (1x64 GiB, MACA 3.8.4.9)' --out "$R/minicpmv-baseline-metax.json"
+mcTracer --mctx --odname logs/replay-profile python scripts/metax/profile-steps.py
+python scripts/metax/probe-add.py triton --out-dir build/probe-triton
+python scripts/metax/probe-add.py cuda --out-dir build/cuda-src
+echo 'namespace mxmaca {}' >build/cuda-src/compat.hpp
+mxcc -x maca --offload-arch=xcore1000 -I"$MACA_PATH/tools/cu-bridge/include" -include build/cuda-src/compat.hpp -c build/cuda-src/stage1_add.cu -o build/cuda-src/add.o
+mxcc -I"$MACA_PATH/include/mcr" scripts/metax/check-add.cpp build/cuda-src/add.o -L"$MACA_PATH/lib" -lmcruntime -lruntime_cu -o build/cuda-src/check-add
+build/cuda-src/check-add
+```
+
+## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
-   - 原昇腾实例（`dengjia-ascend910b-node01`，工作目录 `/data/infinitensor-upstream`，SSH：`ssh -p 32222 'root+vm-5lVbsRmbvxgp2C8w@36.141.21.142'`）可保持关机省费；关机 36 小时后自动销毁，本地已持有全部可复现补丁与结果。
-   - 开启 Phase 4 前先核对模力方舟剩余算力券余额及天数智芯/沐曦可用镜像。
+   - 昇腾实例已关机，终版产物已校验并归档至本地。
+   - 沐曦 Stage 1 产物已校验回传；算力券余额以平台控制台为准。
 
 ---
 
-## 4. 下一步任务（Phase 4）
+## 5. 下一步任务（Phase 4）
 
-- [ ] **P4-1 选型并启动第二家国产平台**：在模力方舟确认**天数智芯（`iluvatar`）或沐曦（`metax`）**实例规格与镜像，验证编译器工具链、PyTorch 与 `InfiniLM`/`NineToothed` 上游支持状态。
-- [ ] **P4-2 冻结第二平台基线与正确性**：拉取 `MiniCPM-V-2_6`，盘点缺失算子并跑通端到端图文推理，复用 `scripts/bench-minicpmv-baseline.py` 冻结基线并保存至 `platforms/<platform>/results/`。
-- [ ] **P4-3 热点剖析与九齿优化闭环**：套用 `CONTEXT.md` §4.2 的四步范式，完成该平台的九齿算子优化、严格 0-NT 消融、9 场景泛化矩阵与 Logits 校验，补丁与 JSON 校验回传本地。
+- [ ] **Stage 2 待主控审阅**：基于 C500 的卷积、视觉 Attention、同步和 GEMV 数据确定优化范围。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 第二平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
 
-## 5. 近期里程碑
+## 6. 近期里程碑
 
 - **2026-12-01**：在昇腾 910B2 锁定六仓库最新上游主分支，打通 `InfiniLM` 静态/分页推理（Qwen2.5 42/42 PASS）与九齿 AscendC 官方测试（2/2 PASS）。
 - **2026-12-02**：补齐昇腾视觉 3 算子，正式锁定子题 2 `MiniCPM-V-2_6` 并冻结 Baseline；完成 `msprof` 热点剖析、九齿 AscendC 48 核向量化 + `dav-c220-vec` 纯 AIVEC 升级、8 算子零接口接入、视觉 FlashAttention + 2 MB 巨页修复、零同步分页解码与 FP16/多并发泛化加固。
