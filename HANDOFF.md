@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-03（北京时间）
-> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Phase 4 · Stage 1，原生基线、同卡 PyTorch 正确性对照和硬件 trace 均已归档。等待主控审阅后决定 Stage 2。
+> **当前状态**：昇腾 910B2 已封板。沐曦 C500 原生基线已冻结，Stage 2A-1 离线热点与源码溯源已归档，等待主控确定优化范围。
 
 ---
 
@@ -121,6 +121,13 @@ mxcc -I"$MACA_PATH/include/mcr" scripts/metax/check-add.cpp build/cuda-src/add.o
 build/cuda-src/check-add
 ```
 
+### 3.4 Stage 2A-1 离线 trace 与源码溯源
+
+- **同步**。Decode step 5/6/7 各 38 次。Step 6 的 #1–8 跟随 8 次输入 H2D，#9–36 每层一次，均处于 split-KV combine 和 ATen transpose copy 两次提交之间，#37 等待 8 B token 回读，#38 为 worker 收尾。主机同步共 9.591 ms，与设备活动重叠 6.680 ms，窗口内 GPU 空闲 2.911 ms，其中逐层部分 2.822 ms。28 个 combine 结束到 transpose 启动的间隙合计 3.216 ms，与前一口径重叠。实际可省时间待对照实测。输入与收尾可定位到显式同步；逐层可定位到 linked 调用边界，trace 无调用栈，无法判定供应商库内部调用行。[输入搬运顺序](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/engine/infer_engine.cpp#L430-L437) · [H2D 与 D2H 等待](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/runtime/runtime.cc#L343-L375) · [worker 收尾](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/engine/rank_worker.cpp#L1045-L1047) · [分页提交](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/layers/attention/backends/paged_attn.cpp#L81-L96) · [MetaX provider](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/linked/torch/metax/ops/flash_attn_with_kvcache/flash_attn.cc#L35-L41) · [结果拷贝](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/linked/torch/ops/flash_attn_with_kvcache.h#L155-L167)
+- **热点**。Prefill 按两条设备轨的活动时长求和，Conv、mcBLAS GEMM、Softmax、Add、Copy 五族覆盖 95.22%。Decode 非 GEMV 首位为 FusedAddRmsNorm，56 次共 0.984 ms。运行 `python scripts/metax/analyze-mctracer.py` 可从 §3.3 压缩轨迹重建全部排名、114 条同步明细与设备时间并集。[解析脚本](scripts/metax/analyze-mctracer.py) · [结构化结果](platforms/metax/results/stage2a1-offline-metax.json)
+- **九齿 CUDA**。元素核默认每块 256 线程、每线程一个元素；合作归约支持 warp shuffle 和共享内存；WMMA 路径用共享 tile，256 线程中仅首 warp 执行矩阵指令。通用元素核未见显式打包访存，C500 上目前仅 BF16 add 已验证。接入需放开 MetaX 构建条件、为目标算子生成并经 mxcc 编译 CUDA 源、适配 launch ABI 并注册 MetaX slot 9、保留原生回退和严格禁用开关。当前归约实现限末维 1024，MiniCPM-V 文本隐藏维 3584 还需整行归约与精度验证。[CUDA emitter](https://github.com/InfiniTensor/NineToothed/blob/4295e9c767805b619418f9ab8d0692f186772b1b/src/ninetoothed/backends/emitters/cuda.py) · [CMake 构建条件](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/CMakeLists.txt#L424-L430) · [生成产物接入](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/CMakeLists.txt#L200-L231) · [slot 与形状限制](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/ninetoothed/ops/fused_add_rms_norm/fused_add_rms_norm.h#L17-L29)
+- **视觉 FA**。SigLIP 已有非因果 dense 分支，Q/K/V 为 packed QKV 的 `[B,S,16,72]` 视图。视觉需独立选择 FA；K/V 传必填的 dense cache 参数，新增 K/V、长度与页表留空。D=72 满足公共接口的等宽、≤256、8 对齐及末维 stride=1 条件。MetaX slot 16 交由链接库执行，D=72、非连续外层 stride 和混排 padding 的语义及数值仍待同卡核验。[视觉入口](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/models/minicpmv/siglip_vision.cpp#L215-L234) · [公共形状约束](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/base/flash_attn_with_kvcache.h#L82-L144)
+
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
@@ -133,7 +140,7 @@ build/cuda-src/check-add
 
 ## 5. 下一步任务（Phase 4）
 
-- [ ] **Stage 2 待主控审阅**：基于 C500 的卷积、视觉 Attention、同步和 GEMV 数据确定优化范围。
+- [ ] **Stage 2 后续优化范围待主控审阅**：基于 C500 的卷积、视觉 Attention、同步和 GEMV 数据确定优化范围。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 第二平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---

@@ -1,0 +1,3109 @@
+{
+  "trace": "minicpmv-metax-mctracer.json.gz",
+  "sha256_gzip": "6d8ac68f8ddb1da5c87d34c9159cc505ad92668ffd2d3bbc7dc3cc394d2b057f",
+  "sha256_json": "253de1d60e1cc4132846227ed373267cd420aa926caeecde93d91908b9f054a0",
+  "method": {
+    "time": "Integer ns and half-open intervals. Offsets relative to MCTX step start.",
+    "occupancy": "Union of PID 2 and 3 activity across streams, including all copies. Idle within host waits and combine-to-transpose gaps may overlap; neither measures a causal speedup.",
+    "ranking": "Summed device durations. Prefill includes both tracks and separately reports kernel-only shares. Decode groups by exact symbol, excluding memcpy and b16gemvt*. Percentages of listed activity use all events before thresholding.",
+    "neighbors": "Within marker: adjacent PID 1 APIs and nearest device-correlated submissions on the sync thread (co_id). Physical device neighbors use completion before wait start and start after wait end, across tracks. Null marks no neighbor in step. Symbol integers index device_symbols.",
+    "groups": "From observed adjacent submissions. Layer attribution follows the repeated linked FA sequence; trace has no stack for the individual sync caller."
+  },
+  "device_symbols": [
+    "mcblas__Mck_bf16gemm_full_1m1n1k_256t_bf16_bf16_fp32_sb_nn_0_256_256x64_0",
+    "mcblas__Mck_bf16gemm_nn_128x128x128_8m1n8k_256t_4stage_bf16_bf16_fp32_sb_0_2",
+    "mcblas__Mck_bf16gemm_tn_128x128x128_4m1n8k_256t_4stage_bf16_bf16_fp32_sb_0_0",
+    "mcblas__Mck_bf16gemm_tn_256x192x64_2m1n8k_512t_4stage_bf16_bf16_fp32_sb_0_0",
+    "mcblas__Mck_bf16gemm_tn_256x256x64_2m1n8k_512t_4stage_bf16_bf16_fp32_sb_0_0",
+    "mcblas__Mck_bf16gemm_tn_256x256x64_2m1n8k_512t_bf16_bf16_fp32_sb_0_0",
+    "memcpy DTOH(device,pageable)",
+    "memcpy HTOA(device,device)",
+    "memcpy HTOD(device,device)",
+    "memcpy HTOD(pinned,device)",
+    "memset",
+    "void at::native::elementwise_kernel_3_1_transpose12_half_copy_64<c10::BFloat16, c10::BFloat16, unsigned int, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(char*, char*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1})",
+    "void b16gemvt_kernel<512, 8, 4, 2, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)",
+    "void b16gemvt_wave_kernel<512, 8, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)",
+    "void b16gemvt_wave_kernel<64, 2, 8, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)",
+    "void b16gemvt_wave_kernel<64, 4, 4, int, float, __maca_bfloat16, __maca_bfloat16>(int, int, float, long long, __maca_bfloat16 const*, long long, int, long long, __maca_bfloat16 const*, long long, long long, float, long long, __maca_bfloat16*, long long, long long, int)",
+    "void cub::DeviceReduceKernel<cub::DeviceReducePolicy<cub::KeyValuePair<int, __maca_bfloat16>, cub::KeyValuePair<int, __maca_bfloat16>, int, cub::ArgMax>::Policy600, cub::ArgIndexInputIterator<__maca_bfloat16 const*, int, __maca_bfloat16>, cub::KeyValuePair<int, __maca_bfloat16>*, int, cub::ArgMax>(cub::ArgIndexInputIterator<__maca_bfloat16 const*, int, __maca_bfloat16>, cub::KeyValuePair<int, __maca_bfloat16>*, int, cub::GridEvenShare<int>, cub::ArgMax)",
+    "void cub::DeviceReduceSingleTileKernel<cub::DeviceReducePolicy<cub::KeyValuePair<int, __maca_bfloat16>, cub::KeyValuePair<int, __maca_bfloat16>, int, cub::ArgMax>::Policy600, cub::KeyValuePair<int, __maca_bfloat16>*, cub::KeyValuePair<int, __maca_bfloat16>*, int, cub::ArgMax, cub::KeyValuePair<int, __maca_bfloat16> >(cub::KeyValuePair<int, __maca_bfloat16>*, cub::KeyValuePair<int, __maca_bfloat16>*, int, cub::ArgMax, cub::KeyValuePair<int, __maca_bfloat16>)",
+    "void flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, 8, 6, true, false>(mcFlashAttn::Flash_fwd_params)",
+    "void flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, false, false, false, false, true, false, true, false, true, (Arch)1000>(mcFlashAttn::Flash_fwd_params, int, int)",
+    "void flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 64, 4, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 64, 64, 4, mctlass::bfloat16_t> >, true, false, false, false, true, false, false, false, true, (Arch)1000>(mcFlashAttn::Flash_fwd_params, int, int)",
+    "void infini::ops::AddKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, unsigned long, unsigned long, bool, bool, bool, double)",
+    "void infini::ops::ConvKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, __maca_bfloat16 const*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, long const*, long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, long, bool)",
+    "void infini::ops::CopyKernel<__maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, bool, bool)",
+    "void infini::ops::CudaLayerNormKernel<256u, (infini::rt::Device::Type)4, __maca_bfloat16>(__maca_bfloat16 const*, __maca_bfloat16 const*, __maca_bfloat16 const*, __maca_bfloat16*, infini::ops::CudaLayerNormLayout, float)",
+    "void infini::ops::EmbeddingContiguousKernel<(infini::rt::Device::Type)4, __maca_bfloat16, long>(__maca_bfloat16*, long const*, __maca_bfloat16 const*, unsigned long, long, unsigned long, unsigned long)",
+    "void infini::ops::FusedAddRmsNormKernel<256u, (infini::rt::Device::Type)4, float, __maca_bfloat16>(__maca_bfloat16*, long, __maca_bfloat16*, long, __maca_bfloat16 const*, unsigned long, float)",
+    "void infini::ops::GeluInfinilmKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, bool, bool)",
+    "void infini::ops::ReshapeAndCacheFlashKernel<__maca_bfloat16, 256>(__maca_bfloat16*, __maca_bfloat16*, __maca_bfloat16 const*, __maca_bfloat16 const*, long const*, unsigned long, unsigned long, unsigned long, long, long, long, long, long, long, long, long, long, long)",
+    "void infini::ops::RmsNormKernel<256u, (infini::rt::Device::Type)4, float, __maca_bfloat16, __maca_bfloat16>(__maca_bfloat16*, long, long, __maca_bfloat16 const*, long, long, __maca_bfloat16 const*, unsigned long, unsigned long, float)",
+    "void infini::ops::RotaryEmbeddingKernel<(infini::rt::Device::Type)4, __maca_bfloat16, __maca_bfloat16, true>(long const*, __maca_bfloat16*, __maca_bfloat16*, __maca_bfloat16 const*, long, long, long, long, long, unsigned long, unsigned long, unsigned long, unsigned long, bool)",
+    "void infini::ops::SiluAndMulKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, bool, bool)",
+    "void infini::ops::SoftmaxInfinilmKernel<256u, (infini::rt::Device::Type)4, __maca_bfloat16>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, unsigned long)",
+    "void infini::ops::cuda_argmax_detail::StoreIndex<__maca_bfloat16>(long*, cub::KeyValuePair<int, __maca_bfloat16> const*)",
+    "void mcblas::DevDstElementwiseAdd<__maca_bfloat16, float, float, 0>(__maca_bfloat16*, __maca_bfloat16 const*, float const*, unsigned int, int, int, int, int, int, long long, long long, long long, long long, float, mcblasFillMode_t, bool)"
+  ],
+  "decode_sync": [
+    {
+      "marker": "stage1-step-5",
+      "wall": {
+        "window_ms": 17.860678,
+        "busy_ms": 12.293376,
+        "idle_ms": 5.567302
+      },
+      "count": 38,
+      "sync": {
+        "window_ms": 9.638923,
+        "busy_ms": 6.642986,
+        "idle_ms": 2.995937
+      },
+      "by_group": {
+        "input_htod": {
+          "count": 8,
+          "window_ms": 0.10828,
+          "busy_ms": 0.021248,
+          "idle_ms": 0.087032
+        },
+        "linked_flash_attention": {
+          "count": 28,
+          "window_ms": 9.52688,
+          "busy_ms": 6.621738,
+          "idle_ms": 2.905142
+        },
+        "output_dtoh": {
+          "count": 1,
+          "window_ms": 0.002845,
+          "busy_ms": 0.0,
+          "idle_ms": 0.002845
+        },
+        "worker_final_wait": {
+          "count": 1,
+          "window_ms": 0.000918,
+          "busy_ms": 0.0,
+          "idle_ms": 0.000918
+        }
+      },
+      "combine_end_to_transpose_start": {
+        "pairs": 28,
+        "window_ms": 3.334656,
+        "busy_ms": 0.0,
+        "idle_ms": 3.334656
+      },
+      "calls": [
+        {
+          "offset_ns": 207842,
+          "duration_ns": 19029,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27855,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27865,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": null,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.016981,
+          "ordinal": 1
+        },
+        {
+          "offset_ns": 236820,
+          "duration_ns": 12883,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27865,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27875,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.010067,
+          "ordinal": 2
+        },
+        {
+          "offset_ns": 258845,
+          "duration_ns": 12931,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27875,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27885,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009859,
+          "ordinal": 3
+        },
+        {
+          "offset_ns": 281018,
+          "duration_ns": 12243,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27885,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27895,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009427,
+          "ordinal": 4
+        },
+        {
+          "offset_ns": 301945,
+          "duration_ns": 13241,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27895,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27905,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.010425,
+          "ordinal": 5
+        },
+        {
+          "offset_ns": 323638,
+          "duration_ns": 13704,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27905,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27915,
+            "symbol": 8,
+            "bytes": 12
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.010632,
+          "ordinal": 6
+        },
+        {
+          "offset_ns": 345441,
+          "duration_ns": 12464,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27915,
+            "symbol": 8,
+            "bytes": 12
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27925,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009648,
+          "ordinal": 7
+        },
+        {
+          "offset_ns": 366491,
+          "duration_ns": 11785,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 27925,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 27935,
+            "symbol": 25
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 25,
+          "idle_ms": 0.009993,
+          "ordinal": 8
+        },
+        {
+          "offset_ns": 582907,
+          "duration_ns": 52437,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 27999,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28009,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 28,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.02949,
+          "ordinal": 9
+        },
+        {
+          "offset_ns": 901136,
+          "duration_ns": 353492,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28106,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28116,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.119878,
+          "ordinal": 10
+        },
+        {
+          "offset_ns": 1498125,
+          "duration_ns": 351085,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28213,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28223,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.111836,
+          "ordinal": 11
+        },
+        {
+          "offset_ns": 2094211,
+          "duration_ns": 351369,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28320,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28330,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.108654,
+          "ordinal": 12
+        },
+        {
+          "offset_ns": 2683238,
+          "duration_ns": 349936,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28427,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28437,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.10412,
+          "ordinal": 13
+        },
+        {
+          "offset_ns": 3267867,
+          "duration_ns": 351883,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28534,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28544,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.108552,
+          "ordinal": 14
+        },
+        {
+          "offset_ns": 3853884,
+          "duration_ns": 351418,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28641,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28651,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.106584,
+          "ordinal": 15
+        },
+        {
+          "offset_ns": 4438592,
+          "duration_ns": 349763,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28748,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28758,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103141,
+          "ordinal": 16
+        },
+        {
+          "offset_ns": 5021252,
+          "duration_ns": 350679,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28855,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28865,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.097917,
+          "ordinal": 17
+        },
+        {
+          "offset_ns": 5605048,
+          "duration_ns": 354824,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28962,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 28972,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.114722,
+          "ordinal": 18
+        },
+        {
+          "offset_ns": 6192187,
+          "duration_ns": 351304,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29069,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29079,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.107749,
+          "ordinal": 19
+        },
+        {
+          "offset_ns": 6776286,
+          "duration_ns": 349554,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29176,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29186,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.10565,
+          "ordinal": 20
+        },
+        {
+          "offset_ns": 7359673,
+          "duration_ns": 350143,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29283,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29293,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.107738,
+          "ordinal": 21
+        },
+        {
+          "offset_ns": 7941800,
+          "duration_ns": 348821,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29390,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29400,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.102559,
+          "ordinal": 22
+        },
+        {
+          "offset_ns": 8519032,
+          "duration_ns": 350896,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29497,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29507,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105098,
+          "ordinal": 23
+        },
+        {
+          "offset_ns": 9101156,
+          "duration_ns": 350730,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29604,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29614,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.106704,
+          "ordinal": 24
+        },
+        {
+          "offset_ns": 9683949,
+          "duration_ns": 352968,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29711,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29721,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.108567,
+          "ordinal": 25
+        },
+        {
+          "offset_ns": 10268827,
+          "duration_ns": 350044,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29818,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29828,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105305,
+          "ordinal": 26
+        },
+        {
+          "offset_ns": 10851257,
+          "duration_ns": 350544,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29925,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 29935,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105835,
+          "ordinal": 27
+        },
+        {
+          "offset_ns": 11435097,
+          "duration_ns": 351930,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30032,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30042,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.109173,
+          "ordinal": 28
+        },
+        {
+          "offset_ns": 12018766,
+          "duration_ns": 349888,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30139,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30149,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105072,
+          "ordinal": 29
+        },
+        {
+          "offset_ns": 12599195,
+          "duration_ns": 350844,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30246,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30256,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.106617,
+          "ordinal": 30
+        },
+        {
+          "offset_ns": 13178526,
+          "duration_ns": 350761,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30353,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30363,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103209,
+          "ordinal": 31
+        },
+        {
+          "offset_ns": 13758352,
+          "duration_ns": 350803,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30460,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30470,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104005,
+          "ordinal": 32
+        },
+        {
+          "offset_ns": 14340897,
+          "duration_ns": 351906,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30567,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30577,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104741,
+          "ordinal": 33
+        },
+        {
+          "offset_ns": 14924361,
+          "duration_ns": 350399,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30674,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30684,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103786,
+          "ordinal": 34
+        },
+        {
+          "offset_ns": 15505307,
+          "duration_ns": 349960,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30781,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30791,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105477,
+          "ordinal": 35
+        },
+        {
+          "offset_ns": 16084862,
+          "duration_ns": 348499,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30888,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 30898,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.102963,
+          "ordinal": 36
+        },
+        {
+          "offset_ns": 17601836,
+          "duration_ns": 2845,
+          "tid": 1075,
+          "stream": 1,
+          "group": "output_dtoh",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 30980,
+            "symbol": 6,
+            "bytes": 8
+          },
+          "next_submission": null,
+          "last_device_end_before_wait": 6,
+          "first_device_start_after_wait": null,
+          "idle_ms": 0.002845,
+          "ordinal": 37
+        },
+        {
+          "offset_ns": 17607396,
+          "duration_ns": 918,
+          "tid": 1075,
+          "stream": 1,
+          "group": "worker_final_wait",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 30980,
+            "symbol": 6,
+            "bytes": 8
+          },
+          "next_submission": null,
+          "last_device_end_before_wait": 6,
+          "first_device_start_after_wait": null,
+          "idle_ms": 0.000918,
+          "ordinal": 38
+        }
+      ]
+    },
+    {
+      "marker": "stage1-step-6",
+      "wall": {
+        "window_ms": 17.637367,
+        "busy_ms": 12.255488,
+        "idle_ms": 5.381879
+      },
+      "count": 38,
+      "sync": {
+        "window_ms": 9.590803,
+        "busy_ms": 6.679711,
+        "idle_ms": 2.911092
+      },
+      "by_group": {
+        "input_htod": {
+          "count": 8,
+          "window_ms": 0.107386,
+          "busy_ms": 0.02176,
+          "idle_ms": 0.085626
+        },
+        "linked_flash_attention": {
+          "count": 28,
+          "window_ms": 9.48005,
+          "busy_ms": 6.657951,
+          "idle_ms": 2.822099
+        },
+        "output_dtoh": {
+          "count": 1,
+          "window_ms": 0.002519,
+          "busy_ms": 0.0,
+          "idle_ms": 0.002519
+        },
+        "worker_final_wait": {
+          "count": 1,
+          "window_ms": 0.000848,
+          "busy_ms": 0.0,
+          "idle_ms": 0.000848
+        }
+      },
+      "combine_end_to_transpose_start": {
+        "pairs": 28,
+        "window_ms": 3.216384,
+        "busy_ms": 0.0,
+        "idle_ms": 3.216384
+      },
+      "calls": [
+        {
+          "offset_ns": 234821,
+          "duration_ns": 19313,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31009,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31019,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": null,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.017521,
+          "ordinal": 1
+        },
+        {
+          "offset_ns": 263801,
+          "duration_ns": 12288,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31019,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31029,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009216,
+          "ordinal": 2
+        },
+        {
+          "offset_ns": 284268,
+          "duration_ns": 12469,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31029,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31039,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009653,
+          "ordinal": 3
+        },
+        {
+          "offset_ns": 311855,
+          "duration_ns": 12772,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31039,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31049,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009956,
+          "ordinal": 4
+        },
+        {
+          "offset_ns": 333108,
+          "duration_ns": 12630,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31049,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31059,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009814,
+          "ordinal": 5
+        },
+        {
+          "offset_ns": 353451,
+          "duration_ns": 13608,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31059,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31069,
+            "symbol": 8,
+            "bytes": 12
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.010792,
+          "ordinal": 6
+        },
+        {
+          "offset_ns": 375055,
+          "duration_ns": 11964,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31069,
+            "symbol": 8,
+            "bytes": 12
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31079,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009148,
+          "ordinal": 7
+        },
+        {
+          "offset_ns": 394980,
+          "duration_ns": 12342,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 31079,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31089,
+            "symbol": 25
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 25,
+          "idle_ms": 0.009526,
+          "ordinal": 8
+        },
+        {
+          "offset_ns": 564284,
+          "duration_ns": 51740,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31153,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31163,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 28,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.027932,
+          "ordinal": 9
+        },
+        {
+          "offset_ns": 835957,
+          "duration_ns": 351484,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31260,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31270,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103305,
+          "ordinal": 10
+        },
+        {
+          "offset_ns": 1417854,
+          "duration_ns": 349599,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31367,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31377,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104757,
+          "ordinal": 11
+        },
+        {
+          "offset_ns": 1999780,
+          "duration_ns": 351959,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31474,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31484,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.109715,
+          "ordinal": 12
+        },
+        {
+          "offset_ns": 2582534,
+          "duration_ns": 351497,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31581,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31591,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103975,
+          "ordinal": 13
+        },
+        {
+          "offset_ns": 3165629,
+          "duration_ns": 349947,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31688,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31698,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.101584,
+          "ordinal": 14
+        },
+        {
+          "offset_ns": 3746719,
+          "duration_ns": 319542,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31795,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31805,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.074477,
+          "ordinal": 15
+        },
+        {
+          "offset_ns": 4297997,
+          "duration_ns": 349454,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31902,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 31912,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104755,
+          "ordinal": 16
+        },
+        {
+          "offset_ns": 4876112,
+          "duration_ns": 350073,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32009,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32019,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103393,
+          "ordinal": 17
+        },
+        {
+          "offset_ns": 5458047,
+          "duration_ns": 351468,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32116,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32126,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.106627,
+          "ordinal": 18
+        },
+        {
+          "offset_ns": 6040305,
+          "duration_ns": 350410,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32223,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32233,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.107731,
+          "ordinal": 19
+        },
+        {
+          "offset_ns": 6622124,
+          "duration_ns": 350718,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32330,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32340,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.108226,
+          "ordinal": 20
+        },
+        {
+          "offset_ns": 7203742,
+          "duration_ns": 349929,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32437,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32447,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.108703,
+          "ordinal": 21
+        },
+        {
+          "offset_ns": 7783136,
+          "duration_ns": 350838,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32544,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32554,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104814,
+          "ordinal": 22
+        },
+        {
+          "offset_ns": 8364285,
+          "duration_ns": 350319,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32651,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32661,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104324,
+          "ordinal": 23
+        },
+        {
+          "offset_ns": 8941074,
+          "duration_ns": 350714,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32758,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32768,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.09962,
+          "ordinal": 24
+        },
+        {
+          "offset_ns": 9521637,
+          "duration_ns": 349174,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32865,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32875,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104435,
+          "ordinal": 25
+        },
+        {
+          "offset_ns": 10098802,
+          "duration_ns": 349840,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32972,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 32982,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.106266,
+          "ordinal": 26
+        },
+        {
+          "offset_ns": 10678765,
+          "duration_ns": 351157,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33079,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33089,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103098,
+          "ordinal": 27
+        },
+        {
+          "offset_ns": 11257475,
+          "duration_ns": 350337,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33186,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33196,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103452,
+          "ordinal": 28
+        },
+        {
+          "offset_ns": 11836134,
+          "duration_ns": 350072,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33293,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33303,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104054,
+          "ordinal": 29
+        },
+        {
+          "offset_ns": 12415037,
+          "duration_ns": 350372,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33400,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33410,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104697,
+          "ordinal": 30
+        },
+        {
+          "offset_ns": 12993031,
+          "duration_ns": 348897,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33507,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33517,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.101376,
+          "ordinal": 31
+        },
+        {
+          "offset_ns": 13570756,
+          "duration_ns": 351886,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33614,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33624,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105322,
+          "ordinal": 32
+        },
+        {
+          "offset_ns": 14148689,
+          "duration_ns": 348641,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33721,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33731,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103498,
+          "ordinal": 33
+        },
+        {
+          "offset_ns": 14724783,
+          "duration_ns": 348982,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33828,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33838,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.101373,
+          "ordinal": 34
+        },
+        {
+          "offset_ns": 15304359,
+          "duration_ns": 349787,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33935,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 33945,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104474,
+          "ordinal": 35
+        },
+        {
+          "offset_ns": 15884414,
+          "duration_ns": 351214,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34042,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34052,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.106116,
+          "ordinal": 36
+        },
+        {
+          "offset_ns": 17401996,
+          "duration_ns": 2519,
+          "tid": 1075,
+          "stream": 1,
+          "group": "output_dtoh",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34134,
+            "symbol": 6,
+            "bytes": 8
+          },
+          "next_submission": null,
+          "last_device_end_before_wait": 6,
+          "first_device_start_after_wait": null,
+          "idle_ms": 0.002519,
+          "ordinal": 37
+        },
+        {
+          "offset_ns": 17407603,
+          "duration_ns": 848,
+          "tid": 1075,
+          "stream": 1,
+          "group": "worker_final_wait",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34134,
+            "symbol": 6,
+            "bytes": 8
+          },
+          "next_submission": null,
+          "last_device_end_before_wait": 6,
+          "first_device_start_after_wait": null,
+          "idle_ms": 0.000848,
+          "ordinal": 38
+        }
+      ]
+    },
+    {
+      "marker": "stage1-step-7",
+      "wall": {
+        "window_ms": 17.632747,
+        "busy_ms": 12.265472,
+        "idle_ms": 5.367275
+      },
+      "count": 38,
+      "sync": {
+        "window_ms": 9.589082,
+        "busy_ms": 6.684531,
+        "idle_ms": 2.904551
+      },
+      "by_group": {
+        "input_htod": {
+          "count": 8,
+          "window_ms": 0.102727,
+          "busy_ms": 0.021248,
+          "idle_ms": 0.081479
+        },
+        "linked_flash_attention": {
+          "count": 28,
+          "window_ms": 9.482883,
+          "busy_ms": 6.663283,
+          "idle_ms": 2.8196
+        },
+        "output_dtoh": {
+          "count": 1,
+          "window_ms": 0.002552,
+          "busy_ms": 0.0,
+          "idle_ms": 0.002552
+        },
+        "worker_final_wait": {
+          "count": 1,
+          "window_ms": 0.00092,
+          "busy_ms": 0.0,
+          "idle_ms": 0.00092
+        }
+      },
+      "combine_end_to_transpose_start": {
+        "pairs": 28,
+        "window_ms": 3.22432,
+        "busy_ms": 0.0,
+        "idle_ms": 3.22432
+      },
+      "calls": [
+        {
+          "offset_ns": 201601,
+          "duration_ns": 17313,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34163,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34173,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": null,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.015521,
+          "ordinal": 1
+        },
+        {
+          "offset_ns": 228239,
+          "duration_ns": 11623,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34173,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34183,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.008807,
+          "ordinal": 2
+        },
+        {
+          "offset_ns": 248160,
+          "duration_ns": 11907,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34183,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34193,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009091,
+          "ordinal": 3
+        },
+        {
+          "offset_ns": 268896,
+          "duration_ns": 11872,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34193,
+            "symbol": 8,
+            "bytes": 4
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34203,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009056,
+          "ordinal": 4
+        },
+        {
+          "offset_ns": 288695,
+          "duration_ns": 12202,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34203,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34213,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009386,
+          "ordinal": 5
+        },
+        {
+          "offset_ns": 309114,
+          "duration_ns": 13910,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34213,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34223,
+            "symbol": 8,
+            "bytes": 12
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.01135,
+          "ordinal": 6
+        },
+        {
+          "offset_ns": 331062,
+          "duration_ns": 11833,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34223,
+            "symbol": 8,
+            "bytes": 12
+          },
+          "next_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34233,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 8,
+          "idle_ms": 0.009017,
+          "ordinal": 7
+        },
+        {
+          "offset_ns": 350730,
+          "duration_ns": 12067,
+          "tid": 1075,
+          "stream": 1,
+          "group": "input_htod",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 34233,
+            "symbol": 8,
+            "bytes": 8
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34243,
+            "symbol": 25
+          },
+          "last_device_end_before_wait": 8,
+          "first_device_start_after_wait": 25,
+          "idle_ms": 0.009251,
+          "ordinal": 8
+        },
+        {
+          "offset_ns": 523163,
+          "duration_ns": 50926,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34307,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34317,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 28,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.02763,
+          "ordinal": 9
+        },
+        {
+          "offset_ns": 795334,
+          "duration_ns": 349657,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34414,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34424,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.099297,
+          "ordinal": 10
+        },
+        {
+          "offset_ns": 1372059,
+          "duration_ns": 351453,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34521,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34531,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.102586,
+          "ordinal": 11
+        },
+        {
+          "offset_ns": 1953801,
+          "duration_ns": 354371,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34628,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34638,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.108686,
+          "ordinal": 12
+        },
+        {
+          "offset_ns": 2538526,
+          "duration_ns": 349465,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34735,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34745,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.100473,
+          "ordinal": 13
+        },
+        {
+          "offset_ns": 3119080,
+          "duration_ns": 350308,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34842,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34852,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.102286,
+          "ordinal": 14
+        },
+        {
+          "offset_ns": 3697800,
+          "duration_ns": 350575,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34949,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 34959,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.099897,
+          "ordinal": 15
+        },
+        {
+          "offset_ns": 4280017,
+          "duration_ns": 350563,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35056,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35066,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104566,
+          "ordinal": 16
+        },
+        {
+          "offset_ns": 4862729,
+          "duration_ns": 349916,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35163,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35173,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.107303,
+          "ordinal": 17
+        },
+        {
+          "offset_ns": 5443172,
+          "duration_ns": 354931,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35270,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35280,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.109337,
+          "ordinal": 18
+        },
+        {
+          "offset_ns": 6028288,
+          "duration_ns": 320495,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35377,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35387,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.078897,
+          "ordinal": 19
+        },
+        {
+          "offset_ns": 6579874,
+          "duration_ns": 349451,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35484,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35494,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.107247,
+          "ordinal": 20
+        },
+        {
+          "offset_ns": 7162397,
+          "duration_ns": 350106,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35591,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35601,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.107513,
+          "ordinal": 21
+        },
+        {
+          "offset_ns": 7744861,
+          "duration_ns": 351930,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35698,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35708,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105305,
+          "ordinal": 22
+        },
+        {
+          "offset_ns": 8326821,
+          "duration_ns": 350437,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35805,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35815,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.103884,
+          "ordinal": 23
+        },
+        {
+          "offset_ns": 8907596,
+          "duration_ns": 350685,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35912,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 35922,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105067,
+          "ordinal": 24
+        },
+        {
+          "offset_ns": 9487065,
+          "duration_ns": 350088,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36019,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36029,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105123,
+          "ordinal": 25
+        },
+        {
+          "offset_ns": 10063722,
+          "duration_ns": 340681,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36126,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36136,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.093813,
+          "ordinal": 26
+        },
+        {
+          "offset_ns": 10636200,
+          "duration_ns": 351666,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36233,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36243,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.108188,
+          "ordinal": 27
+        },
+        {
+          "offset_ns": 11218438,
+          "duration_ns": 348960,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36340,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36350,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.099176,
+          "ordinal": 28
+        },
+        {
+          "offset_ns": 11798543,
+          "duration_ns": 349319,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36447,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36457,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.102616,
+          "ordinal": 29
+        },
+        {
+          "offset_ns": 12382872,
+          "duration_ns": 350627,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36554,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36564,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.110717,
+          "ordinal": 30
+        },
+        {
+          "offset_ns": 12966096,
+          "duration_ns": 352375,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36661,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36671,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105097,
+          "ordinal": 31
+        },
+        {
+          "offset_ns": 13547757,
+          "duration_ns": 349249,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36768,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36778,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.101488,
+          "ordinal": 32
+        },
+        {
+          "offset_ns": 14124151,
+          "duration_ns": 351091,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36875,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36885,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.104748,
+          "ordinal": 33
+        },
+        {
+          "offset_ns": 14703047,
+          "duration_ns": 351131,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36982,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 36992,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.106404,
+          "ordinal": 34
+        },
+        {
+          "offset_ns": 15285498,
+          "duration_ns": 350939,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 37089,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 37099,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.107031,
+          "ordinal": 35
+        },
+        {
+          "offset_ns": 15866311,
+          "duration_ns": 351488,
+          "tid": 1075,
+          "stream": 1,
+          "group": "linked_flash_attention",
+          "prev_api": "mcLaunchKernel",
+          "next_api": "mcGetDevice",
+          "prev_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 37196,
+            "symbol": 18
+          },
+          "next_submission": {
+            "api": "mcLaunchKernel",
+            "co_id": 37206,
+            "symbol": 11
+          },
+          "last_device_end_before_wait": 26,
+          "first_device_start_after_wait": 11,
+          "idle_ms": 0.105225,
+          "ordinal": 36
+        },
+        {
+          "offset_ns": 17383788,
+          "duration_ns": 2552,
+          "tid": 1075,
+          "stream": 1,
+          "group": "output_dtoh",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 37288,
+            "symbol": 6,
+            "bytes": 8
+          },
+          "next_submission": null,
+          "last_device_end_before_wait": 6,
+          "first_device_start_after_wait": null,
+          "idle_ms": 0.002552,
+          "ordinal": 37
+        },
+        {
+          "offset_ns": 17389185,
+          "duration_ns": 920,
+          "tid": 1075,
+          "stream": 1,
+          "group": "worker_final_wait",
+          "prev_api": "mcGetDevice",
+          "next_api": "mcSetDevice",
+          "prev_submission": {
+            "api": "mcMemcpyAsync",
+            "co_id": 37288,
+            "symbol": 6,
+            "bytes": 8
+          },
+          "next_submission": null,
+          "last_device_end_before_wait": 6,
+          "first_device_start_after_wait": null,
+          "idle_ms": 0.00092,
+          "ordinal": 38
+        }
+      ]
+    }
+  ],
+  "prefill": {
+    "marker": "stage1-step-4",
+    "wall_ms": 1047.240187,
+    "activity_calls": 957,
+    "activity_sum_ms": 983.141632,
+    "kernel_calls": 910,
+    "kernel_sum_ms": 973.651968,
+    "families_to_95pct": 5,
+    "families": [
+      {
+        "name": "ConvKernel",
+        "calls": 1,
+        "total_ns": 429292800,
+        "total_ms": 429.2928,
+        "mean_us": 429292.8,
+        "pct_listed_activity": 43.665408,
+        "pct_kernel_time": 44.090991
+      },
+      {
+        "name": "mcBLAS GEMM",
+        "calls": 283,
+        "total_ns": 286258176,
+        "total_ms": 286.258176,
+        "mean_us": 1011.512989,
+        "pct_listed_activity": 29.116677,
+        "pct_kernel_time": 29.400462
+      },
+      {
+        "name": "SoftmaxInfinilmKernel",
+        "calls": 28,
+        "total_ns": 118807808,
+        "total_ms": 118.807808,
+        "mean_us": 4243.136,
+        "pct_listed_activity": 12.084506,
+        "pct_kernel_time": 12.202287
+      },
+      {
+        "name": "AddKernel",
+        "calls": 196,
+        "total_ns": 64483072,
+        "total_ms": 64.483072,
+        "mean_us": 328.995265,
+        "pct_listed_activity": 6.558879,
+        "pct_kernel_time": 6.622805
+      },
+      {
+        "name": "CopyKernel",
+        "calls": 142,
+        "total_ns": 37295616,
+        "total_ms": 37.295616,
+        "mean_us": 262.645183,
+        "pct_listed_activity": 3.793514,
+        "pct_kernel_time": 3.830487
+      },
+      {
+        "name": "GeluInfinilmKernel",
+        "calls": 27,
+        "total_ns": 15090432,
+        "total_ms": 15.090432,
+        "mean_us": 558.904889,
+        "pct_listed_activity": 1.534919,
+        "pct_kernel_time": 1.549879
+      },
+      {
+        "name": "CudaLayerNormKernel",
+        "calls": 58,
+        "total_ns": 12026880,
+        "total_ms": 12.02688,
+        "mean_us": 207.36,
+        "pct_listed_activity": 1.223311,
+        "pct_kernel_time": 1.235234
+      },
+      {
+        "name": "memcpy HTOD",
+        "calls": 13,
+        "total_ns": 8388352,
+        "total_ms": 8.388352,
+        "mean_us": 645.257846,
+        "pct_listed_activity": 0.853219,
+        "pct_kernel_time": null
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "calls": 28,
+        "total_ns": 4907520,
+        "total_ms": 4.90752,
+        "mean_us": 175.268571,
+        "pct_listed_activity": 0.499167,
+        "pct_kernel_time": 0.504032
+      },
+      {
+        "name": "flash_fwd_splitkv_kernel",
+        "calls": 28,
+        "total_ns": 2036992,
+        "total_ms": 2.036992,
+        "mean_us": 72.749714,
+        "pct_listed_activity": 0.207192,
+        "pct_kernel_time": 0.209212
+      },
+      {
+        "name": "FusedAddRmsNormKernel",
+        "calls": 56,
+        "total_ns": 1998336,
+        "total_ms": 1.998336,
+        "mean_us": 35.684571,
+        "pct_listed_activity": 0.20326,
+        "pct_kernel_time": 0.205241
+      },
+      {
+        "name": "memcpy HTOA",
+        "calls": 28,
+        "total_ns": 949760,
+        "total_ms": 0.94976,
+        "mean_us": 33.92,
+        "pct_listed_activity": 0.096605,
+        "pct_kernel_time": null
+      },
+      {
+        "name": "RotaryEmbeddingKernel",
+        "calls": 28,
+        "total_ns": 860928,
+        "total_ms": 0.860928,
+        "mean_us": 30.747429,
+        "pct_listed_activity": 0.087569,
+        "pct_kernel_time": 0.088423
+      },
+      {
+        "name": "ReshapeAndCacheFlashKernel",
+        "calls": 28,
+        "total_ns": 442368,
+        "total_ms": 0.442368,
+        "mean_us": 15.798857,
+        "pct_listed_activity": 0.044995,
+        "pct_kernel_time": 0.045434
+      },
+      {
+        "name": "memcpy DTOH",
+        "calls": 6,
+        "total_ns": 151552,
+        "total_ms": 0.151552,
+        "mean_us": 25.258667,
+        "pct_listed_activity": 0.015415,
+        "pct_kernel_time": null
+      },
+      {
+        "name": "EmbeddingContiguousKernel",
+        "calls": 2,
+        "total_ns": 75776,
+        "total_ms": 0.075776,
+        "mean_us": 37.888,
+        "pct_listed_activity": 0.007708,
+        "pct_kernel_time": 0.007783
+      },
+      {
+        "name": "DevDstElementwiseAdd",
+        "calls": 1,
+        "total_ns": 38400,
+        "total_ms": 0.0384,
+        "mean_us": 38.4,
+        "pct_listed_activity": 0.003906,
+        "pct_kernel_time": 0.003944
+      },
+      {
+        "name": "RmsNormKernel",
+        "calls": 1,
+        "total_ns": 24832,
+        "total_ms": 0.024832,
+        "mean_us": 24.832,
+        "pct_listed_activity": 0.002526,
+        "pct_kernel_time": 0.00255
+      },
+      {
+        "name": "ArgMax",
+        "calls": 3,
+        "total_ns": 12032,
+        "total_ms": 0.012032,
+        "mean_us": 4.010667,
+        "pct_listed_activity": 0.001224,
+        "pct_kernel_time": 0.001236
+      }
+    ]
+  },
+  "decode_non_gemv": {
+    "marker": "stage1-step-6",
+    "kernel_calls": 370,
+    "kernel_ms": 11.952128,
+    "gemv_calls": 113,
+    "gemv_ms": 9.385728,
+    "non_gemv_ms": 2.5664,
+    "threshold_ns_exclusive": 50000,
+    "kernels": [
+      {
+        "name": "void infini::ops::FusedAddRmsNormKernel<256u, (infini::rt::Device::Type)4, float, __maca_bfloat16>(__maca_bfloat16*, long, __maca_bfloat16*, long, __maca_bfloat16 const*, unsigned long, float)",
+        "calls": 56,
+        "total_ns": 983552,
+        "total_ms": 0.983552,
+        "mean_us": 17.563429,
+        "pct_listed_activity": 38.32419,
+        "pct_kernel_time": 8.229095
+      },
+      {
+        "name": "void flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, 8, 6, true, false>(mcFlashAttn::Flash_fwd_params)",
+        "calls": 28,
+        "total_ns": 380416,
+        "total_ms": 0.380416,
+        "mean_us": 13.586286,
+        "pct_listed_activity": 14.822943,
+        "pct_kernel_time": 3.182831
+      },
+      {
+        "name": "void infini::ops::SiluAndMulKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, bool, bool)",
+        "calls": 28,
+        "total_ns": 289280,
+        "total_ms": 0.28928,
+        "mean_us": 10.331429,
+        "pct_listed_activity": 11.27182,
+        "pct_kernel_time": 2.420322
+      },
+      {
+        "name": "void flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 16, 16, 1, true, true, mctlass::bfloat16_t, 128, Flash_kernel_traits<128, 16, 16, 1, mctlass::bfloat16_t> >, false, false, false, false, true, false, true, false, true, (Arch)1000>(mcFlashAttn::Flash_fwd_params, int, int)",
+        "calls": 28,
+        "total_ns": 260864,
+        "total_ms": 0.260864,
+        "mean_us": 9.316571,
+        "pct_listed_activity": 10.164589,
+        "pct_kernel_time": 2.182574
+      },
+      {
+        "name": "void infini::ops::RotaryEmbeddingKernel<(infini::rt::Device::Type)4, __maca_bfloat16, __maca_bfloat16, true>(long const*, __maca_bfloat16*, __maca_bfloat16*, __maca_bfloat16 const*, long, long, long, long, long, unsigned long, unsigned long, unsigned long, unsigned long, bool)",
+        "calls": 28,
+        "total_ns": 239616,
+        "total_ms": 0.239616,
+        "mean_us": 8.557714,
+        "pct_listed_activity": 9.336658,
+        "pct_kernel_time": 2.004798
+      },
+      {
+        "name": "void infini::ops::AddKernel<(infini::rt::Device::Type)4, __maca_bfloat16, 256u>(__maca_bfloat16*, __maca_bfloat16 const*, __maca_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, unsigned long, unsigned long, bool, bool, bool, double)",
+        "calls": 28,
+        "total_ns": 172544,
+        "total_ms": 0.172544,
+        "mean_us": 6.162286,
+        "pct_listed_activity": 6.723192,
+        "pct_kernel_time": 1.443626
+      },
+      {
+        "name": "void infini::ops::ReshapeAndCacheFlashKernel<__maca_bfloat16, 256>(__maca_bfloat16*, __maca_bfloat16*, __maca_bfloat16 const*, __maca_bfloat16 const*, long const*, unsigned long, unsigned long, unsigned long, long, long, long, long, long, long, long, long, long, long)",
+        "calls": 28,
+        "total_ns": 107520,
+        "total_ms": 0.10752,
+        "mean_us": 3.84,
+        "pct_listed_activity": 4.189526,
+        "pct_kernel_time": 0.899589
+      },
+      {
+        "name": "void at::native::elementwise_kernel_3_1_transpose12_half_copy_64<c10::BFloat16, c10::BFloat16, unsigned int, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(char*, char*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1})",
+        "calls": 28,
+        "total_ns": 99072,
+        "total_ms": 0.099072,
+        "mean_us": 3.538286,
+        "pct_listed_activity": 3.860349,
+        "pct_kernel_time": 0.828907
+      }
+    ]
+  }
+}
