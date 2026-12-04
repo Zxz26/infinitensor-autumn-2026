@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-04（北京时间）
-> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Stage 2A-2 同步调用栈、BF16 算子与视觉 FA 实测，等待主控确定正式优化范围。
+> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Stage 2B-1 独立原型。九齿 Triton Add 已由纯 C++ 启动，两个 Add 与 Patch Conv 达标。零同步分页原型仅在 B=1、L=702 的对照中快于原生，等待主控确定接入范围。
 
 ---
 
@@ -159,13 +159,38 @@ build/cuda-src/check-add
 
 在 Stage 1 数据盘加载 `env.sh` 后执行 `bash scripts/metax/run-stage2a2.sh`。探针独立构建，链接库指纹与 §3.1 一致。实测 JSON 回传 SHA-256 为 `60d0ce2134ee741749709699982d6e80c05404bebe03d1357a202c7972273296`。[一键复现](scripts/metax/run-stage2a2.sh)
 
+### 3.6 Stage 2B-1 九齿 Triton AOT 与算子原型
+
+**纯 C++ AOT**。锁定九齿的 `backend="triton", caller="cuda"` 在 MACA 目标上报 `Triton AOT compiler did not produce C artifacts`。构建时用九齿 `lower` 生成 Triton，`triton.compile(ASTSource)` 导出 24,316 B 的 `mcfatbin`。独立 C++ 程序通过 `mcModuleLoadData → mcModuleGetFunction → mcModuleLaunchKernel` 启动 `c500_aot_add_kernel`。5 个 block，每块 4 warp × 64 线程，动态共享内存 0 B，传入三个 BF16 指针与两个空 scratch 指针。含尾块的 1,027/1,027 项位级一致，`ldd` 核验运行期零 Python/PyTorch 依赖。预热 5 次、取 31 次中位数，主机提交 2.908 µs，单发 GPU Event 区间 18.688 µs。
+
+**BF16 原型**。以下均为独立进程内 GPU Event 单次调用，预热 3 次、9 次中位数。Add 与 Conv 列出各自最快的正确 tile。Conv 从原 NCHW 直接读 patch，用转置 GEMM 将结果连同 bias 直接写回连续 NCHW。
+
+| 算子 | tile | 本轮 ms | §3.5 九齿 Triton ms | 对 PyTorch 最大绝对差 |
+| --- | --- | ---: | ---: | ---: |
+| 广播 Add，末维 4304 | 2048 | 0.151040 | 0.859 | 0 |
+| 残差 Add，末维 1152 | 512，一维 | 0.092672 | 0.308 | 0 |
+| Patch Conv | 64 × 64 × 32 | 0.954624 | 1.903 | 0.03125 |
+
+**分页 Decode**。两核原型先对 32-token 分块执行 GQA 注意力，再按各块最大值重标定、合并。四组均通过乱序页表、有效长度原位变化与 FP32 参考检查。下表使用非默认 worker stream；28 层列按单层中位数乘 28。默认流、四核对照与逐轮耗时见 JSON。
+
+| B / 有效长度 | 九齿两核 ms/层 | 28 层等效 ms | 最大绝对差 | 原生 splits=0 / 1 ms/层 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 / 702 | 0.122880 | 3.441 | 0.000585 | 0.145920 / 0.218880 |
+| 1 / 1024 | 0.159744 | 4.473 | 0.000571 | 0.144896 / 0.259840 |
+| 4 / 702 | 0.279808 | 7.835 | 0.000646 | 0.148480 / 0.218624 |
+| 4 / 1024 | 0.313344 | 8.774 | 0.000615 | 0.148480 / 0.261888 |
+
+独立钩子对每种形状各捕获 3 次预热后的调用。两核原型每次 0 次 `mcStreamSynchronize`；原生 slot 16 的 `num_splits=0/1` 在 worker stream 每次均同步 1 次，24 栈均命中 `SplitKvAccumulator` 析构。默认流两种设置均为 0 次，显式同步正对照均命中。单卡微基准中只有 B=1、L=702 的九齿两核快于原生自动分拆，模型端收益待消融。
+
+在 §3.1 环境加载 `env.sh` 后执行 `bash scripts/metax/run-stage2b1.sh`。生产库 SHA-256 与 §3.1 一致。结果文件回传 SHA-256 为 `df92c3501efca65d19de6afb9ffe6e97601c528aaac26e2ca1f1bc307e307c5a`，8 份源码与复现脚本逐份核验通过。[实测 JSON](platforms/metax/results/stage2b1-proto-metax.json) · [复现入口](scripts/metax/run-stage2b1.sh)
+
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
    - 昇腾实例已关机，终版产物已校验并归档至本地。
-   - 沐曦 Stage 2A-2 结果与探针均已校验回传，可关机停表。
+   - 沐曦 Stage 2B-1 结果与探针已校验回传，可关机停表。
 
 ---
 
