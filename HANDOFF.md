@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
-> **最后更新**：2026-12-03（北京时间）
-> **当前状态**：昇腾 910B2 已封板。沐曦 C500 原生基线已冻结，Stage 2A-1 离线热点与源码溯源已归档，等待主控确定优化范围。
+> **最后更新**：2026-12-04（北京时间）
+> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Stage 2A-2 同步调用栈、BF16 算子与视觉 FA 实测，等待主控确定正式优化范围。
 
 ---
 
@@ -123,10 +123,41 @@ build/cuda-src/check-add
 
 ### 3.4 Stage 2A-1 离线 trace 与源码溯源
 
-- **同步**。Decode step 5/6/7 各 38 次。Step 6 的 #1–8 跟随 8 次输入 H2D，#9–36 每层一次，均处于 split-KV combine 和 ATen transpose copy 两次提交之间，#37 等待 8 B token 回读，#38 为 worker 收尾。主机同步共 9.591 ms，与设备活动重叠 6.680 ms，窗口内 GPU 空闲 2.911 ms，其中逐层部分 2.822 ms。28 个 combine 结束到 transpose 启动的间隙合计 3.216 ms，与前一口径重叠。实际可省时间待对照实测。输入与收尾可定位到显式同步；逐层可定位到 linked 调用边界，trace 无调用栈，无法判定供应商库内部调用行。[输入搬运顺序](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/engine/infer_engine.cpp#L430-L437) · [H2D 与 D2H 等待](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/runtime/runtime.cc#L343-L375) · [worker 收尾](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/engine/rank_worker.cpp#L1045-L1047) · [分页提交](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/layers/attention/backends/paged_attn.cpp#L81-L96) · [MetaX provider](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/linked/torch/metax/ops/flash_attn_with_kvcache/flash_attn.cc#L35-L41) · [结果拷贝](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/linked/torch/ops/flash_attn_with_kvcache.h#L155-L167)
+- **同步**。Decode step 5/6/7 各 38 次。Step 6 的 #1–8 跟随 8 次输入 H2D，#9–36 每层一次，均处于 split-KV combine 和 ATen transpose copy 两次提交之间，#37 等待 8 B token 回读，#38 为 worker 收尾。主机同步共 9.591 ms，与设备活动重叠 6.680 ms，窗口内 GPU 空闲 2.911 ms，其中逐层部分 2.822 ms。28 个 combine 结束到 transpose 启动的间隙合计 3.216 ms，与前一口径重叠。实际可省时间待对照实测。离线轨迹将逐层等待定位到 linked 调用边界，直接调用者见 §3.5 的实捕栈。[输入搬运顺序](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/engine/infer_engine.cpp#L430-L437) · [H2D 与 D2H 等待](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/runtime/runtime.cc#L343-L375) · [worker 收尾](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/engine/rank_worker.cpp#L1045-L1047) · [分页提交](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/layers/attention/backends/paged_attn.cpp#L81-L96) · [MetaX provider](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/linked/torch/metax/ops/flash_attn_with_kvcache/flash_attn.cc#L35-L41) · [结果拷贝](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/linked/torch/ops/flash_attn_with_kvcache.h#L155-L167)
 - **热点**。Prefill 按两条设备轨的活动时长求和，Conv、mcBLAS GEMM、Softmax、Add、Copy 五族覆盖 95.22%。Decode 非 GEMV 首位为 FusedAddRmsNorm，56 次共 0.984 ms。运行 `python scripts/metax/analyze-mctracer.py` 可从 §3.3 压缩轨迹重建全部排名、114 条同步明细与设备时间并集。[解析脚本](scripts/metax/analyze-mctracer.py) · [结构化结果](platforms/metax/results/stage2a1-offline-metax.json)
 - **九齿 CUDA**。元素核默认每块 256 线程、每线程一个元素；合作归约支持 warp shuffle 和共享内存；WMMA 路径用共享 tile，256 线程中仅首 warp 执行矩阵指令。通用元素核未见显式打包访存，C500 上目前仅 BF16 add 已验证。接入需放开 MetaX 构建条件、为目标算子生成并经 mxcc 编译 CUDA 源、适配 launch ABI 并注册 MetaX slot 9、保留原生回退和严格禁用开关。当前归约实现限末维 1024，MiniCPM-V 文本隐藏维 3584 还需整行归约与精度验证。[CUDA emitter](https://github.com/InfiniTensor/NineToothed/blob/4295e9c767805b619418f9ab8d0692f186772b1b/src/ninetoothed/backends/emitters/cuda.py) · [CMake 构建条件](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/CMakeLists.txt#L424-L430) · [生成产物接入](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/CMakeLists.txt#L200-L231) · [slot 与形状限制](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/ninetoothed/ops/fused_add_rms_norm/fused_add_rms_norm.h#L17-L29)
 - **视觉 FA**。SigLIP 已有非因果 dense 分支，Q/K/V 为 packed QKV 的 `[B,S,16,72]` 视图。视觉需独立选择 FA；K/V 传必填的 dense cache 参数，新增 K/V、长度与页表留空。D=72 满足公共接口的等宽、≤256、8 对齐及末维 stride=1 条件。MetaX slot 16 交由链接库执行，D=72、非连续外层 stride 和混排 padding 的语义及数值仍待同卡核验。[视觉入口](https://github.com/InfiniTensor/InfiniLM/blob/3a630d18024f781d58450ada534c9318ac3c04f9/csrc/models/minicpmv/siglip_vision.cpp#L215-L234) · [公共形状约束](https://github.com/InfiniTensor/InfiniOps/blob/3eceb3d2991e791591b841075ed169989fd1f16b/src/base/flash_attn_with_kvcache.h#L82-L144)
+
+**冻结 trace 的 Top-6**。Prefill 取 step 4，Decode 取 step 6 并剔除 `b16gemvt*`，时间为该步内全部调用的累计值。
+
+| Prefill 算子族 | 次数 | ms | Decode 非 GEMV 核 | 次数 | ms |
+| --- | ---: | ---: | --- | ---: | ---: |
+| ConvKernel | 1 | 429.293 | FusedAddRmsNorm | 56 | 0.983552 |
+| mcBLAS GEMM | 283 | 286.258 | flash_fwd_splitkv_combine | 28 | 0.380416 |
+| Softmax | 28 | 118.808 | SiluAndMul | 28 | 0.289280 |
+| Add | 196 | 64.483 | flash_fwd_splitkv | 28 | 0.260864 |
+| Copy | 142 | 37.296 | RotaryEmbedding | 28 | 0.239616 |
+| Gelu | 27 | 15.090 | Add | 28 | 0.172544 |
+
+### 3.5 Stage 2A-2 独立微基准
+
+两 token 图文请求的 Decode 步实捕 38 栈。#9–36 全由沐曦 `flash_attn_2_cuda` 内的 `mcFlashAttn::SplitKvAccumulator::~SplitKvAccumulator()+0x17` 调用 `mcStreamSynchronize`。上层依次为 `run_flash_fwd`、`mha_fwd_kvcache`、InfiniOps linked slot 16，发生在 wrapper 拷回结果之前。其余 10 次由 InfiniLM `Runtime::syncStream` 发起。§3.4 的空闲预算仍需消融测量。[第 9 次完整 22 帧栈、17 组实测与逐轮数据](platforms/metax/results/stage2a2-microbench-metax.json)
+
+同卡 BF16，GPU Event 计一次调用，预热 3 次、实测 9 次取中位数。表内误差为对 PyTorch 的全张量最大绝对差，顺序为原生 / CUDA / Triton。
+
+| 算子与形状 | 单位 | 原生 slot 0 | 九齿 CUDA→mxcc | 九齿 Triton | 最大绝对差 |
+| --- | --- | ---: | ---: | ---: | --- |
+| Patch Conv `[10,3,448,448]`，1152 通道，核与步长 14 | ms | 395.786 | 119.658 | 1.903 | 三者均 0.03125 |
+| FusedAddRmsNorm `[1,1,3584]` | µs | 77.568 | 117.760 | 69.888 | 三者均 0 |
+| FusedAddRmsNorm `[702,3584]` | µs | 57.088 | 135.936 | 49.408 | 0.0078125 / 0.0078125 / 0.00390625 |
+| Add `[10,1026,4304] + [4304]` | ms | 1.026 | 1.251 | 0.859 | 三者均 0 |
+| Add `[10,1026,1152]` 同形残差 | ms | 0.219 | 0.429 | 0.308 | 三者均 0 |
+
+- **卷积**。PyTorch BF16 `F.conv2d` 为 0.831 ms。两条九齿路径都计入 PyTorch patch 打包、九齿 GEMM + bias、恢复连续 NCHW 的耗时。CUDA 默认 WMMA 在 mxcc 下报 `undeclared identifier 'wmma'`，表中 CUDA 使用探针进程内的 `wmma=false` 调度。
+- **归约**。原生原位更新，九齿将归一化值、舍入后的残差写入两个独立输出，所有残差逐元素相等。另用 mcTracer 各取 9 次独立 Decode 核，中位数为原生 **43.264 µs**、CUDA **58.368 µs**、Triton **8.704 µs**。CUDA 已生成 warp shuffle 和共享内存归约，仍慢于同场原生；向量化访存与输出写回值得单独验证。上述独立计时与 §3.4 模型内的 56 次调用采用不同测量条件。
+- **视觉 FA**。`[10,1026,16,72]`、实际 stride `[3545856,3456,72,1]`，BF16、非因果、dense K/V、空长度与页表。slot 16 完整输出对同卡 SDPA 最大差 **0**，对 CPU FP32 **0.00117216**。每层 **0.783872 ms**，27 层等效 **21.164544 ms**，预热后独立调用实捕 **0 次** `mcStreamSynchronize`。此项覆盖等长无 mask 输入。
+
+在 Stage 1 数据盘加载 `env.sh` 后执行 `bash scripts/metax/run-stage2a2.sh`。探针独立构建，链接库指纹与 §3.1 一致。实测 JSON 回传 SHA-256 为 `60d0ce2134ee741749709699982d6e80c05404bebe03d1357a202c7972273296`。[一键复现](scripts/metax/run-stage2a2.sh)
 
 ## 4. 遗留问题与待确认项
 
@@ -134,7 +165,7 @@ build/cuda-src/check-add
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
    - 昇腾实例已关机，终版产物已校验并归档至本地。
-   - 沐曦 Stage 1 产物已校验回传；算力券余额以平台控制台为准。
+   - 沐曦 Stage 2A-2 结果与探针均已校验回传，可关机停表。
 
 ---
 

@@ -1,0 +1,871 @@
+{
+  "stage": "2A-2",
+  "device": "MetaX C500",
+  "torch": "2.10.0+metax3.8.4.1",
+  "triton": "3.6.0",
+  "libinfiniops_sha256": "3486558d1a1322adda872826e45c523bd55727357c7f7352d067ea5eefad54f2",
+  "flash_attn_2_cuda_sha256": "be6a138f82f454c02575bd34fe7557a0ca228aac780db19e606c3aac07da03d5",
+  "locked_commits": {
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "timing": "BF16, default PyTorch stream, GPU start/stop events around one warmed callable; 3 warmups and 9 samples, median. Four untimed GEMMs queued before the event. Includes enqueue gaps and output layout conversion; isolated kernel durations are reported separately for single-row RMSNorm.",
+  "correctness": "All elements tested on fixed seed 421. BF16 add and rounded RMS residual require exact equality. Per-reference absolute and relative tolerances, mismatch counts, and max absolute error are stored in each row.",
+  "paths": {
+    "conv": "Native slot 0; torch F.conv2d; NineToothed GEMM plus FP32 bias, with torch patch packing and NCHW restoration inside timing. CUDA generic WMMA compilation diagnosed undeclared wmma; the timed code uses a process-local wmma=false profile and mxcc -O3 -x maca --offload-arch=xcore1000.",
+    "norm": "Slot 0 updates both tensors in place. NT reads disjoint inputs and writes both outputs, with a masked 4096-element tile and FP32 division by 3584. Expanded weight view has zero row stride.",
+    "add": "Slot 0 and NT see unmaterialized broadcast bias or full residual. NT views contiguous leading axes as rows.",
+    "vision": "Slot 16, optional lengths and block table absent, K/V supplied as dense tensors. Maximum error covers all elements. Sync count brackets one warmed provider call and excludes measurement and reference synchronization. 27-layer figure is an extrapolation."
+  },
+  "decode_sync": {
+    "generation_tokens": 2,
+    "marked_decode_steps": 1,
+    "calls": 38,
+    "ordinals_with_split_kv_destructor": [
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36
+    ],
+    "immediate_callers": {
+      "libinfinilm_runtime.so(infinilm::runtime::Runtime::syncStream()+0x4e)": 10,
+      "flash_attn_2_cuda.cpython-312-x86_64-linux-gnu.so(mcFlashAttn::SplitKvAccumulator::~SplitKvAccumulator()+0x17)": 28
+    },
+    "example_ordinal": 9,
+    "example_frames_leaf_to_root": [
+      "sync-stack.so(mcStreamSynchronize+0x13c)",
+      "flash_attn_2_cuda.cpython-312-x86_64-linux-gnu.so(mcFlashAttn::SplitKvAccumulator::~SplitKvAccumulator()+0x17)",
+      "flash_attn_2_cuda.cpython-312-x86_64-linux-gnu.so(run_flash_fwd(mcFlashAttn::Flash_fwd_params&, Flash_problem&, MCstream_st*, int, bool)+0xcb)",
+      "flash_attn_2_cuda.cpython-312-x86_64-linux-gnu.so(mha_fwd_kvcache(at::Tensor&, at::Tensor const&, at::Tensor const&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor>&, std::optional<at::Tensor>&, std::optional<at::Tensor>&, float, bool, int, int, float, bool, int, std::optional<at::Tensor>&)+0x141b)",
+      "libinfiniops.so(infini::ops::linked::torch::metax::FlashAttnKvcache::Call(at::Tensor&, at::Tensor const&, at::Tensor const&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor const>&, std::optional<at::Tensor>&, std::optional<at::Tensor>&, std::optional<at::Tensor>&, float, bool, int, int, float, bool, int)+0x13c)",
+      "libinfiniops.so(infini::ops::linked::torch::TorchFlashAttnWithKvcache<infini::ops::linked::torch::metax::FlashAttnKvcache>::Run(infini::rt::TensorView, infini::rt::TensorView, infini::rt::TensorView, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<long>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<double>, bool, std::vector<long, std::allocator<long> >, double, bool, std::optional<infini::rt::TensorView>, long, infini::rt::TensorView, std::optional<infini::rt::TensorView>) const+0xe62)",
+      "libinfiniops.so(infini::ops::linked::torch::TorchFlashAttnWithKvcache<infini::ops::linked::torch::metax::FlashAttnKvcache>::operator()(infini::rt::TensorView, infini::rt::TensorView, infini::rt::TensorView, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<double>, bool, std::vector<long, std::allocator<long> >, double, bool, long, bool, infini::rt::TensorView, std::optional<infini::rt::TensorView>) const+0x34a)",
+      "libinfiniops.so(infini::ops::Operator<infini::ops::FlashAttnWithKvcache, (infini::rt::Device::Type)4, 16ul>::operator()(infini::rt::TensorView, infini::rt::TensorView, infini::rt::TensorView, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<double>, bool, std::vector<long, std::allocator<long> >, double, bool, long, bool, infini::rt::TensorView, std::optional<infini::rt::TensorView>) const+0x480)",
+      "libinfiniops.so(void infini::ops::Operator<infini::ops::FlashAttnWithKvcache, (infini::rt::Device::Type)10, 0ul>::operator()<infini::rt::TensorView, infini::rt::TensorView, infini::rt::TensorView, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<double>, bool, std::vector<long, std::allocator<long> >, double, bool, long, bool, infini::rt::TensorView, std::optional<infini::rt::TensorView> >(infini::rt::TensorView const&, infini::rt::TensorView const&, infini::rt::TensorView const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<double> const&, bool const&, std::vector<long, std::allocator<long> > const&, double const&, bool const&, long const&, bool const&, infini::rt::TensorView const&, std::optional<infini::rt::TensorView> const&) const+0xd0d)",
+      "libinfiniops.so(void infini::ops::Operator<infini::ops::FlashAttnWithKvcache, (infini::rt::Device::Type)10, 0ul>::Call<infini::rt::TensorView, infini::rt::TensorView, infini::rt::TensorView, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<infini::rt::TensorView>, std::optional<double>, bool, std::vector<long, std::allocator<long> >, double, bool, long, bool, infini::rt::TensorView, std::optional<infini::rt::TensorView> >(infini::ops::Handle const&, infini::ops::Config const&, infini::rt::TensorView const&, infini::rt::TensorView const&, infini::rt::TensorView const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<infini::rt::TensorView> const&, std::optional<double> const&, bool const&, std::vector<long, std::allocator<long> > const&, double const&, bool const&, long const&, bool const&, infini::rt::TensorView const&, std::optional<infini::rt::TensorView> const&)+0x682)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(void infinilm::execution::submit<infini::ops::FlashAttnWithKvcache, infinilm::runtime::Tensor, infinilm::runtime::Tensor, infinilm::runtime::Tensor, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<infinilm::runtime::Tensor>, std::optional<double>, bool, std::vector<long, std::allocator<long> >, double, bool, long, bool, infinilm::runtime::Tensor, std::optional<infinilm::runtime::Tensor> >(infinilm::runtime::Runtime&, infinilm::execution::RecordingPolicy, infini::ops::Config const&, infinilm::runtime::Tensor const&, infinilm::runtime::Tensor const&, infinilm::runtime::Tensor const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<infinilm::runtime::Tensor> const&, std::optional<double> const&, bool const&, std::vector<long, std::allocator<long> > const&, double const&, bool const&, long const&, bool const&, infinilm::runtime::Tensor const&, std::optional<infinilm::runtime::Tensor> const&)+0x1bd2)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::layers::attention::backends::PagedAttentionImpl::forward(infinilm::layers::attention::AttentionLayer const&, infinilm::runtime::Tensor const&, infinilm::runtime::Tensor const&, infinilm::runtime::Tensor const&, infinilm::runtime::Tensor&, infinilm::global_state::AttentionMetadata const&, infinilm::runtime::Runtime&) const+0xd9b)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::layers::attention::AttentionLayer::forward(infinilm::runtime::Tensor&, infinilm::runtime::Tensor&, infinilm::runtime::Tensor&, infinilm::global_state::ForwardContext&) const+0xff)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::layers::attention::Attention::forward_paged_(infinilm::runtime::Tensor const&, infinilm::runtime::Tensor const&, infinilm::global_state::ForwardContext&) const+0x619)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::layers::attention::Attention::forward(infinilm::runtime::Tensor const&, infinilm::runtime::Tensor const&, infinilm::global_state::ForwardContext&) const+0xa5)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::layers::causal_lm_templates::TextModel<infinilm::layers::causal_lm_templates::TextDecoderLayer<infinilm::layers::attention::Attention, infinilm::layers::mlp::MLP>, true>::forward_hidden(infinilm::runtime::Tensor const&, infinilm::runtime::Tensor, infinilm::global_state::ForwardContext&) const+0x1a9)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::layers::causal_lm_templates::TextCausalLM<infinilm::layers::causal_lm_templates::TextModel<infinilm::layers::causal_lm_templates::TextDecoderLayer<infinilm::layers::attention::Attention, infinilm::layers::mlp::MLP>, true> >::forward(infinilm::InfinilmModel::Input const&, infinilm::global_state::ForwardContext&) const+0x13e)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::models::minicpmv::MiniCPMVModel::forward(infinilm::InfinilmModel::Input const&, infinilm::global_state::ForwardContext&) const+0xd3d)",
+      "_infinilm.cpython-312-x86_64-linux-gnu.so(infinilm::engine::RankWorker::thread_loop()+0x2476)",
+      "libstdc++.so.6(+0xf5b86)",
+      "libc.so.6(+0x9cb84)",
+      "libc.so.6(__clone+0x44)"
+    ]
+  },
+  "rows": [
+    {
+      "case": "conv",
+      "backend": "native",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        3,
+        448,
+        448
+      ],
+      "weight": [
+        1152,
+        3,
+        14,
+        14
+      ],
+      "bias": [
+        1152
+      ],
+      "stride": [
+        14,
+        14
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "pytorch_bf16": {
+        "max_abs": 0.03125,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "pytorch_fp32": {
+        "max_abs": 0.015587806701660156,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "warmup": 3,
+      "samples_ms": [
+        395.7795715332031,
+        395.7711486816406,
+        395.8251647949219,
+        395.7831726074219,
+        395.83001708984375,
+        395.7757568359375,
+        395.84075927734375,
+        395.7864990234375,
+        395.7962341308594
+      ],
+      "median_ms": 395.7864990234375,
+      "passed": true
+    },
+    {
+      "case": "conv",
+      "backend": "torch",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        3,
+        448,
+        448
+      ],
+      "weight": [
+        1152,
+        3,
+        14,
+        14
+      ],
+      "bias": [
+        1152
+      ],
+      "stride": [
+        14,
+        14
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "pytorch_bf16": {
+        "max_abs": 0.0,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "pytorch_fp32": {
+        "max_abs": 0.03079366683959961,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.8312320113182068,
+        0.7987200021743774,
+        0.8340479731559753,
+        0.829695999622345,
+        0.8394240140914917,
+        0.8358399868011475,
+        0.7984640002250671,
+        0.8317440152168274,
+        0.8309760093688965
+      ],
+      "median_ms": 0.8312320113182068,
+      "passed": true
+    },
+    {
+      "case": "conv",
+      "backend": "cuda",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        3,
+        448,
+        448
+      ],
+      "weight": [
+        1152,
+        3,
+        14,
+        14
+      ],
+      "bias": [
+        1152
+      ],
+      "stride": [
+        14,
+        14
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "pytorch_bf16": {
+        "max_abs": 0.03125,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "pytorch_fp32": {
+        "max_abs": 0.015587806701660156,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "warmup": 3,
+      "samples_ms": [
+        119.51846313476562,
+        119.59398651123047,
+        119.48774719238281,
+        119.60396575927734,
+        119.70662689208984,
+        119.68307495117188,
+        119.6759033203125,
+        119.75167846679688,
+        119.6579818725586
+      ],
+      "median_ms": 119.6579818725586,
+      "passed": true
+    },
+    {
+      "case": "conv",
+      "backend": "triton",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        3,
+        448,
+        448
+      ],
+      "weight": [
+        1152,
+        3,
+        14,
+        14
+      ],
+      "bias": [
+        1152
+      ],
+      "stride": [
+        14,
+        14
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "pytorch_bf16": {
+        "max_abs": 0.03125,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "pytorch_fp32": {
+        "max_abs": 0.015587806701660156,
+        "atol": 0.016,
+        "rtol": 0.012,
+        "mismatches": 0,
+        "elements": 11796480
+      },
+      "warmup": 3,
+      "samples_ms": [
+        1.9148800373077393,
+        1.8685439825057983,
+        1.8867199420928955,
+        1.9031039476394653,
+        1.8995200395584106,
+        1.9115519523620605,
+        1.8705919981002808,
+        1.908992052078247,
+        1.9176959991455078
+      ],
+      "median_ms": 1.9031039476394653,
+      "passed": true
+    },
+    {
+      "case": "norm-decode",
+      "backend": "native",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        1,
+        1,
+        3584
+      ],
+      "epsilon": 1e-06,
+      "normalized": {
+        "max_abs": 0.0,
+        "atol": 0.01,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 3584
+      },
+      "residual": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 3584
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.04761600121855736,
+        0.08038400113582611,
+        0.07807999849319458,
+        0.07628799974918365,
+        0.04608000069856644,
+        0.07756800204515457,
+        0.08089599758386612,
+        0.07782399654388428,
+        0.04505600035190582
+      ],
+      "median_ms": 0.07756800204515457,
+      "passed": true
+    },
+    {
+      "case": "norm-decode",
+      "backend": "cuda",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        1,
+        1,
+        3584
+      ],
+      "epsilon": 1e-06,
+      "normalized": {
+        "max_abs": 0.0,
+        "atol": 0.01,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 3584
+      },
+      "residual": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 3584
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.09036800265312195,
+        0.12006399780511856,
+        0.11878400295972824,
+        0.12083200365304947,
+        0.08601599931716919,
+        0.11776000261306763,
+        0.12031999975442886,
+        0.11776000261306763,
+        0.08371199667453766
+      ],
+      "median_ms": 0.11776000261306763,
+      "passed": true
+    },
+    {
+      "case": "norm-decode",
+      "backend": "triton",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        1,
+        1,
+        3584
+      ],
+      "epsilon": 1e-06,
+      "normalized": {
+        "max_abs": 0.0,
+        "atol": 0.01,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 3584
+      },
+      "residual": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 3584
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.0363520011305809,
+        0.07014399766921997,
+        0.07014399766921997,
+        0.07014399766921997,
+        0.0360959991812706,
+        0.06988800317049026,
+        0.06937599927186966,
+        0.06988800317049026,
+        0.03404799848794937
+      ],
+      "median_ms": 0.06988800317049026,
+      "passed": true
+    },
+    {
+      "case": "norm-prefill",
+      "backend": "native",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        702,
+        3584
+      ],
+      "epsilon": 1e-06,
+      "normalized": {
+        "max_abs": 0.0078125,
+        "atol": 0.01,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 2515968
+      },
+      "residual": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 2515968
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.05708799883723259,
+        0.05632000043988228,
+        0.05657599866390228,
+        0.10444799810647964,
+        0.05555199831724167,
+        0.05580800026655197,
+        0.0575999990105629,
+        0.05862399935722351,
+        0.05708799883723259
+      ],
+      "median_ms": 0.05708799883723259,
+      "passed": true
+    },
+    {
+      "case": "norm-prefill",
+      "backend": "cuda",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        702,
+        3584
+      ],
+      "epsilon": 1e-06,
+      "normalized": {
+        "max_abs": 0.0078125,
+        "atol": 0.01,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 2515968
+      },
+      "residual": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 2515968
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.18329599499702454,
+        0.13209599256515503,
+        0.13593600690364838,
+        0.13286399841308594,
+        0.1815039962530136,
+        0.18457600474357605,
+        0.17561599612236023,
+        0.13363200426101685,
+        0.13593600690364838
+      ],
+      "median_ms": 0.13593600690364838,
+      "passed": true
+    },
+    {
+      "case": "norm-prefill",
+      "backend": "triton",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        702,
+        3584
+      ],
+      "epsilon": 1e-06,
+      "normalized": {
+        "max_abs": 0.00390625,
+        "atol": 0.01,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 2515968
+      },
+      "residual": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 2515968
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.052480001002550125,
+        0.04940799996256828,
+        0.04940799996256828,
+        0.09804800152778625,
+        0.09036800265312195,
+        0.04761600121855736,
+        0.09087999910116196,
+        0.046592000871896744,
+        0.04761600121855736
+      ],
+      "median_ms": 0.04940799996256828,
+      "passed": true
+    },
+    {
+      "case": "add-bias",
+      "backend": "native",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        1026,
+        4304
+      ],
+      "other_shape": [
+        4304
+      ],
+      "sum": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 44159040
+      },
+      "warmup": 3,
+      "samples_ms": [
+        1.0252799987792969,
+        1.0595840215682983,
+        1.0255359411239624,
+        1.0572799444198608,
+        1.0577919483184814,
+        1.0567679405212402,
+        1.0245120525360107,
+        1.0252799987792969,
+        1.0252799987792969
+      ],
+      "median_ms": 1.0255359411239624,
+      "passed": true
+    },
+    {
+      "case": "add-bias",
+      "backend": "cuda",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        1026,
+        4304
+      ],
+      "other_shape": [
+        4304
+      ],
+      "sum": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 44159040
+      },
+      "warmup": 3,
+      "samples_ms": [
+        1.2513279914855957,
+        1.282047986984253,
+        1.2510720491409302,
+        1.2825599908828735,
+        1.2828160524368286,
+        1.2874239683151245,
+        1.2505600452423096,
+        1.250048041343689,
+        1.250048041343689
+      ],
+      "median_ms": 1.2513279914855957,
+      "passed": true
+    },
+    {
+      "case": "add-bias",
+      "backend": "triton",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        1026,
+        4304
+      ],
+      "other_shape": [
+        4304
+      ],
+      "sum": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 44159040
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.8591359853744507,
+        0.8921599984169006,
+        0.8568320274353027,
+        0.8903679847717285,
+        0.8893439769744873,
+        0.8919039964675903,
+        0.8565760254859924,
+        0.8568320274353027,
+        0.8568320274353027
+      ],
+      "median_ms": 0.8591359853744507,
+      "passed": true
+    },
+    {
+      "case": "add-residual",
+      "backend": "native",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        1026,
+        1152
+      ],
+      "other_shape": [
+        10,
+        1026,
+        1152
+      ],
+      "sum": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 11819520
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.18611200153827667,
+        0.22604799270629883,
+        0.22118400037288666,
+        0.21964800357818604,
+        0.21964800357818604,
+        0.21887999773025513,
+        0.1871359944343567,
+        0.18636800348758698,
+        0.18585599958896637
+      ],
+      "median_ms": 0.21887999773025513,
+      "passed": true
+    },
+    {
+      "case": "add-residual",
+      "backend": "cuda",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        1026,
+        1152
+      ],
+      "other_shape": [
+        10,
+        1026,
+        1152
+      ],
+      "sum": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 11819520
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.3973119854927063,
+        0.43084800243377686,
+        0.42931199073791504,
+        0.43033599853515625,
+        0.43033599853515625,
+        0.42931199073791504,
+        0.3975679874420166,
+        0.3960320055484772,
+        0.39552000164985657
+      ],
+      "median_ms": 0.42931199073791504,
+      "passed": true
+    },
+    {
+      "case": "add-residual",
+      "backend": "triton",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "shape": [
+        10,
+        1026,
+        1152
+      ],
+      "other_shape": [
+        10,
+        1026,
+        1152
+      ],
+      "sum": {
+        "max_abs": 0.0,
+        "atol": 0,
+        "rtol": 0,
+        "mismatches": 0,
+        "elements": 11819520
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.2752000093460083,
+        0.3095040023326874,
+        0.3092480003833771,
+        0.30847999453544617,
+        0.3089919984340668,
+        0.3105280101299286,
+        0.2741760015487671,
+        0.2746880054473877,
+        0.2736639976501465
+      ],
+      "median_ms": 0.30847999453544617,
+      "passed": true
+    },
+    {
+      "case": "vision",
+      "backend": "native",
+      "seed": 421,
+      "dtype": "bfloat16",
+      "stream_sync_calls_one_warm_call": 0,
+      "shape": [
+        10,
+        1026,
+        16,
+        72
+      ],
+      "stride": [
+        3545856,
+        3456,
+        72,
+        1
+      ],
+      "slot": 16,
+      "causal": false,
+      "sdpa": {
+        "max_abs": 0.0,
+        "atol": 0.003,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 11819520
+      },
+      "cpu_fp32": {
+        "max_abs": 0.0011721551418304443,
+        "atol": 0.003,
+        "rtol": 0.02,
+        "mismatches": 0,
+        "elements": 11819520
+      },
+      "warmup": 3,
+      "samples_ms": [
+        0.7828480005264282,
+        0.7813119888305664,
+        0.7828480005264282,
+        0.7984640002250671,
+        0.7831040024757385,
+        0.7976959943771362,
+        0.7984640002250671,
+        0.7838720083236694,
+        0.7859200239181519
+      ],
+      "median_ms": 0.7838720083236694,
+      "equivalent_27_ms": 21.164544224739075,
+      "passed": true
+    }
+  ],
+  "decode_norm_kernel_only": {
+    "native": {
+      "median_us": 43.264,
+      "samples_us": [
+        43.52,
+        43.776,
+        42.24,
+        40.704,
+        43.264,
+        43.008,
+        43.52,
+        42.24,
+        43.776
+      ],
+      "device_symbols": {
+        "void infini::ops::FusedAddRmsNormKernel<256u, (infini::rt::Device::Type)4, float, __maca_bfloat16>(__maca_bfloat16*, long, __maca_bfloat16*, long, __maca_bfloat16 const*, unsigned long, float)": 9
+      }
+    },
+    "cuda": {
+      "median_us": 58.368,
+      "samples_us": [
+        61.44,
+        60.928,
+        57.6,
+        59.648,
+        58.112,
+        58.368,
+        59.904,
+        58.368,
+        57.6
+      ],
+      "device_symbols": {
+        "stage2_norm_kernel": 9
+      }
+    },
+    "triton": {
+      "median_us": 8.704,
+      "samples_us": [
+        8.448,
+        8.704,
+        8.448,
+        8.704,
+        8.448,
+        8.704,
+        8.704,
+        8.704,
+        8.704
+      ],
+      "device_symbols": {
+        "stage2_norm_kernel": 9
+      }
+    }
+  }
+}
