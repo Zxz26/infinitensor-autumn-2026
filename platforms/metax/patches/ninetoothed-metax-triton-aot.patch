@@ -1,0 +1,244 @@
+diff --git a/src/ninetoothed/backends/emitters/ssa.py b/src/ninetoothed/backends/emitters/ssa.py
+index 416ab37..67952ef 100644
+--- a/src/ninetoothed/backends/emitters/ssa.py
++++ b/src/ninetoothed/backends/emitters/ssa.py
+@@ -2232,6 +2232,13 @@ def _render_unchecked_scalar_expr(
+     name = opcode.split(".", 1)[1]
+ 
+     if opcode.startswith(("math.", "call.")):
++        if name == "arange":
++            # Triton requires literal/constexpr endpoints, even when the SSA
++            # value has already been named in the surrounding block.
++            args = tuple(target.literal(producer.attrs["value"])
++                         if (producer := ctx.operations.get(operand)) is not None
++                         and producer.opcode == "arith.constant" else arg
++                         for operand, arg in zip(op.operands, args))
+         if target.vector_value_semantics and "libdevice." in str(
+             op.attrs.get("callee", "")
+         ):
+diff --git a/src/ninetoothed/backends/emitters/triton.py b/src/ninetoothed/backends/emitters/triton.py
+index 5998619..e37430a 100644
+--- a/src/ninetoothed/backends/emitters/triton.py
++++ b/src/ninetoothed/backends/emitters/triton.py
+@@ -258,6 +258,7 @@ class TritonTarget(EmitterTarget):
+             "ceil": "tl.ceil",
+             "cos": "tl.cos",
+             "cosh": "tl.cosh",
++            "arange": "tl.arange",
+             "erf": "tl.erf",
+             "exp": "tl.exp",
+             "exp2": "tl.exp2",
+diff --git a/src/ninetoothed/backends/materializers/metax_aot.hpp b/src/ninetoothed/backends/materializers/metax_aot.hpp
+new file mode 100644
+index 0000000..757df3f
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/metax_aot.hpp
+@@ -0,0 +1,55 @@
++#pragma once
++#include <mcr/mc_runtime.h>
++#include <cstdint>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <stdexcept>
++#include <string>
++
++namespace ninetoothed::metax {
++struct View {
++    const void *data;
++    const int64_t *sizes;
++    const int64_t *strides;
++};
++
++inline void check(mcError_t status, const char *op) {
++    if (status != mcSuccess) throw std::runtime_error(std::string(op) + ": " + mcGetErrorString(status));
++}
++
++// One instance per generated kernel. Module lifetime follows the device context.
++class ModuleCache {
++    struct Entry {
++        std::once_flag once;
++        mcModule_t module{};
++        mcFunction_t function{};
++    };
++    std::mutex mutex_;
++    std::map<int, Entry> devices_;
++public:
++    void launch(const void *image, const char *symbol, uint64_t grid, unsigned threads,
++                unsigned shared, void *stream, void **args) {
++        if (!grid) return;
++        if (grid > std::numeric_limits<int>::max()) throw std::overflow_error("grid exceeds MACA limit");
++        int device;
++        check(mcGetDevice(&device), "mcGetDevice");
++        Entry *entry;
++        {
++            std::lock_guard<std::mutex> guard(mutex_);
++            entry = &devices_[device];
++        }
++        std::call_once(entry->once, [&] {
++            check(mcModuleLoadData(&entry->module, image), "mcModuleLoadData");
++            auto status = mcModuleGetFunction(&entry->function, entry->module, symbol);
++            if (status != mcSuccess) {
++                check(mcModuleUnload(entry->module), "mcModuleUnload");
++                check(status, "mcModuleGetFunction");
++            }
++        });
++        check(mcModuleLaunchKernel(entry->function, static_cast<unsigned>(grid), 1, 1, threads,
++                                   1, 1, shared, static_cast<mcStream_t>(stream), args, nullptr),
++              symbol);
++    }
++};
++} // namespace ninetoothed::metax
+diff --git a/src/ninetoothed/backends/materializers/metax_aot.py b/src/ninetoothed/backends/materializers/metax_aot.py
+new file mode 100644
+index 0000000..838644d
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/metax_aot.py
+@@ -0,0 +1,63 @@
++"""Export a lowered NineToothed Triton kernel for a native MACA caller."""
++from pathlib import Path
++import re
++
++from ninetoothed.compiler.runtime import import_python_module
++
++
++def export_metax(artifact, directory, *, block=256, num_warps=4):
++    """Write a C++ definition with runtime tensor sizes and strides.
++
++    Views follow the order of the SSA inputs. The caller supplies the 1-D
++    grid for the arrangement and the active device's stream. Rank-zero
++    scalars use a pointer to host scalar storage.
++    """
++    import triton
++    from triton.compiler import ASTSource
++
++    path = Path(directory)
++    path.mkdir(parents=True, exist_ok=True)
++    name = artifact.kernel_name
++    if not re.fullmatch(r"[A-Za-z_]\w*", name):
++        raise ValueError("kernel name must be a C identifier")
++    source = path / (name + ".py")
++    source.write_text(artifact.primary_source)
++    fn = getattr(import_python_module(source), name + "_kernel")
++    meta = artifact.metadata
++    bindings = {}
++    for i, value in enumerate(meta["ssa"]["inputs"]):
++        attrs = value["type"]["attrs"]
++        dtype = attrs["source_dtype"]
++        if attrs["source_ndim"]:
++            bindings[value["name"]] = ("*" + dtype, f"&views[{i}].data")
++        else:
++            bindings[value["name"]] = (dtype, f"views[{i}].data")
++        for field, names in (("sizes", attrs["source_shape"]), ("strides", attrs["source_strides"])):
++            for axis, symbol in enumerate(names):
++                bindings[symbol] = ("i64", f"&views[{i}].{field}[{axis}]")
++    signature = {arg: ("constexpr" if arg == "BLOCK" else bindings[arg][0])
++                 for arg in fn.arg_names}
++    constants = {"BLOCK": block} if "BLOCK" in signature else {}
++    result = triton.compile(ASTSource(fn, signature, constexprs=constants),
++                            options={"num_warps": num_warps})
++    info = result.metadata
++    if info.target.backend != "maca":
++        raise ValueError(f"expected MACA target, got {info.target}")
++    if info.global_scratch_size or info.profile_scratch_size:
++        raise ValueError("MACA AOT requires zero global and profile scratch")
++    image = result.asm["mcfatbin"]
++    params = [bindings[arg][1] for arg in fn.arg_names if arg not in constants]
++    args = ", ".join("const_cast<void*>(static_cast<const void*>(" + x + "))" for x in params)
++    unit = f'''
++void {name}(const View *views, uint64_t grid, void *stream) {{
++    alignas(16) static const unsigned char image[] = {{{",".join(map(str, image))}}};
++    static ModuleCache cache;
++    void *scratch = nullptr;
++    void *args[] = {{{args}, &scratch, &scratch}};
++    cache.launch(image, "{info.name}", grid, {num_warps * info.target.warp_size},
++                 {info.shared}, stream, args);
++}}
++'''
++    (path / (name + ".inc")).write_text(unit)
++    return {"entry": info.name, "bytes": len(image), "signature": signature,
++            "warps": num_warps, "warp_size": info.target.warp_size, "shared": info.shared}
+diff --git a/tests/test_metax_aot.py b/tests/test_metax_aot.py
+new file mode 100644
+index 0000000..bac499f
+--- /dev/null
++++ b/tests/test_metax_aot.py
+@@ -0,0 +1,78 @@
++"""Exercise the dynamic AOT ABI and concurrent first use without a Python runtime."""
++import os
++from pathlib import Path
++import subprocess
++
++import pytest
++
++import ninetoothed as nt
++
++
++def layout(x, y, out):
++    return tuple(t.tile((256,)) for t in (x, y, out))
++
++
++def addition(x, y, out):
++    out = x + y
++
++
++def test_metax_dynamic_aot(tmp_path):
++    maca = os.environ.get("MACA_PATH")
++    if not maca:
++        pytest.skip("MACA toolchain required")
++    import triton
++    from ninetoothed.backends.materializers import metax_aot
++    from ninetoothed.compiler import lower
++
++    if triton.runtime.driver.active.get_current_target().backend != "maca":
++        pytest.skip("MACA device required")
++    artifact = lower(layout, addition, tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3)),
++                     backend="triton", kernel_name="dynamic_add", max_num_configs=1)
++    info = metax_aot.export_metax(artifact, tmp_path)
++    assert all(t == "i64" for name,t in info["signature"].items()
++               if "_size_" in name or "_stride_" in name)
++    (tmp_path/"main.cpp").write_text(r'''
++#include "metax_aot.hpp"
++#include <future>
++#include <vector>
++namespace ninetoothed::metax {
++#include "dynamic_add.inc"
++}
++using namespace ninetoothed::metax;
++void trial(int64_t n, int64_t step) {
++    check(mcSetDevice(0), "device");
++    mcStream_t s;
++    check(mcStreamCreate(&s), "create");
++    std::vector<uint16_t> ones(n*step, 0x3f80), output(n*step, 0);
++    void *input, *out;
++    auto bytes=ones.size()*sizeof(uint16_t);
++    check(mcMalloc(&input,bytes),"input");
++    check(mcMalloc(&out,bytes),"output");
++    check(mcMemcpy(input,ones.data(),bytes,mcMemcpyHostToDevice),"upload");
++    check(mcMemset(out,0,bytes),"clear");
++    const View args[]={{input,&n,&step},{input,&n,&step},{out,&n,&step}};
++    dynamic_add(args,(n+255)/256,s);
++    check(mcStreamSynchronize(s),"drain");
++    check(mcMemcpy(output.data(),out,bytes,mcMemcpyDeviceToHost),"download");
++    for (size_t i=0;i<output.size();++i) {
++        if (output[i]!=(i%step==0 ? 0x4000 : 0)) throw std::runtime_error("value or padding mismatch");
++    }
++    check(mcFree(input),"free input");
++    check(mcFree(out),"free output");
++    check(mcStreamDestroy(s),"destroy");
++}
++int main() {
++    auto concurrent=std::async(std::launch::async,trial,1027,2);
++    trial(257,1);
++    concurrent.get();
++    trial(1027,2);
++}
++''')
++    executable=tmp_path/"test"
++    subprocess.run(["c++","-std=c++17","-O2","-pthread","-DNDEBUG",
++                    "-I"+str(Path(metax_aot.__file__).parent),"-I"+maca+"/include",
++                    "-I"+maca+"/include/mcr",str(tmp_path/"main.cpp"),"-L"+maca+"/lib",
++                    "-lmcruntime","-o",str(executable)],check=True)
++    deps=subprocess.check_output(["ldd",str(executable)],text=True).lower()
++    assert "python" not in deps and "libtorch" not in deps
++    subprocess.run([str(executable)],check=True,timeout=60)
