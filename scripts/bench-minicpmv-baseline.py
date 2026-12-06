@@ -9,8 +9,8 @@ IMAGE_PATH = "models/MiniCPM-V-2_6/assets/radar_final.png"
 PROMPT = "请详细描述这张图表展示的内容、坐标轴维度以及各模型的表现趋势。"
 
 def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5, device: str = "npu"):
-    if device == "metax":
-        import torch  # Initialize MACA's linked PyTorch runtime before the native module.
+    if device in ("metax", "iluvatar"):
+        import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm.llm.llm import LLM
     from infinilm.llm.sampling_params import SamplingParams
 

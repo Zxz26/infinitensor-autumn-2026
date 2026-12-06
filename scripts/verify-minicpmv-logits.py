@@ -28,8 +28,8 @@ def get_scores(tensor):
 
 
 def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_tokens=None, device="npu"):
-    if device == "metax":
-        import torch  # Initialize MACA's linked PyTorch runtime before the native module.
+    if device in ("metax", "iluvatar"):
+        import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm import _core as core
     from infinilm.infer_engine import InferEngine
     from infinilm.llm.llm import LLM
@@ -111,7 +111,7 @@ def pytorch_reference(device):
     from PIL import Image
     from transformers import AutoModel, AutoProcessor, GenerationConfig
 
-    torch_device = "cuda" if device == "metax" else device
+    torch_device = "cuda" if device in ("metax", "iluvatar") else device
     processor = AutoProcessor.from_pretrained(MODEL_DIR, trust_remote_code=True)
     model = AutoModel.from_pretrained(
         MODEL_DIR, trust_remote_code=True, torch_dtype=torch.bfloat16,

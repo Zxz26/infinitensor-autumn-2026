@@ -1,0 +1,106 @@
+diff --git a/src/native/cuda/iluvatar/ops/argmax/kernel.h b/src/native/cuda/iluvatar/ops/argmax/kernel.h
+new file mode 100644
+index 0000000..71d9909
+--- /dev/null
++++ b/src/native/cuda/iluvatar/ops/argmax/kernel.h
+@@ -0,0 +1,21 @@
++#ifndef INFINI_OPS_ILUVATAR_ARGMAX_KERNEL_H_
++#define INFINI_OPS_ILUVATAR_ARGMAX_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/iluvatar/caster.cuh"
++#include "native/cuda/iluvatar/runtime_.h"
++#include "native/cuda/ops/argmax/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Argmax, Device::Type::kIluvatar>
++    : public CudaArgmax<Runtime<Device::Type::kIluvatar>> {
++ public:
++  using CudaArgmax<Runtime<Device::Type::kIluvatar>>::CudaArgmax;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/iluvatar/ops/layer_norm/kernel.h b/src/native/cuda/iluvatar/ops/layer_norm/kernel.h
+new file mode 100644
+index 0000000..bc37402
+--- /dev/null
++++ b/src/native/cuda/iluvatar/ops/layer_norm/kernel.h
+@@ -0,0 +1,21 @@
++#ifndef INFINI_OPS_ILUVATAR_LAYER_NORM_KERNEL_H_
++#define INFINI_OPS_ILUVATAR_LAYER_NORM_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/iluvatar/caster.cuh"
++#include "native/cuda/iluvatar/runtime_.h"
++#include "native/cuda/ops/layer_norm/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kIluvatar, 0>
++    : public CudaLayerNorm<Runtime<Device::Type::kIluvatar>> {
++ public:
++  using CudaLayerNorm<Runtime<Device::Type::kIluvatar>>::CudaLayerNorm;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/ops/argmax/kernel.cuh b/src/native/cuda/ops/argmax/kernel.cuh
+index b05a3a6..780ba3c 100644
+--- a/src/native/cuda/ops/argmax/kernel.cuh
++++ b/src/native/cuda/ops/argmax/kernel.cuh
+@@ -1,7 +1,7 @@
+ #ifndef INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ #define INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ 
+-#include <cassert>
++#include <stdexcept>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cub/device/device_reduce.cuh>
+@@ -19,7 +19,7 @@ std::size_t WorkspaceSize(std::size_t numel) {
+       nullptr, cub_workspace_size, static_cast<const T*>(nullptr),
+       static_cast<cub::KeyValuePair<int, T>*>(nullptr),
+       static_cast<int>(numel));
+-  assert(error == 0 && "`CudaArgmax` failed to query CUB workspace");
++  if (error != 0) throw std::runtime_error("CudaArgmax failed to query CUB workspace");
+ 
+   return Align256(sizeof(cub::KeyValuePair<int, T>)) + cub_workspace_size;
+ }
+@@ -41,7 +41,7 @@ void Launch(void* workspace, std::size_t workspace_size, const T* input,
+   auto error =
+       cub::DeviceReduce::ArgMax(cub_workspace, cub_workspace_size, input,
+                                 result, static_cast<int>(numel), stream);
+-  assert(error == 0 && "`CudaArgmax` CUB reduction failed");
++  if (error != 0) throw std::runtime_error("CudaArgmax CUB reduction failed");
+   StoreIndex<<<1, 1, 0, stream>>>(out, result);
+ }
+ 
+diff --git a/src/native/cuda/ops/argmax/kernel.h b/src/native/cuda/ops/argmax/kernel.h
+index ba7c45b..c499ff6 100644
+--- a/src/native/cuda/ops/argmax/kernel.h
++++ b/src/native/cuda/ops/argmax/kernel.h
+@@ -6,6 +6,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <optional>
++#include <stdexcept>
+ 
+ #include "base/argmax.h"
+ #include "data_type.h"
+@@ -33,7 +34,7 @@ class CudaArgmax : public Argmax {
+            "`CudaArgmax` input and output must be on the same device");
+ 
+     auto error = Backend::Malloc(&default_workspace_, workspace_size_);
+-    assert(error == 0 && "`CudaArgmax` failed to allocate workspace");
++    if (error != 0) throw std::runtime_error("CudaArgmax failed to allocate workspace");
+   }
+ 
+   ~CudaArgmax() override {

@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-06（北京时间）
-> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Stage 2B-2B 全量封板测试，等待主控最终交叉审计。固定基准、九场景矩阵、正确性与终版指纹见 §3.8。
+> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已通过主控最终交叉审计，已封板。沐曦终版指纹见 §3.8。天垓 150 原生基线已冻结，见 §3.9。
 
 ---
 
@@ -10,8 +10,8 @@
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
-| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | 待启动 | 待排期 |
-| **沐曦（MetaX）** | `platforms/metax/` | **封板待交叉审计** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
+| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 1 基线已冻结** | 同卡 BF16 对照、九齿三条启动路径和短 trace 见 §3.9 |
+| **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | 待启动 | 目录已预建 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
 | **英伟达（NVIDIA）** | — | 暂缓 | 独立算力审批慢，暂不阻塞国产平台推进 |
@@ -188,7 +188,7 @@ build/cuda-src/check-add
 
 六个生产算子和视觉 FA 首次端到端通过。试验默认流把 Decode 同步由 38 次降为 10 次，但另一 worker 排入 180 ms 回调时，本 worker 排空由 0.0081 ms 增至 180.0822 ms。正式版本保留独立 worker 流。RoPE 因候选慢于原生回退 slot 0。[上轮原始数据与双线程探针结果](platforms/metax/results/stage2b2a-smoke-metax.json)
 
-### 3.8 Stage 2B-2B 权威封板数据（待主控最终交叉审计）
+### 3.8 Stage 2B-2B 权威封板数据（已封板）
 
 **固定基准**。沿用 §3.1 的同卡 BF16 权重和 radar 输入，B=TP=1，分页 KV 64×256，关闭 graph 和 prefix cache，忽略 EOS。每组 1 次预热、5 次实测，各列分别取中位数。两组终版均使用视觉 FA slot 16。
 
@@ -250,6 +250,23 @@ build/cuda-src/check-add
 
 [全部算子、trace 与产物指纹](platforms/metax/results/stage2b2b-summary-metax.json) · [NineToothed 补丁](platforms/metax/patches/ninetoothed-metax-triton-aot.patch) · [InfiniOps 补丁](platforms/metax/patches/infiniops-metax-full.patch) · [InfiniLM 补丁](platforms/metax/patches/infinilm-metax-minicpmv-opt.patch)
 
+### 3.9 天数智芯天垓 150 · Stage 1 原生基线
+
+BI-V150 32 GiB，IX-ML / Corex / 驱动 5.0.0，Python 3.12.11，PyTorch 2.10.0，Triton 3.2.0。六仓沿用锁定 SHA。四个权重分片及雷达图 SHA-256 与沐曦一致。InfiniOps 以 Release 构建，启用 Iluvatar 原生 slot 0，关闭 NineToothed、linked 与 torch；补齐 Argmax、LayerNorm 平台注册与 Argmax 的 Release 错误检查。InfiniLM 实际映射、安装件与打包件 SHA-256 同为 `fd709f77f89deb3f3d45524e8b1ba40c9e1a1e486b77bf0ff44dc27d7e199258`。[原生补丁](platforms/iluvatar/patches/stage1-baseline-iluvatar.patch) · [算子清单](platforms/iluvatar/results/iluvatar-ops.json)
+
+雷达图文输入 702 token，Paged KV 64×256，单卡、关闭 prefix cache 和 graph、忽略 EOS。每档 1 次预热、5 次正式测量，表中为中位数。
+
+| 输出 token | 端到端 ms | TTFT ms | TPOT ms | Decode tok/s |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 5041.72 | 2412.67 | 37.74 | 26.50 |
+| 128 | 7493.62 | 2413.71 | 37.83 | 26.43 |
+
+同卡 PyTorch BF16 Teacher-Forcing 的 argmax 与 sampler 均为图文 126/128、文本 64/64。余弦均值 / 最低值分别为 0.999958 / 0.999307、0.999961 / 0.999607，全部 logits 有限。图文自由生成首次分歧在第 40 步（从 0 计，参考 top-2 同分），文本完全一致。[逐轮基准](platforms/iluvatar/results/minicpmv-baseline-iluvatar.json) · [完整 token 与分歧](platforms/iluvatar/results/minicpmv-logits-iluvatar.json)
+
+九齿 0.26.0 的 Triton JIT、Corex 纯 C++ 加载 Triton ELF64 `.cubin`、CUDA emitter 经 Corex clang++ 编译三条路径均通过 1027/1027 BF16 尾块加法。Triton target 为 cuda/71、warp 64，Corex 编译目标为 `ivcore11`。
+
+短 trace 记录一次预热后的 1 Prefill + 3 Decode。Prefill 前六族依次为 Conv 864.75、Softmax 514.84、ixBLAS GEMM 412.86、PagedAttentionPrefill 407.77、Add 153.39、Copy 114.99 ms。SigLIP 走 GEMM–Softmax–GEMM；LLM 走原生分页注意力。Decode 的线性投影由 ixBLAS GEMM 和 split 合并实现；扣除两者后，前三步均值最高的六项为 SplitKvCta 6.73、FusedAddRmsNorm 0.40、RoPE 0.34、SplitKvCombine 0.24、Add 0.20、ReshapeAndCacheFlash 0.20 ms/步。流同步计数为 24 / 10 / 10 / 10。按每 token 读取 14.138 GB 权重估算，64/128 档有效带宽 374.61 / 373.72 GB/s，约为驱动参数推算峰值 819.2 GB/s 的 45.7% / 45.6%。[诊断、逐步热点与复现命令](platforms/iluvatar/results/stage1-iluvatar.json) · [探测脚本](scripts/iluvatar/)
+
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
@@ -262,7 +279,7 @@ build/cuda-src/check-add
 
 ## 5. 下一步任务（Phase 4）
 
-- [ ] **沐曦封板最终交叉审计**：主控复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
+- [x] **沐曦已封板**：主控已复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 第二平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---

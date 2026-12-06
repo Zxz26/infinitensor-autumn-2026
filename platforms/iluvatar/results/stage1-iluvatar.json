@@ -1,0 +1,648 @@
+{
+  "hardware": {
+    "device": "Iluvatar BI-V150",
+    "device_count": 1,
+    "memory_MiB": 32768,
+    "SMs": 16,
+    "L2_MiB": 16,
+    "driver": "5.0.0",
+    "ix_ml": "5.0.0",
+    "corex": "5.0.0",
+    "cuda_runtime": "10.2",
+    "host_RAM_GiB": 24
+  },
+  "environment": {
+    "python": "3.12.11",
+    "torch": "2.10.0",
+    "torch_cuda_available": true,
+    "bf16_supported": true,
+    "bf16_matmul_16x16_ones": 16,
+    "clang": "22.1.0git dfce698b",
+    "triton": "3.2.0",
+    "ninetoothed": "0.26.0 editable",
+    "transformers": "4.44.2",
+    "flash_attn": false,
+    "ixformer": false,
+    "device_argument": "iluvatar",
+    "pytorch_device": "cuda",
+    "cmake": "3.31.8+corex.5.0.0"
+  },
+  "commits": {
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "InfiniCore": "b350edf6d06f6c312ac7eb2c115008799e05e5e6",
+    "InfiniRT": "05865f0e342d7b8836665a950b3d3cba8ef815e9",
+    "InfiniCCL": "eed517b0a60d820984cdec86773742364665c4d9",
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "model_sha256": {
+    "model-00001-of-00004.safetensors": "327b5e63ac7729d00b0b17233a0d648a623fc080cc1069dce9cb79478cdaf2b5",
+    "model-00002-of-00004.safetensors": "e6d7af1f12ba8c72fec16ba3f3951df5643bef24de8b0af5baec67290c07ca4f",
+    "model-00003-of-00004.safetensors": "e9ba1332c74a92b9c8af5fbc2c2da1baa8cd5ed4fd8056b98a586ff4bc3e54cf",
+    "model-00004-of-00004.safetensors": "16fcfafa8caaa67e16f9dae7cc79bf081eb59d4e248723a8e79d9678e42732fe",
+    "radar_final.png": "70c06ada634e439926167f97db1eda35ba691a238a84bb2a3ab08996b6ff1dc3"
+  },
+  "build": {
+    "InfiniCore": "umbrella checkout, no independent binary",
+    "InfiniRT": "CPU + Iluvatar Release, ivcore11; CMAKE_CUDA_FLAGS=-D_GLIBCXX_USE_CXX11_ABI=0",
+    "InfiniCCL": "Corex autodetection: cpu, iluvatar; ompi backend. CCC_OVERRIDE_OPTIONS=+-Wno-missing-template-arg-list-after-template-kw; cmake --install with explicit data-disk prefix",
+    "InfiniOps": "Release; WITH_CPU/ILUVATAR=ON, WITH_NINETOOTHED/LINKED/TORCH=OFF; iluvatar-ops.json; ABI=0 passed to both CMAKE_CXX_FLAGS and ILUVATAR_CUDA_FLAGS",
+    "InfiniLM": "xmake release --cxx11-abi=0, infinilm_runtime + _infinilm, editable package",
+    "NineToothed": "editable at pinned commit; probes only",
+    "max_build_jobs": 4,
+    "mapped_lib": "/data/infinitensor-iluvatar/install/lib/libinfiniops.so",
+    "ops_sha256": {
+      "installed": "fd709f77f89deb3f3d45524e8b1ba40c9e1a1e486b77bf0ff44dc27d7e199258",
+      "packaged": "fd709f77f89deb3f3d45524e8b1ba40c9e1a1e486b77bf0ff44dc27d7e199258",
+      "mapped": "fd709f77f89deb3f3d45524e8b1ba40c9e1a1e486b77bf0ff44dc27d7e199258"
+    },
+    "build_tree_sha256": "cbc5a5fac2d747474daf64825bc5fbdfc85e4dadea48e2450f3d061099bf9a9a",
+    "install_runpath": "$ORIGIN"
+  },
+  "probes": {
+    "n": 1027,
+    "dtype": "BF16",
+    "triton_bitwise_matches": 1027,
+    "cuda_emitter_cpp_bitwise_matches": 1027,
+    "triton_cpp_bitwise_matches": 1027,
+    "target": {
+      "backend": "cuda",
+      "arch": 71,
+      "warp_size": 64
+    },
+    "corex_arch": "ivcore11",
+    "triton_artifact": {
+      "format": "ELF64 EXEC .cubin",
+      "sha256": "263d925b53c08a17ca086b443b7eed6393ac5c6be9b26b56caedcfea33c1088f",
+      "metadata": {
+        "hash": "c036eb0f25649f74dd5fc2eeead5ebc0d74abab216987e0734416adc67f4b3ed",
+        "target": {
+          "backend": "cuda",
+          "arch": 71,
+          "warp_size": 64
+        },
+        "num_warps": 4,
+        "num_ctas": 1,
+        "num_stages": 3,
+        "num_buffers_warp_spec": 0,
+        "num_consumer_groups": 0,
+        "reg_dec_producer": 0,
+        "reg_inc_consumer": 0,
+        "maxnreg": null,
+        "cluster_dims": [
+          1,
+          1,
+          1
+        ],
+        "ptx_version": null,
+        "enable_fp_fusion": true,
+        "supported_fp8_dtypes": [
+          "fp8e4b15",
+          "fp8e4b8",
+          "fp8e4nv",
+          "fp8e5",
+          "fp8e5b16"
+        ],
+        "deprecated_fp8_dtypes": [],
+        "allow_flush_denorm": false,
+        "default_dot_input_precision": "tf32",
+        "allowed_dot_input_precisions": [
+          "tf32",
+          "tf32x3",
+          "ieee"
+        ],
+        "max_num_imprecise_acc_default": 0,
+        "extern_libs": [
+          [
+            "libdevice",
+            "/usr/local/corex/nvvm/libdevice/libdevice.compute_bi.10.bc"
+          ]
+        ],
+        "debug": false,
+        "backend_name": "cuda",
+        "sanitize_overflow": true,
+        "use_sme": 0,
+        "shared": 0,
+        "name": "stage1_add_kernel"
+      },
+      "entry": "stage1_add_kernel",
+      "signature": "3 pointers + 3 i32 lengths; unit strides specialized",
+      "cpp_api": [
+        "cuModuleLoadData",
+        "cuModuleGetFunction",
+        "cuLaunchKernel"
+      ],
+      "python_linked": false
+    },
+    "cuda_emitter": "Unmodified .cu built with Corex clang++ -x ivcore --cuda-gpu-arch=ivcore11 and linked against libcudart. Both standalone C++ launchers check all 1027 BF16 results."
+  },
+  "profiler_tools": [
+    "torch.profiler (Corex Kineto CPU/CUDA activities)",
+    "ixsys 5.0.0 (CUDA API + kernel SQLite capture smoke-tested)",
+    "ixkn-cli (installed)"
+  ],
+  "attention_paths": {
+    "vision": "Paged backend selects explicit GEMM, softmax, GEMM in siglip_vision.cpp",
+    "prefill": "FlashAttnVarlenFunc, native slot 0 / paged prefill",
+    "decode": "FlashAttnWithKvcache, native slot 0 / paged attention; tensor cache_seqlens"
+  },
+  "bandwidth": {
+    "model": "One read of BF16 decoder projection and LM-head weights per generated token; wall-clock TPOT median, no hardware traffic counters",
+    "weight_bytes_per_token": 14137718784,
+    "driver_memory_clock_kHz": 1600000,
+    "driver_bus_bits": 2048,
+    "DDR_peak_decimal_GB_s": 819.2,
+    "by_output_tokens": {
+      "64": {
+        "effective_GB_s": 374.61,
+        "percent_of_peak": 45.73
+      },
+      "128": {
+        "effective_GB_s": 373.72,
+        "percent_of_peak": 45.62
+      }
+    }
+  },
+  "trace": {
+    "steps": [
+      {
+        "step": "iluvatar-step-0",
+        "wall_ms": 2580.507,
+        "kernel_ms": 2511.527,
+        "kernels": [
+          {
+            "name": "ConvKernel",
+            "count": 1,
+            "ms": 864.745856,
+            "device_pct": 34.431
+          },
+          {
+            "name": "SoftmaxInfinilmKernel",
+            "count": 28,
+            "ms": 514.844758,
+            "device_pct": 20.499
+          },
+          {
+            "name": "gemm_tcu_h",
+            "count": 283,
+            "ms": 412.855365,
+            "device_pct": 16.438
+          },
+          {
+            "name": "PagedAttentionPrefillWarpGlobalKernel",
+            "count": 28,
+            "ms": 407.773357,
+            "device_pct": 16.236
+          },
+          {
+            "name": "AddKernel",
+            "count": 196,
+            "ms": 153.392612,
+            "device_pct": 6.108
+          },
+          {
+            "name": "CopyKernel",
+            "count": 142,
+            "ms": 114.988845,
+            "device_pct": 4.578
+          },
+          {
+            "name": "CudaLayerNormKernel",
+            "count": 58,
+            "ms": 14.59687,
+            "device_pct": 0.581
+          },
+          {
+            "name": "GeluInfinilmKernel",
+            "count": 27,
+            "ms": 13.490605,
+            "device_pct": 0.537
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 9.906849,
+            "device_pct": 0.394
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 3.038834,
+            "device_pct": 0.121
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 1.245464,
+            "device_pct": 0.05
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 0.489198,
+            "device_pct": 0.019
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 2,
+            "ms": 0.077268,
+            "device_pct": 0.003
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.0651,
+            "device_pct": 0.003
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.006553,
+            "device_pct": 0.0
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.006042,
+            "device_pct": 0.0
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.003788,
+            "device_pct": 0.0
+          }
+        ],
+        "stream_sync_count": 24,
+        "stream_sync_host_ms": 865.38
+      },
+      {
+        "step": "iluvatar-step-1",
+        "wall_ms": 44.841,
+        "kernel_ms": 37.999,
+        "kernels": [
+          {
+            "name": "gemm_tcu_h",
+            "count": 113,
+            "ms": 29.492888,
+            "device_pct": 77.615
+          },
+          {
+            "name": "PagedAttentionInfinilmSplitKvCtaKernel",
+            "count": 28,
+            "ms": 6.658182,
+            "device_pct": 17.522
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 0.394054,
+            "device_pct": 1.037
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 0.344858,
+            "device_pct": 0.908
+          },
+          {
+            "name": "merge_fp32_splits",
+            "count": 56,
+            "ms": 0.260574,
+            "device_pct": 0.686
+          },
+          {
+            "name": "PagedAttentionInfinilmSplitKvCombineKernel",
+            "count": 28,
+            "ms": 0.241291,
+            "device_pct": 0.635
+          },
+          {
+            "name": "AddKernel",
+            "count": 28,
+            "ms": 0.200013,
+            "device_pct": 0.526
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 0.197272,
+            "device_pct": 0.519
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 0.176793,
+            "device_pct": 0.465
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1,
+            "ms": 0.009192,
+            "device_pct": 0.024
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.00718,
+            "device_pct": 0.019
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.006557,
+            "device_pct": 0.017
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.006126,
+            "device_pct": 0.016
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.003796,
+            "device_pct": 0.01
+          }
+        ],
+        "stream_sync_count": 10,
+        "stream_sync_host_ms": 0.336
+      },
+      {
+        "step": "iluvatar-step-2",
+        "wall_ms": 43.19,
+        "kernel_ms": 37.85,
+        "kernels": [
+          {
+            "name": "gemm_tcu_h",
+            "count": 113,
+            "ms": 29.333372,
+            "device_pct": 77.499
+          },
+          {
+            "name": "PagedAttentionInfinilmSplitKvCtaKernel",
+            "count": 28,
+            "ms": 6.666392,
+            "device_pct": 17.613
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 0.397079,
+            "device_pct": 1.049
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 0.34373,
+            "device_pct": 0.908
+          },
+          {
+            "name": "merge_fp32_splits",
+            "count": 56,
+            "ms": 0.260639,
+            "device_pct": 0.689
+          },
+          {
+            "name": "PagedAttentionInfinilmSplitKvCombineKernel",
+            "count": 28,
+            "ms": 0.243569,
+            "device_pct": 0.644
+          },
+          {
+            "name": "AddKernel",
+            "count": 28,
+            "ms": 0.199403,
+            "device_pct": 0.527
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 0.196355,
+            "device_pct": 0.519
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 0.177138,
+            "device_pct": 0.468
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1,
+            "ms": 0.0087,
+            "device_pct": 0.023
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.007223,
+            "device_pct": 0.019
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.006384,
+            "device_pct": 0.017
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.006169,
+            "device_pct": 0.016
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.003792,
+            "device_pct": 0.01
+          }
+        ],
+        "stream_sync_count": 10,
+        "stream_sync_host_ms": 0.32
+      },
+      {
+        "step": "iluvatar-step-3",
+        "wall_ms": 43.785,
+        "kernel_ms": 38.426,
+        "kernels": [
+          {
+            "name": "gemm_tcu_h",
+            "count": 113,
+            "ms": 29.727098,
+            "device_pct": 77.362
+          },
+          {
+            "name": "PagedAttentionInfinilmSplitKvCtaKernel",
+            "count": 28,
+            "ms": 6.858476,
+            "device_pct": 17.848
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 0.395772,
+            "device_pct": 1.03
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 0.344874,
+            "device_pct": 0.897
+          },
+          {
+            "name": "merge_fp32_splits",
+            "count": 56,
+            "ms": 0.256509,
+            "device_pct": 0.668
+          },
+          {
+            "name": "PagedAttentionInfinilmSplitKvCombineKernel",
+            "count": 28,
+            "ms": 0.240499,
+            "device_pct": 0.626
+          },
+          {
+            "name": "AddKernel",
+            "count": 28,
+            "ms": 0.198909,
+            "device_pct": 0.518
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 0.196302,
+            "device_pct": 0.511
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 0.175696,
+            "device_pct": 0.457
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1,
+            "ms": 0.008526,
+            "device_pct": 0.022
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.007261,
+            "device_pct": 0.019
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.006403,
+            "device_pct": 0.017
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.006238,
+            "device_pct": 0.016
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.003642,
+            "device_pct": 0.009
+          }
+        ],
+        "stream_sync_count": 10,
+        "stream_sync_host_ms": 0.334
+      }
+    ],
+    "prefill_top6": [
+      {
+        "name": "ConvKernel",
+        "count": 1,
+        "ms": 864.745856,
+        "device_pct": 34.431
+      },
+      {
+        "name": "SoftmaxInfinilmKernel",
+        "count": 28,
+        "ms": 514.844758,
+        "device_pct": 20.499
+      },
+      {
+        "name": "gemm_tcu_h",
+        "count": 283,
+        "ms": 412.855365,
+        "device_pct": 16.438
+      },
+      {
+        "name": "PagedAttentionPrefillWarpGlobalKernel",
+        "count": 28,
+        "ms": 407.773357,
+        "device_pct": 16.236
+      },
+      {
+        "name": "AddKernel",
+        "count": 196,
+        "ms": 153.392612,
+        "device_pct": 6.108
+      },
+      {
+        "name": "CopyKernel",
+        "count": 142,
+        "ms": 114.988845,
+        "device_pct": 4.578
+      }
+    ],
+    "decode_non_projection_top6": [
+      {
+        "name": "PagedAttentionInfinilmSplitKvCtaKernel",
+        "mean_ms": 6.727683
+      },
+      {
+        "name": "FusedAddRmsNormKernel",
+        "mean_ms": 0.395635
+      },
+      {
+        "name": "RotaryEmbeddingKernel",
+        "mean_ms": 0.344487
+      },
+      {
+        "name": "PagedAttentionInfinilmSplitKvCombineKernel",
+        "mean_ms": 0.241786
+      },
+      {
+        "name": "AddKernel",
+        "mean_ms": 0.199442
+      },
+      {
+        "name": "ReshapeAndCacheFlashKernel",
+        "mean_ms": 0.196643
+      }
+    ],
+    "decode_projection_exclusions": [
+      "gemm_tcu_h",
+      "merge_fp32_splits"
+    ]
+  },
+  "artifact_sha256": {
+    "iluvatar-ops.json": "b19647909284d3f8b98d50a95c34c8ed7af1efe6addb93f13623031d57b20ca4",
+    "minicpmv-baseline-iluvatar.json": "4d9af945b485f95e2c98fc8cb36b5e2fc425be4b1c29d131160a16eeee0b1b53",
+    "minicpmv-logits-iluvatar.json": "3453ed06fd77a929505bd6ea33e6f7106bb4ae1e6d88e4eca9a2be30a8df59c3",
+    "stage1-baseline-iluvatar.patch": "894f8c369bee891bfded0d055e533de69b7e016d0a7fb3ab7862bd8246e70081"
+  },
+  "probe_commands": [
+    "python scripts/iluvatar/probe-add.py triton --out-dir build/probe",
+    "python scripts/iluvatar/probe-add.py cuda --out-dir build/probe",
+    "clang++ -x ivcore --cuda-gpu-arch=ivcore11 --cuda-path=$CUDA_HOME build/probe/stage1_add.cu -x c++ scripts/iluvatar/check-add.cpp -I$CUDA_HOME/include -L$CUDA_HOME/lib64 -lcudart -o build/probe/cuda-add && build/probe/cuda-add",
+    "g++ scripts/iluvatar/{check-add,triton-driver}.cpp -I$CUDA_HOME/include -L$CUDA_HOME/lib64 -lcuda -lcudart -o build/probe/aot",
+    "(cd \"$(dirname \"$(find \"$TRITON_CACHE_DIR\" -name stage1_add_kernel.cubin -print -quit)\")\" && \"$W/build/probe/aot\")",
+    "python scripts/iluvatar/profile-steps.py build/steps.json && python scripts/iluvatar/summarize-steps.py build/steps.json build/hotspots.json"
+  ],
+  "storage": {
+    "data_disk_GiB": 59,
+    "final_available_GiB": 40,
+    "shared_models_available": false,
+    "weights": "ModelScope direct streaming into model directory; no duplicate download cache"
+  }
+}

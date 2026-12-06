@@ -122,8 +122,8 @@ def main():
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sq_path, wide_path, chart2_path = prepare_images()
 
-    if args.device == "metax":
-        import torch  # Initialize MACA's linked PyTorch runtime before the native module.
+    if args.device in ("metax", "iluvatar"):
+        import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm.llm.llm import LLM
 
     model = LLM(
