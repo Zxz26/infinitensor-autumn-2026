@@ -30,7 +30,7 @@ index 5998619..e37430a 100644
              "exp2": "tl.exp2",
 diff --git a/src/ninetoothed/backends/materializers/metax_aot.hpp b/src/ninetoothed/backends/materializers/metax_aot.hpp
 new file mode 100644
-index 0000000..757df3f
+index 0000000..8d07464
 --- /dev/null
 +++ b/src/ninetoothed/backends/materializers/metax_aot.hpp
 @@ -0,0 +1,55 @@
@@ -79,7 +79,7 @@ index 0000000..757df3f
 +            check(mcModuleLoadData(&entry->module, image), "mcModuleLoadData");
 +            auto status = mcModuleGetFunction(&entry->function, entry->module, symbol);
 +            if (status != mcSuccess) {
-+                check(mcModuleUnload(entry->module), "mcModuleUnload");
++                (void)mcModuleUnload(entry->module);
 +                check(status, "mcModuleGetFunction");
 +            }
 +        });
@@ -91,10 +91,10 @@ index 0000000..757df3f
 +} // namespace ninetoothed::metax
 diff --git a/src/ninetoothed/backends/materializers/metax_aot.py b/src/ninetoothed/backends/materializers/metax_aot.py
 new file mode 100644
-index 0000000..838644d
+index 0000000..b3b4fab
 --- /dev/null
 +++ b/src/ninetoothed/backends/materializers/metax_aot.py
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,96 @@
 +"""Export a lowered NineToothed Triton kernel for a native MACA caller."""
 +from pathlib import Path
 +import re
@@ -102,12 +102,16 @@ index 0000000..838644d
 +from ninetoothed.compiler.runtime import import_python_module
 +
 +
-+def export_metax(artifact, directory, *, block=256, num_warps=4):
++def export_metax(artifact, directory, *, block=256, num_warps=4, const_strides=None, aligned_inputs=(), divisible_by=None):
 +    """Write a C++ definition with runtime tensor sizes and strides.
 +
 +    Views follow the order of the SSA inputs. The caller supplies the 1-D
 +    grid for the arrangement and the active device's stream. Rank-zero
-+    scalars use a pointer to host scalar storage.
++    scalars use a pointer to host scalar storage. const_strides maps (input, axis)
++    to 0 or 1. aligned_inputs names input indices guaranteed 16-byte aligned.
++    divisible_by maps (input, "sizes" or "strides", axis) to a power of two.
++    These hints preserve the i64 launch ABI. All contracts are checked before
++    invoking the driver.
 +    """
 +    import triton
 +    from triton.compiler import ASTSource
@@ -121,21 +125,49 @@ index 0000000..838644d
 +    source.write_text(artifact.primary_source)
 +    fn = getattr(import_python_module(source), name + "_kernel")
 +    meta = artifact.metadata
++    multiples = dict(divisible_by or {})
++    declared = dict(const_strides or {})
++    aligned = set(aligned_inputs)
++    constants = {}
++    checks = []
++    attributes = {}
 +    bindings = {}
 +    for i, value in enumerate(meta["ssa"]["inputs"]):
 +        attrs = value["type"]["attrs"]
 +        dtype = attrs["source_dtype"]
 +        if attrs["source_ndim"]:
++            if i in aligned:
++                aligned.remove(i)
++                arg = fn.arg_names.index(value["name"])
++                attributes[(arg,)] = [["tt.divisibility", 16]]
++                checks.append(f'if (reinterpret_cast<uintptr_t>(views[{i}].data) % 16) throw std::invalid_argument("unaligned input {i}");')
 +            bindings[value["name"]] = ("*" + dtype, f"&views[{i}].data")
 +        else:
 +            bindings[value["name"]] = (dtype, f"views[{i}].data")
 +        for field, names in (("sizes", attrs["source_shape"]), ("strides", attrs["source_strides"])):
 +            for axis, symbol in enumerate(names):
 +                bindings[symbol] = ("i64", f"&views[{i}].{field}[{axis}]")
-+    signature = {arg: ("constexpr" if arg == "BLOCK" else bindings[arg][0])
++                if (i, field, axis) in multiples:
++                    factor = multiples.pop((i, field, axis))
++                    if type(factor) is not int or factor <= 1 or factor & (factor - 1):
++                        raise ValueError("divisibility must be a power of two")
++                    if symbol in fn.arg_names:
++                        attributes[(fn.arg_names.index(symbol),)] = [["tt.divisibility", factor]]
++                        checks.append(f'if (views[{i}].{field}[{axis}] % {factor}) throw std::invalid_argument("divisibility mismatch");')
++                if field == "strides" and (i, axis) in declared:
++                    stride = declared.pop((i, axis))
++                    if type(stride) is not int or stride not in (0, 1):
++                        raise ValueError("constant stride must be 0 or 1")
++                    if symbol in fn.arg_names:
++                        constants[symbol] = stride
++                    checks.append(f'if (views[{i}].strides[{axis}] != {stride}) throw std::invalid_argument("stride mismatch at input {i}, axis {axis}");')
++    if declared or aligned or multiples:
++        raise ValueError("unknown input or stride axis")
++    if "BLOCK" in fn.arg_names:
++        constants["BLOCK"] = block
++    signature = {arg: ("constexpr" if arg in constants else bindings[arg][0])
 +                 for arg in fn.arg_names}
-+    constants = {"BLOCK": block} if "BLOCK" in signature else {}
-+    result = triton.compile(ASTSource(fn, signature, constexprs=constants),
++    result = triton.compile(ASTSource(fn, signature, constexprs=constants, attrs=attributes),
 +                            options={"num_warps": num_warps})
 +    info = result.metadata
 +    if info.target.backend != "maca":
@@ -148,6 +180,7 @@ index 0000000..838644d
 +    unit = f'''
 +void {name}(const View *views, uint64_t grid, void *stream) {{
 +    alignas(16) static const unsigned char image[] = {{{",".join(map(str, image))}}};
++    {chr(10).join(checks)}
 +    static ModuleCache cache;
 +    void *scratch = nullptr;
 +    void *args[] = {{{args}, &scratch, &scratch}};
@@ -160,10 +193,10 @@ index 0000000..838644d
 +            "warps": num_warps, "warp_size": info.target.warp_size, "shared": info.shared}
 diff --git a/tests/test_metax_aot.py b/tests/test_metax_aot.py
 new file mode 100644
-index 0000000..bac499f
+index 0000000..6ae22a9
 --- /dev/null
 +++ b/tests/test_metax_aot.py
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,84 @@
 +"""Exercise the dynamic AOT ABI and concurrent first use without a Python runtime."""
 +import os
 +from pathlib import Path
@@ -182,7 +215,8 @@ index 0000000..bac499f
 +    out = x + y
 +
 +
-+def test_metax_dynamic_aot(tmp_path):
++@pytest.mark.parametrize("y_stride", [None, 0, 1])
++def test_metax_dynamic_aot(tmp_path, y_stride):
 +    maca = os.environ.get("MACA_PATH")
 +    if not maca:
 +        pytest.skip("MACA toolchain required")
@@ -194,9 +228,12 @@ index 0000000..bac499f
 +        pytest.skip("MACA device required")
 +    artifact = lower(layout, addition, tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3)),
 +                     backend="triton", kernel_name="dynamic_add", max_num_configs=1)
-+    info = metax_aot.export_metax(artifact, tmp_path)
++    specialized = y_stride is not None
++    info = metax_aot.export_metax(artifact, tmp_path, const_strides={(1, 0): y_stride} if specialized else {},
++                                  aligned_inputs=(0,) if specialized else ())
 +    assert all(t == "i64" for name,t in info["signature"].items()
-+               if "_size_" in name or "_stride_" in name)
++               if "_size_" in name)
++    assert list(info["signature"].values()).count("constexpr") == int("BLOCK" in info["signature"]) + int(specialized)
 +    (tmp_path/"main.cpp").write_text(r'''
 +#include "metax_aot.hpp"
 +#include <future>
@@ -216,12 +253,14 @@ index 0000000..bac499f
 +    check(mcMalloc(&out,bytes),"output");
 +    check(mcMemcpy(input,ones.data(),bytes,mcMemcpyHostToDevice),"upload");
 +    check(mcMemset(out,0,bytes),"clear");
-+    const View args[]={{input,&n,&step},{input,&n,&step},{out,&n,&step}};
++    const int64_t ystep = SPECIALIZED ? Y_STRIDE : step;
++    if (SPECIALIZED) { ones[0]=0x4000; check(mcMemcpy(input,ones.data(),bytes,mcMemcpyHostToDevice),"first value"); }
++    const View args[]={{input,&n,&step},{input,&n,&ystep},{out,&n,&step}};
 +    dynamic_add(args,(n+255)/256,s);
 +    check(mcStreamSynchronize(s),"drain");
 +    check(mcMemcpy(output.data(),out,bytes,mcMemcpyDeviceToHost),"download");
 +    for (size_t i=0;i<output.size();++i) {
-+        if (output[i]!=(i%step==0 ? 0x4000 : 0)) throw std::runtime_error("value or padding mismatch");
++        if (output[i]!=(i%step==0 ? (SPECIALIZED ? (i==0 ? 0x4080 : (Y_STRIDE==0 ? 0x4040 : 0x4000)) : 0x4000) : 0)) throw std::runtime_error("value or padding mismatch");
 +    }
 +    check(mcFree(input),"free input");
 +    check(mcFree(out),"free output");
@@ -235,7 +274,7 @@ index 0000000..bac499f
 +}
 +''')
 +    executable=tmp_path/"test"
-+    subprocess.run(["c++","-std=c++17","-O2","-pthread","-DNDEBUG",
++    subprocess.run(["c++","-std=c++17","-O2","-pthread","-DNDEBUG",f"-DSPECIALIZED={int(specialized)}",f"-DY_STRIDE={y_stride or 0}",
 +                    "-I"+str(Path(metax_aot.__file__).parent),"-I"+maca+"/include",
 +                    "-I"+maca+"/include/mcr",str(tmp_path/"main.cpp"),"-L"+maca+"/lib",
 +                    "-lmcruntime","-o",str(executable)],check=True)

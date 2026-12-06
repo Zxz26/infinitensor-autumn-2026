@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
-> **最后更新**：2026-12-05（北京时间）
-> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Stage 2B-2A 首轮接入与 64-token 消融。六个九齿算子及视觉 FA 已实测，RoPE 保留原生，正式版本保留独立 worker 流。详见 §3.7。
+> **最后更新**：2026-12-06（北京时间）
+> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已完成 Stage 2B-2B 全量封板测试，等待主控最终交叉审计。固定基准、九场景矩阵、正确性与终版指纹见 §3.8。
 
 ---
 
@@ -11,7 +11,7 @@
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
 | **天数智芯（Iluvatar）** | `platforms/iluvatar/` | 待启动 | 待排期 |
-| **沐曦（MetaX）** | `platforms/metax/` | **首轮端到端已验证** | 六个 slot-9 算子、视觉 slot 16、严格 0-NT 对照，详见 §3.7 |
+| **沐曦（MetaX）** | `platforms/metax/` | **封板待交叉审计** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | 待启动 | 目录已预建 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
 | **英伟达（NVIDIA）** | — | 暂缓 | 独立算力审批慢，暂不阻塞国产平台推进 |
@@ -77,7 +77,7 @@
 
 ---
 
-## 3. 沐曦 C500 · Stage 1 冻结数据
+## 3. 沐曦 C500 封板数据与技术依据
 
 ### 3.1 环境与构建
 
@@ -184,34 +184,71 @@ build/cuda-src/check-add
 
 在 §3.1 环境加载 `env.sh` 后执行 `bash scripts/metax/run-stage2b1.sh`。生产库 SHA-256 与 §3.1 一致。结果文件回传 SHA-256 为 `df92c3501efca65d19de6afb9ffe6e97601c528aaac26e2ca1f1bc307e307c5a`，8 份源码与复现脚本逐份核验通过。[实测 JSON](platforms/metax/results/stage2b1-proto-metax.json) · [复现入口](scripts/metax/run-stage2b1.sh)
 
-### 3.7 Stage 2B-2A 三仓接入与 64-token 消融
+### 3.7 Stage 2B-2A 接入里程碑
 
-九齿构建期导出动态 i64 形状和步长的 MACA Triton `mcfatbin`。生成的 C++ 启动器检查两类 scratch 为零及驱动返回码，每个设备与核用 `call_once` 加载。纯 C++ 动态步长、两线程首用测试通过。InfiniOps Release 构建开启 `WITH_METAX`、`WITH_NINETOOTHED`，重复构建命中缓存，生成文件时间戳不变。SDK、LM 打包件、两组推理进程映射的 Ops SHA-256 均为 `606468e8e2d2e4b965e92bf754411b54ade13e53b0293247d9b556f7d4efc45c`。安装过程重写 RUNPATH，构建树 ELF 的指纹单列于 JSON。
+六个生产算子和视觉 FA 首次端到端通过。试验默认流把 Decode 同步由 38 次降为 10 次，但另一 worker 排入 180 ms 回调时，本 worker 排空由 0.0081 ms 增至 180.0822 ms。正式版本保留独立 worker 流。RoPE 因候选慢于原生回退 slot 0。[上轮原始数据与双线程探针结果](platforms/metax/results/stage2b2a-smoke-metax.json)
 
-| 算子与代表形状 | BF16 原生 → 九齿，ms | FP16 原生 → 九齿，ms | 正式派发 |
-| --- | ---: | ---: | --- |
-| Patch Conv，10×3×448×448 | 395.8533 → 4.9521 | 395.3994 → 4.9283 | 无重叠、连续 NCHW；另测非方形、变批量、无 bias |
-| Add，10260×4304 广播 | 0.78515 → 0.66125 | 0.75034 → 0.59443 | 大连续同形或行广播，α=1 |
-| FusedAddRmsNorm，1×3584 | 0.03277 → 0.02765 | 0.03174 → 0.02662 | 单行、末维 3584–4096；残差位级一致 |
-| SiluAndMul，1×37888 | 0.02611 → 0.02099 | 0.02662 → 0.02150 | 1–2 行、大隐藏维 |
-| Gelu，10260×4304，none | 0.55834 → 0.25267 | 0.58342 → 0.22707 | 大连续张量；none、tanh 分开计测 |
-| LayerNorm，64×3584 | 0.03635 → 0.03098 | 0.03533 → 0.03021 | 仅 32–128 行、末维 3584；1152 回退 |
-| RoPE，1×28×128 | 0.02586 → 0.04762 | 0.02637 → 0.04838 | 单发候选仍慢，生产走 slot 0 |
+### 3.8 Stage 2B-2B 权威封板数据（待主控最终交叉审计）
 
-单算子采用 GPU Event、3 次预热、9 次实测中位数，交替两个地址与原生/九齿执行顺序。最终准入的 34/34 组 BF16、FP16 在测试容差内且快于原生。40/40 组形状、dtype 与同进程消融检查通过。复现入口为打补丁后的 `InfiniOps/tests/metax/run.sh <结果目录> --rope-candidate`。
+**固定基准**。沿用 §3.1 的同卡 BF16 权重和 radar 输入，B=TP=1，分页 KV 64×256，关闭 graph 和 prefix cache，忽略 EOS。每组 1 次预热、5 次实测，各列分别取中位数。两组终版均使用视觉 FA slot 16。
 
-64-token 对照使用同次开机、同一组安装库及 §3.1 图文输入，1 次预热、3 次重复，各列分别取中位数。TTFT 不含图像预处理。
+| 版本 | 长度 tok | Total ms | TTFT ms | Decode ms | TPOT ms | Decode tok/s | Total 相对基线 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A 原生冻结 | 64 | 2191.62 | 1035.47 | 950.10 | 15.08 | 66.31 | 1.00× |
+| B 严格 0-NT | 64 | 1933.45 | 757.55 | 953.57 | 15.14 | 66.07 | 1.13× |
+| C 完整九齿 | 64 | 1451.75 | 284.39 | 945.80 | 15.01 | 66.61 | 1.51× |
+| A 原生冻结 | 128 | 3151.73 | 1036.68 | 1910.57 | 15.04 | 66.47 | 1.00× |
+| B 严格 0-NT | 128 | 2859.61 | 748.61 | 1904.91 | 15.00 | 66.67 | 1.10× |
+| C 完整九齿 | 128 | 2402.39 | 286.00 | 1896.40 | 14.93 | 66.97 | 1.31× |
 
-| 模式 | 总耗时 ms | TTFT ms | Decode 63 步 ms | TPOT ms | Decode tok/s |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| NT_OFF | 1864.46 | 701.34 | 950.27 | 15.08 | 66.30 |
-| NT_ON | 1460.97 | 290.53 | 945.16 | 15.00 | 66.66 |
+[冻结基线](platforms/metax/results/minicpmv-baseline-metax.json) · [严格 0-NT](platforms/metax/results/minicpmv-ablation-nont-metax.json) · [完整终版](platforms/metax/results/minicpmv-opt-metax.json)
 
-总耗时下降 21.64%，TTFT 下降 58.58%。Decode 中位耗时下降 0.54%，三轮冒烟不足以确定稳定的 Decode 提速。64-token 自由生成前 61 个 token 相同，余下 3 个不同。固定相同历史后，ON 对 OFF 的图文 argmax 与 sampler 均为 127/128，纯文本均为 64/64。ON 对同卡 PyTorch 分别为 126/128、64/64，平均 logits 余弦为 0.999947、0.999964；输入 ID 已核对，所有 logits 有限。
+**九场景矩阵**。与昇腾使用同一脚本，分页 KV 128×256，最大并发 4，各场景 1 次预热、3 次实测。下表按 OFF → ON 列示。
 
-mcTracer 每组记录两次 4-token 生成（含 warmup）。OFF 全轨九齿调用为 0；ON 每次 Prefill 命中 Conv 1、广播 Add 86、同形 Add 55、Gelu 27、LayerNorm 1，每步 Decode 命中 FusedAddRmsNorm 56、SiluAndMul 28。两组均启用无 mask 的非因果视觉 FA（slot 16）。独立 worker 流的 6 个 Decode 步各同步 38 次，试验默认流各 10 次。但另一 worker 排入 180 ms 回调时，本 worker 排空耗时由 0.0081 ms 增至 180.0822 ms。正式 InfiniLM 补丁仅保留视觉 FA。
+| 场景 | Total ms | Total 降幅 | TPOT ms | 总吞吐 tok/s |
+| --- | ---: | ---: | ---: | ---: |
+| 1_square_448x448_64tok | 1058.00 → 1011.10 | +4.43% | 15.08 → 15.13 | 60.49 → 63.30 |
+| 2_highres_1822x1314_64tok | 1898.36 → 1430.41 | +24.65% | 15.02 → 15.02 | 33.71 → 44.74 |
+| 3_panoramic_2000x400_64tok | 1502.99 → 1220.34 | +18.81% | 15.00 → 14.99 | 42.58 → 52.44 |
+| 4_multi_image_2imgs_64tok | 2167.97 → 1544.41 | +28.76% | 15.00 → 15.00 | 29.52 → 41.44 |
+| 5_text_only_128tok | 1923.38 → 1951.27 | -1.45% | 14.99 → 15.20 | 66.55 → 65.60 |
+| 6a_batch2_uniform_img_64tok | 1262.26 → 1122.09 | +11.10% | 16.88 → 16.15 | 101.41 → 114.07 |
+| 6b_batch4_uniform_text_64tok | 1089.61 → 1020.07 | +6.38% | 16.85 → 15.73 | 234.95 → 250.96 |
+| 6c_batch2_hetero_text_64tok | 1082.90 → 1010.02 | +6.73% | 16.88 → 15.73 | 118.20 → 126.73 |
+| 7_long_gen_highres_256tok | 4829.07 → 4383.32 | +9.23% | 15.08 → 15.27 | 53.01 → 58.40 |
 
-[全部实测与 SHA-256](platforms/metax/results/stage2b2a-smoke-metax.json) · [NineToothed 补丁](platforms/metax/patches/ninetoothed-metax-triton-aot.patch) · [InfiniOps 补丁](platforms/metax/patches/infiniops-metax-full.patch) · [InfiniLM 补丁](platforms/metax/patches/infinilm-metax-minicpmv-opt.patch) · [64-token 复现](scripts/metax/smoke-stage2b2a.py) · [轨迹汇总](scripts/metax/summarize-stage2b2a-trace.py) · [双 worker 探针](scripts/metax/stream-isolation.cpp)
+总耗时 8/9 胜，TPOT 4/9 胜。[OFF 全部样例](platforms/metax/results/gen-matrix-NT_OFF.json) · [ON 全部样例](platforms/metax/results/gen-matrix-NT_ON.json)
+
+**单算子**。末维单位步长及广播步长编译为常量。形状、行距和卷积图像步长保持运行期 i64，对齐快路径同时校验指针对齐和动态参数的整除条件。以下为 BF16、GPU Event 单次调用、3 次预热及 9 次实测中位数。FP16 与完整逐轮样本见 JSON。
+
+| 算子 / 形状 | 上轮 slot 9 ms | 终版 slot 9 ms | 本轮原生 ms |
+| --- | ---: | ---: | ---: |
+| Patch Conv | 4.95206 | 1.00480 | 428.42520 |
+| 广播 Add | 0.66125 | 0.21786 | 0.83174 |
+| 残差 Add | 0.09856 | 0.09395 | 0.17331 |
+| RMSNorm B=1 | 0.02765 | 0.03251 | 0.03328 |
+| RMSNorm B=4 | 原生回退 | 0.03174 | 0.03226 |
+| SiluAndMul B=1 | 0.02099 | 0.02022 | 0.02611 |
+| SiluAndMul B=4 | 原生回退 | 0.02125 | 0.02816 |
+| Gelu none | 0.25267 | 0.26522 | 0.56038 |
+| LayerNorm | 0.03098 | 0.03123 | 0.03610 |
+
+准入 A/B 共 54 组，两种 dtype、双地址精度和耗时均通过。派发与同进程消融共 56 组。RMSNorm、SiluAndMul 放开 1–4 行。两者的 702 行 Prefill 和 10260×1152 的视觉 LayerNorm 在候选实测中慢于原生，继续回退。
+
+**Teacher-forcing**。同一提示 ID、同一 token 历史，两侧 argmax 与实际 sampler 分别核对，所有步 logits 有限。步号从 0 起计。
+
+| 参考 | 场景 | argmax | sampler | 余弦均值 / 最低 | 自由生成首次分歧 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| NT_ON_vs_PyTorch | radar_128 | 127/128 | 127/128 | 0.999949 / 0.998362 | 73 |
+| NT_ON_vs_PyTorch | text_64 | 64/64 | 64/64 | 0.999967 / 0.999840 | 完全一致 |
+| NT_ON_vs_NT_OFF | radar_128 | 126/128 | 126/128 | 0.999978 / 0.999529 | 61 |
+| NT_ON_vs_NT_OFF | text_64 | 64/64 | 64/64 | 0.999979 / 0.999913 | 完全一致 |
+
+[完整 token IDs 与分歧步 logits 指标](platforms/metax/results/minicpmv-logits-verify-metax.json)
+
+**mcTracer 与库指纹**。每组含两次 4-token 生成。OFF 全程 0 个九齿调用。ON 全程设备核计数为 conv 2、bias_aligned 172、add 110、gelu 54、layer 2、rms_decode 336、silu 168。独立 1-token 算子日志显示，radar 输入在模型内打包为 `[10,3,14,14364]`，输出为 `[10,1152,1,1026]`。该形状命中通用九齿卷积；1.005 ms 为 `[10,3,448,448]` 对齐快路径的独立计时。ON 的三个测量 Decode 步同步次数为 38/38/38。安装件、LM 打包件及两次固定基准实际映射的 Ops SHA-256 均为 `0cca01311c23682d1ec3252c931829bd844d6374ef04fd6dfc29ab76bc25a48b`。
+
+[全部算子、trace 与产物指纹](platforms/metax/results/stage2b2b-summary-metax.json) · [NineToothed 补丁](platforms/metax/patches/ninetoothed-metax-triton-aot.patch) · [InfiniOps 补丁](platforms/metax/patches/infiniops-metax-full.patch) · [InfiniLM 补丁](platforms/metax/patches/infinilm-metax-minicpmv-opt.patch)
 
 ## 4. 遗留问题与待确认项
 
@@ -219,13 +256,13 @@ mcTracer 每组记录两次 4-token 生成（含 warmup）。OFF 全轨九齿调
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
    - 昇腾实例已关机，终版产物已校验并归档至本地。
-   - 沐曦 Stage 2B-2A 三仓补丁、结果和探针已校验回传，可关机停表。
+   - 沐曦 Stage 2B-2B 终版三仓补丁与六份结果已校验回传，可关机停表。
 
 ---
 
 ## 5. 下一步任务（Phase 4）
 
-- [ ] **Stage 2 后续优化范围待主控审阅**：审阅 §3.7 三仓补丁、形状护栏和正确性结果，再确定下一轮优化与封板测量范围。
+- [ ] **沐曦封板最终交叉审计**：主控复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 第二平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
