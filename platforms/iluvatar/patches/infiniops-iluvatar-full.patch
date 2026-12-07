@@ -1,0 +1,2259 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bf0cb2f..47bde10 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -421,8 +421,8 @@ if(_gpu_backend_count GREATER 1)
+     message(FATAL_ERROR "`WITH_NVIDIA`, `WITH_ILUVATAR`, `WITH_HYGON`, `WITH_THEAD`, `WITH_METAX`, `WITH_MARS`, `WITH_MOORE`, and `WITH_ASCEND` are mutually exclusive. Build one GPU backend at a time.")
+ endif()
+ 
+-if(WITH_NINETOOTHED AND NOT WITH_NVIDIA)
+-    message(FATAL_ERROR "`WITH_NINETOOTHED` currently requires `WITH_NVIDIA=ON` because NineToothed AOT uses `caller=\"cuda\"`.")
++if(WITH_NINETOOTHED AND NOT (WITH_NVIDIA OR WITH_ILUVATAR))
++    message(FATAL_ERROR "`WITH_NINETOOTHED` requires WITH_NVIDIA or WITH_ILUVATAR.")
+ endif()
+ 
+ if(WITH_NINETOOTHED)
+diff --git a/scripts/generate_wrappers.py b/scripts/generate_wrappers.py
+index dc9f7bb..0e35ff8 100644
+--- a/scripts/generate_wrappers.py
++++ b/scripts/generate_wrappers.py
+@@ -1839,6 +1839,11 @@ def _to_include_path(path):
+ 
+ 
+ def _matches_scan_dir(impl_path, scan_dirs):
++    nt_root = _SRC_DIR / "ninetoothed"
++    if impl_path.is_relative_to(nt_root):
++        platform = "iluvatar" if impl_path.is_relative_to(nt_root / "iluvatar") else "nvidia"
++        return "ninetoothed" in scan_dirs and platform in scan_dirs
++
+     linked_root = _SRC_DIR / "linked"
+     try:
+         linked_path = impl_path.relative_to(linked_root)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2765ab7..3c46894 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -210,21 +210,36 @@ if(WITH_NINETOOTHED)
+     message(STATUS "NineToothed codegen Python: ${_ninetoothed_python}")
+ 
+     set(_ninetoothed_output_dir "${CMAKE_CURRENT_BINARY_DIR}/ninetoothed")
+-    set(_ninetoothed_generator_args
+-        "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
+-        --output-dir "${_ninetoothed_output_dir}")
++    if(WITH_ILUVATAR)
++        set(_iluvatar_codegen "${PROJECT_SOURCE_DIR}/src/ninetoothed/iluvatar")
++        set(INFINI_OPS_NINETOOTHED_INCLUDE_DIRS "${_ninetoothed_output_dir}")
++        set(INFINI_OPS_NINETOOTHED_SOURCES "${_ninetoothed_output_dir}/iluvatar_kernels.cpp")
++        add_custom_target(iluvatar_ninetoothed_codegen
++            COMMAND "${_ninetoothed_python}" "${_iluvatar_codegen}/generate.py" "${_ninetoothed_output_dir}"
++            BYPRODUCTS "${INFINI_OPS_NINETOOTHED_SOURCES}" "${_ninetoothed_output_dir}/iluvatar_kernels.hpp"
++                       "${_ninetoothed_output_dir}/iluvatar_aot.hpp"
++            VERBATIM)
++        add_dependencies(infiniops iluvatar_ninetoothed_codegen)
++        target_include_directories(infiniops PRIVATE "$ENV{CUDA_HOME}/include")
++        find_library(ILUVATAR_DRIVER cuda HINTS "$ENV{CUDA_HOME}/lib64" REQUIRED)
++        target_link_libraries(infiniops PRIVATE "${ILUVATAR_DRIVER}")
++    else()
++        set(_ninetoothed_generator_args
++            "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
++            --output-dir "${_ninetoothed_output_dir}")
+ 
+-    execute_process(
+-        COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
+-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+-        RESULT_VARIABLE _ninetoothed_generation_result
+-    )
++        execute_process(
++            COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
++            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
++            RESULT_VARIABLE _ninetoothed_generation_result
++        )
+ 
+-    if(NOT _ninetoothed_generation_result EQUAL 0)
+-        message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
+-    endif()
++        if(NOT _ninetoothed_generation_result EQUAL 0)
++            message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
++        endif()
+ 
+-    include("${_ninetoothed_output_dir}/manifest.cmake")
++        include("${_ninetoothed_output_dir}/manifest.cmake")
++    endif()
+     target_include_directories(infiniops PRIVATE
+         ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
+     target_sources(infiniops PRIVATE ${INFINI_OPS_NINETOOTHED_SOURCES})
+@@ -1436,13 +1451,16 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
+             "-I${PROJECT_SOURCE_DIR}/generated"
+             "-I${PROJECT_SOURCE_DIR}/generated/include"
+             ${INFINI_RT_INCLUDE_FLAGS})
+-        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS)
++        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS INFINI_OPS_NINETOOTHED_INCLUDE_DIRS)
+             list(APPEND _iluvatar_call_instantiation_include_flags "-I${_dir}")
+         endforeach()
+ 
+         set(_iluvatar_call_instantiation_defs
+             -DWITH_ILUVATAR=1
+             -DINFINI_OPS_USE_OPERATOR_CALL_INSTANTIATIONS=1)
++        if(WITH_NINETOOTHED)
++            list(APPEND _iluvatar_call_instantiation_defs -DWITH_NINETOOTHED=1)
++        endif()
+         if(INFINI_OPS_ENABLE_HOST_RANGE_PROFILING)
+             list(APPEND _iluvatar_call_instantiation_defs
+                 -DINFINI_OPS_ENABLE_HOST_RANGE_PROFILING=1)
+@@ -1621,11 +1639,14 @@ if(GENERATE_PYTHON_BINDINGS)
+             "-I${PROJECT_SOURCE_DIR}/generated"
+             "-I${PROJECT_SOURCE_DIR}/generated/include"
+             ${INFINI_RT_INCLUDE_FLAGS})
+-        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS)
++        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS INFINI_OPS_NINETOOTHED_INCLUDE_DIRS)
+             list(APPEND _iluvatar_dispatch_include_flags "-I${_dir}")
+         endforeach()
+ 
+         set(_iluvatar_dispatch_defs -DWITH_ILUVATAR=1)
++        if(WITH_NINETOOTHED)
++            list(APPEND _iluvatar_dispatch_defs -DWITH_NINETOOTHED=1)
++        endif()
+         if(INFINI_OPS_ENABLE_HOST_RANGE_PROFILING)
+             list(APPEND _iluvatar_dispatch_defs
+                 -DINFINI_OPS_ENABLE_HOST_RANGE_PROFILING=1)
+diff --git a/src/native/cuda/iluvatar/ops/argmax/kernel.h b/src/native/cuda/iluvatar/ops/argmax/kernel.h
+new file mode 100644
+index 0000000..71d9909
+--- /dev/null
++++ b/src/native/cuda/iluvatar/ops/argmax/kernel.h
+@@ -0,0 +1,21 @@
++#ifndef INFINI_OPS_ILUVATAR_ARGMAX_KERNEL_H_
++#define INFINI_OPS_ILUVATAR_ARGMAX_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/iluvatar/caster.cuh"
++#include "native/cuda/iluvatar/runtime_.h"
++#include "native/cuda/ops/argmax/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Argmax, Device::Type::kIluvatar>
++    : public CudaArgmax<Runtime<Device::Type::kIluvatar>> {
++ public:
++  using CudaArgmax<Runtime<Device::Type::kIluvatar>>::CudaArgmax;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/iluvatar/ops/layer_norm/kernel.h b/src/native/cuda/iluvatar/ops/layer_norm/kernel.h
+new file mode 100644
+index 0000000..bc37402
+--- /dev/null
++++ b/src/native/cuda/iluvatar/ops/layer_norm/kernel.h
+@@ -0,0 +1,21 @@
++#ifndef INFINI_OPS_ILUVATAR_LAYER_NORM_KERNEL_H_
++#define INFINI_OPS_ILUVATAR_LAYER_NORM_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/iluvatar/caster.cuh"
++#include "native/cuda/iluvatar/runtime_.h"
++#include "native/cuda/ops/layer_norm/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kIluvatar, 0>
++    : public CudaLayerNorm<Runtime<Device::Type::kIluvatar>> {
++ public:
++  using CudaLayerNorm<Runtime<Device::Type::kIluvatar>>::CudaLayerNorm;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/ops/argmax/kernel.cuh b/src/native/cuda/ops/argmax/kernel.cuh
+index b05a3a6..780ba3c 100644
+--- a/src/native/cuda/ops/argmax/kernel.cuh
++++ b/src/native/cuda/ops/argmax/kernel.cuh
+@@ -1,7 +1,7 @@
+ #ifndef INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ #define INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ 
+-#include <cassert>
++#include <stdexcept>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cub/device/device_reduce.cuh>
+@@ -19,7 +19,7 @@ std::size_t WorkspaceSize(std::size_t numel) {
+       nullptr, cub_workspace_size, static_cast<const T*>(nullptr),
+       static_cast<cub::KeyValuePair<int, T>*>(nullptr),
+       static_cast<int>(numel));
+-  assert(error == 0 && "`CudaArgmax` failed to query CUB workspace");
++  if (error != 0) throw std::runtime_error("CudaArgmax failed to query CUB workspace");
+ 
+   return Align256(sizeof(cub::KeyValuePair<int, T>)) + cub_workspace_size;
+ }
+@@ -41,7 +41,7 @@ void Launch(void* workspace, std::size_t workspace_size, const T* input,
+   auto error =
+       cub::DeviceReduce::ArgMax(cub_workspace, cub_workspace_size, input,
+                                 result, static_cast<int>(numel), stream);
+-  assert(error == 0 && "`CudaArgmax` CUB reduction failed");
++  if (error != 0) throw std::runtime_error("CudaArgmax CUB reduction failed");
+   StoreIndex<<<1, 1, 0, stream>>>(out, result);
+ }
+ 
+diff --git a/src/native/cuda/ops/argmax/kernel.h b/src/native/cuda/ops/argmax/kernel.h
+index ba7c45b..c499ff6 100644
+--- a/src/native/cuda/ops/argmax/kernel.h
++++ b/src/native/cuda/ops/argmax/kernel.h
+@@ -6,6 +6,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <optional>
++#include <stdexcept>
+ 
+ #include "base/argmax.h"
+ #include "data_type.h"
+@@ -33,7 +34,7 @@ class CudaArgmax : public Argmax {
+            "`CudaArgmax` input and output must be on the same device");
+ 
+     auto error = Backend::Malloc(&default_workspace_, workspace_size_);
+-    assert(error == 0 && "`CudaArgmax` failed to allocate workspace");
++    if (error != 0) throw std::runtime_error("CudaArgmax failed to allocate workspace");
+   }
+ 
+   ~CudaArgmax() override {
+diff --git a/src/ninetoothed/iluvatar/add.h b/src/ninetoothed/iluvatar/add.h
+new file mode 100644
+index 0000000..fd0c33c
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/add.h
+@@ -0,0 +1,28 @@
++#pragma once
++#include "base/add.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++template <>
++class Operator<Add, Device::Type::kIluvatar, 9> : public Add {
++ public:
++  using Add::Add;
++  using Add::operator();
++  static bool supports(Tensor x, Tensor y, double alpha, Tensor out) {
++    using namespace iluvatar_nt;
++    return alpha == 1.0 && x.ndim() > 0 && compatible(x, y) &&
++           compatible(x, out) && x.shape() == out.shape() && vector(x, y) &&
++           dim(x, -1) == 4304 && count(x) / 4304 == 10260;
++  }
++  static bool supports(Tensor x, Tensor y, Tensor out) {
++    return supports(x, y, 1.0, out);
++  }
++  void operator()(Tensor x, Tensor y, double alpha, Tensor out) const override {
++    using namespace iluvatar_nt;
++    auto n = dim(x, -1), m = count(x) / n;
++    run(nt_iluvatar_bias_aligned_bf16, nt_iluvatar_bias_aligned_fp16, x,
++        div_up(count(x), 2048), stream_,
++        {matrix(x, m, n, n), matrix(y, m, n, 0), matrix(out, m, n, n)});
++  }
++};
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/attention_codegen.py b/src/ninetoothed/iluvatar/attention_codegen.py
+new file mode 100644
+index 0000000..ba2e96f
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/attention_codegen.py
+@@ -0,0 +1,40 @@
++from pathlib import Path
++import os
++import ninetoothed as nt
++from ninetoothed.compiler import lower
++from ninetoothed.backends.materializers import iluvatar_aot as aot
++import decode_recipe as r
++import fast_merge
++import prefill_recipe as recipe
++
++def emit(path):
++    shared=nt.Tensor(1).shape[0]
++    t=lambda shape,d:nt.Tensor(shape=shape,dtype=d,other=0)
++    rows=[]
++    for dtype,suffix,decode in [(nt.bfloat16,"bf16",r.decode),(nt.float16,"fp16",r.decode_fp16)]:
++        args=[t((shared,1,1),dt) for dt in [dtype]*3+[nt.int32]*2]+[t((),nt.int64),t((),nt.int64),t((shared,7,128),nt.float32),t((shared,7,1),nt.float32)]
++        partial="nt_iluvatar_split_"+suffix
++        f=lower(r.layout,decode,args,backend="triton",kernel_name=partial,max_num_configs=1)
++        const={(i,j):0 for i in range(5) for j in range(3)}
++        const.update({(7,2):1,(8,2):1,(8,1):1})
++        aot.export_iluvatar(f,path,const_strides=const,num_stages=1)
++        rows.append(partial)
++        name="nt_iluvatar_merge_"+suffix
++        args=[t((shared,128),dt) for dt in (nt.float32,nt.float32,dtype)]
++        f=lower(fast_merge.layout,fast_merge.merge,args,backend="triton",kernel_name=name,max_num_configs=1)
++        aot.export_iluvatar(f,path,block=128,const_strides={(0,0):0,(0,1):0,(1,0):0,(1,1):0,(2,1):1},num_stages=1)
++        rows.append(name)
++    return rows
++
++
++def emit_prefill(path):
++    rows=[]
++    for dt,suffix,app in ((nt.bfloat16,'bf16',recipe.prefill),(nt.float16,'fp16',recipe.prefill_fp16)):
++        t=lambda shape,d:nt.Tensor(shape=shape,dtype=d,other=0)
++        shared=nt.Tensor(1).shape[0]
++        args=[t((28,shared,128),dtype) for dtype in (dt,dt,dt,nt.int32,nt.int32,nt.int32)]+[t((),nt.int64) for _ in range(5)]+[t((28,shared,128),dt)]
++        name='nt_iluvatar_prefill_'+suffix
++        art=lower(recipe.layout,app,args,backend="triton",kernel_name=name,max_num_configs=1)
++        aot.export_iluvatar(art,path,num_warps=8,num_stages=1,constexpr_params={(11,'strides',0):128,(11,'strides',1):3584},const_strides={(11,2):1})
++        rows.append(name)
++    return rows
+diff --git a/src/ninetoothed/iluvatar/convolution.h b/src/ninetoothed/iluvatar/convolution.h
+new file mode 100644
+index 0000000..c5f3cba
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/convolution.h
+@@ -0,0 +1,64 @@
++#pragma once
++#include "base/convolution.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++template <>
++class Operator<Convolution, Device::Type::kIluvatar, 9> : public Convolution {
++ public:
++  using Convolution::Convolution;
++  using Convolution::operator();
++  static bool supports(Tensor x, Tensor w, std::optional<Tensor> bias,
++                       const std::vector<int64_t> stride,
++                       const std::vector<int64_t> pad,
++                       const std::vector<int64_t> dilation, bool transposed,
++                       const std::vector<int64_t> outpad, int64_t groups,
++                       Tensor out) {
++    using namespace iluvatar_nt;
++    if (x.ndim() != 4 || w.ndim() != 4 || out.ndim() != 4 ||
++        !compatible(x, w) || !compatible(x, out) || transposed || groups != 1 ||
++        stride.size() != 2 || pad != std::vector<int64_t>{0, 0} ||
++        outpad != pad || dilation != std::vector<int64_t>{1, 1})
++      return false;
++    auto kh = dim(w, 2), kw = dim(w, 3);
++    return dim(x, 0) == 10 &&
++           ((dim(x, 2) == 14 && dim(x, 3) == 14364) ||
++            (dim(x, 2) == 448 && dim(x, 3) == 448)) &&
++           dim(x, 1) == 3 && kh == 14 && kw == 14 && dim(w, 0) == 1152 &&
++           stride[0] == kh && stride[1] == kw && dim(x, 2) % kh == 0 &&
++           dim(x, 3) % kw == 0 && dim(x, 1) == dim(w, 1) &&
++           dim(out, 0) == dim(x, 0) && dim(out, 1) == dim(w, 0) &&
++           dim(out, 2) == dim(x, 2) / kh && dim(out, 3) == dim(x, 3) / kw &&
++           (!bias || (compatible(x, *bias) && bias->ndim() == 1 &&
++                      dim(*bias, 0) == dim(w, 0)));
++  }
++  void operator()(Tensor x, Tensor w, std::optional<Tensor> bias,
++                  const std::vector<int64_t> stride,
++                  const std::vector<int64_t> pad,
++                  const std::vector<int64_t> dilation, bool transposed,
++                  const std::vector<int64_t> outpad, int64_t groups,
++                  Tensor out) const override {
++    using namespace iluvatar_nt;
++    auto n = dim(x, 0), c = dim(x, 1), h = dim(x, 2), width = dim(x, 3);
++    auto oc = dim(w, 0), kh = dim(w, 2), kw = dim(w, 3), oh = h / kh,
++         ow = width / kw;
++    auto rows = n * oh * ow, inner = c * kh * kw;
++    Arg patch{x.data(),
++              {n, oh, ow, c, kh, kw},
++              {c * h * width, kh * width, kw, h * width, width, 1}};
++    Arg filt{w.data(), {inner, oc}, {1, inner}};
++    Arg dst{out.data(), {n, oh, ow, oc}, {oc * oh * ow, ow, 1, oh * ow}};
++    auto grid = div_up(rows, 64) * div_up(oc, 64);
++    bool aligned = oh % 16 == 0 && ow % 16 == 0 && oc % 16 == 0 &&
++                   width % 16 == 0 && inner % 4 == 0;
++    if (bias)
++      run(aligned ? nt_iluvatar_conv_aligned_bf16 : nt_iluvatar_conv_bf16,
++          aligned ? nt_iluvatar_conv_aligned_fp16 : nt_iluvatar_conv_fp16, x,
++          grid, stream_,
++          {patch, filt, Arg{bias->data(), {oc, rows}, {1, 0}}, dst});
++    else
++      run(nt_iluvatar_conv_plain_bf16, nt_iluvatar_conv_plain_fp16, x, grid,
++          stream_, {patch, filt, dst});
++  }
++};
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/decode_recipe.py b/src/ninetoothed/iluvatar/decode_recipe.py
+new file mode 100644
+index 0000000..9bc9e52
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/decode_recipe.py
+@@ -0,0 +1,73 @@
++import ninetoothed.language as ntl
++
++def layout(q,k,v,tab,lens,pitch,q_pitch,part,lse):
++    def tiled(t):
++        a=t.tile((1,16,128))
++        a.dtype=a.dtype.squeeze(0)
++        return a
++    return tiled(q),tiled(k),tiled(v),tiled(tab),tiled(lens),pitch,q_pitch,tiled(part),tiled(lse)
++
++def decode(q,k,v,tab,lens,pitch,q_pitch,part,lse):
++    pid=ntl.program_id(0)
++    batch=pid//16
++    head=pid//4%4
++    split=pid%4
++    rows=ntl.arange(0,16)
++    ds=ntl.arange(0,128)
++    cols=ntl.arange(0,32)
++    length=ntl.load(lens.source.data_ptr()+batch)
++    query=ntl.load(q.source.data_ptr()+(batch*q_pitch+(head*7+ntl.minimum(rows,6))[:,None]*128+ds[None,:]))
++    peak=ntl.full((16,),-1e20,dtype=ntl.float32)
++    den=ntl.zeros((16,),dtype=ntl.float32)
++    acc=ntl.zeros((16,128),dtype=ntl.float32)
++    for step in range(0,ntl.maximum(0,((length+1023)//1024)*8)):
++        page=(step//8)*4+split
++        page_id=ntl.load(tab.source.data_ptr()+batch*pitch+ntl.minimum(page,(length-1)//256))
++        base=(page_id*256*4+head)*128
++        tile=step%8
++        offsets=tile*32+cols
++        kt=ntl.load(k.source.data_ptr()+base+ds[:,None]+offsets[None,:]*512)
++        val=ntl.load(v.source.data_ptr()+base+offsets[:,None]*512+ds[None,:])
++        score=ntl.dot(query,kt)*0.08838834764831845
++        valid=page*256+offsets[None,:]<length
++        score=ntl.where(valid,score,-1e20)
++        maximum=ntl.maximum(peak,ntl.max(score,1))
++        prob=ntl.where(valid,ntl.exp2((score-maximum[:,None])*1.44269504089),0.)
++        alpha=ntl.exp2((peak-maximum)*1.44269504089)
++        acc=acc*alpha[:,None]+ntl.dot(prob.to(ntl.bfloat16),val)
++        den=den*alpha+ntl.sum(prob,1)
++        peak=maximum
++    part=acc/ntl.maximum(den,1e-20)[:,None]
++    lse=(peak+ntl.log2(ntl.maximum(den,1e-20))*0.6931471805599453)[:,None]+ntl.zeros((16,128),dtype=ntl.float32)
++def decode_fp16(q,k,v,tab,lens,pitch,q_pitch,part,lse):
++    pid=ntl.program_id(0)
++    batch=pid//16
++    head=pid//4%4
++    split=pid%4
++    rows=ntl.arange(0,16)
++    ds=ntl.arange(0,128)
++    cols=ntl.arange(0,32)
++    length=ntl.load(lens.source.data_ptr()+batch)
++    query=ntl.load(q.source.data_ptr()+(batch*q_pitch+(head*7+ntl.minimum(rows,6))[:,None]*128+ds[None,:]))
++    peak=ntl.full((16,),-1e20,dtype=ntl.float32)
++    den=ntl.zeros((16,),dtype=ntl.float32)
++    acc=ntl.zeros((16,128),dtype=ntl.float32)
++    for step in range(0,ntl.maximum(0,((length+1023)//1024)*8)):
++        page=(step//8)*4+split
++        page_id=ntl.load(tab.source.data_ptr()+batch*pitch+ntl.minimum(page,(length-1)//256))
++        base=(page_id*256*4+head)*128
++        tile=step%8
++        offsets=tile*32+cols
++        kt=ntl.load(k.source.data_ptr()+base+ds[:,None]+offsets[None,:]*512)
++        val=ntl.load(v.source.data_ptr()+base+offsets[:,None]*512+ds[None,:])
++        score=ntl.dot(query,kt)*0.08838834764831845
++        valid=page*256+offsets[None,:]<length
++        score=ntl.where(valid,score,-1e20)
++        maximum=ntl.maximum(peak,ntl.max(score,1))
++        prob=ntl.where(valid,ntl.exp2((score-maximum[:,None])*1.44269504089),0.)
++        alpha=ntl.exp2((peak-maximum)*1.44269504089)
++        acc=acc*alpha[:,None]+ntl.dot(prob.to(ntl.float16),val)
++        den=den*alpha+ntl.sum(prob,1)
++        peak=maximum
++    part=acc/ntl.maximum(den,1e-20)[:,None]
++    lse=(peak+ntl.log2(ntl.maximum(den,1e-20))*0.6931471805599453)[:,None]+ntl.zeros((16,128),dtype=ntl.float32)
+diff --git a/src/ninetoothed/iluvatar/fast_merge.py b/src/ninetoothed/iluvatar/fast_merge.py
+new file mode 100644
+index 0000000..cbc1fba
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/fast_merge.py
+@@ -0,0 +1,26 @@
++import ninetoothed.language as ntl
++def layout(a,s,out):
++    def tile(t):
++        z=t.tile((1,128))
++        z.dtype=z.dtype.squeeze(0)
++        return z
++    return tile(a),tile(s),tile(out)
++
++def merge(a,s,out):
++    h=ntl.program_id(0)
++    row=h//7*28+h%7
++    l0=ntl.load(s.source.data_ptr()+row)
++    l1=ntl.load(s.source.data_ptr()+row+7)
++    l2=ntl.load(s.source.data_ptr()+row+14)
++    l3=ntl.load(s.source.data_ptr()+row+21)
++    p=ntl.maximum(ntl.maximum(l0,l1),ntl.maximum(l2,l3))
++    w0=ntl.exp2((l0-p)*1.44269504089)
++    w1=ntl.exp2((l1-p)*1.44269504089)
++    w2=ntl.exp2((l2-p)*1.44269504089)
++    w3=ntl.exp2((l3-p)*1.44269504089)
++    offset=row*128+ntl.arange(0,128)
++    y0=ntl.load(a.source.data_ptr()+offset)
++    y1=ntl.load(a.source.data_ptr()+offset+896)
++    y2=ntl.load(a.source.data_ptr()+offset+1792)
++    y3=ntl.load(a.source.data_ptr()+offset+2688)
++    out=(y0*w0+y1*w1+y2*w2+y3*w3)/(w0+w1+w2+w3)
+diff --git a/src/ninetoothed/iluvatar/flash_attn_varlen_func.h b/src/ninetoothed/iluvatar/flash_attn_varlen_func.h
+new file mode 100644
+index 0000000..7035ffa
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/flash_attn_varlen_func.h
+@@ -0,0 +1,74 @@
++#pragma once
++#include <cmath>
++
++#include "base/flash_attn_varlen_func.h"
++#include "ninetoothed/iluvatar/views.hpp"
++namespace infini::ops {
++template <>
++class Operator<FlashAttnVarlenFunc, Device::Type::kIluvatar, 9>
++    : public FlashAttnVarlenFunc {
++ public:
++  using FlashAttnVarlenFunc::FlashAttnVarlenFunc;
++  using FlashAttnVarlenFunc::operator();
++  static bool supports(
++      const Tensor q, const Tensor k, const Tensor v, const Tensor cu_seqlens_q,
++      const Tensor cu_seqlens_k, const std::optional<Tensor> alibi_slopes,
++      const std::optional<Tensor> block_table, const int64_t max_seqlen_q,
++      const int64_t max_seqlen_k, const double dropout_p,
++      const std::optional<double> softmax_scale, const bool causal,
++      const std::vector<int64_t> window_size, const double softcap,
++      const bool deterministic, const bool return_attn_probs, Tensor out,
++      std::optional<Tensor> softmax_lse, std::optional<Tensor> s_dmask) {
++    return FlashAttnVarlenFunc::supports(
++               q, k, v, cu_seqlens_q, cu_seqlens_k, alibi_slopes, block_table,
++               max_seqlen_q, max_seqlen_k, dropout_p, softmax_scale, causal,
++               window_size, softcap, deterministic, return_attn_probs, out,
++               softmax_lse, s_dmask) &&
++           block_table && !alibi_slopes && causal &&
++           window_size == std::vector<int64_t>{-1, -1} && !return_attn_probs &&
++           !softmax_lse && !s_dmask && k.shape() == v.shape() &&
++           q.size(1) == 28 && q.size(2) == 128 && k.size(1) == 256 &&
++           k.size(2) == 4 && k.size(3) == 128 && q.stride(2) == 1 &&
++           q.stride(1) == 128 && (q.stride(0) == 3584 || q.stride(0) == 4608) &&
++           k.IsContiguous() && v.IsContiguous() && out.IsContiguous() &&
++           block_table->IsContiguous() &&
++           block_table->size(0) + 1 == cu_seqlens_q.size(0) &&
++           q.size(0) >= 64 && q.size(0) <= 1500 && max_seqlen_k > 0 &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1 / std::sqrt(128.)) < 1e-8);
++  }
++  void operator()(const Tensor q, const Tensor k, const Tensor v,
++                  const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<Tensor> block_table,
++                  const int64_t max_seqlen_q, const int64_t max_seqlen_k,
++                  const double dropout_p,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool deterministic, const bool return_attn_probs,
++                  Tensor out, std::optional<Tensor> softmax_lse,
++                  std::optional<Tensor> s_dmask) const override {
++    using namespace iluvatar_nt;
++    auto total = dim(q, 0), batch = dim(*block_table, 0),
++         pitch = dim(*block_table, 1);
++    int64_t tiles = pitch * 4, q_pitch = q.stride(0);
++    auto ptr = [&](const Tensor& t) -> Arg {
++      return {t.data(), {28, total, 128}, {0, 0, 0}};
++    };
++    run(nt_iluvatar_prefill_bf16, nt_iluvatar_prefill_fp16, q,
++        28 * div_up(total, 64), stream_,
++        {ptr(q),
++         ptr(k),
++         ptr(v),
++         ptr(cu_seqlens_q),
++         ptr(cu_seqlens_k),
++         ptr(*block_table),
++         {&batch},
++         {&pitch},
++         {&total},
++         {&tiles},
++         {&q_pitch},
++         {out.data(), {28, total, 128}, {128, 3584, 1}}});
++  }
++};
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h b/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h
+new file mode 100644
+index 0000000..76bbc1d
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h
+@@ -0,0 +1,190 @@
++#pragma once
++#include <cmath>
++
++#include "base/flash_attn_with_kvcache.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++template <>
++class Operator<FlashAttnWithKvcache, Device::Type::kIluvatar, 9>
++    : public FlashAttnWithKvcache {
++ public:
++  using FlashAttnWithKvcache::FlashAttnWithKvcache;
++  static bool supports(const Tensor q, Tensor k_cache, Tensor v_cache,
++                       const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const int64_t cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    return false;
++  }
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor> k, const std::optional<Tensor> v,
++                  const std::optional<Tensor> rotary_cos,
++                  const std::optional<Tensor> rotary_sin,
++                  const int64_t cache_seqlens,
++                  const std::optional<Tensor> cache_batch_idx,
++                  const std::optional<Tensor> cache_leftpad,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool rotary_interleaved, const int64_t num_splits,
++                  const bool return_softmax_lse, Tensor out,
++                  std::optional<Tensor> softmax_lse) const override {
++    throw std::invalid_argument(
++        "dense attention requires absent cache lengths");
++  }
++  static bool supports(const Config& config, const Tensor q, Tensor k_cache,
++                       Tensor v_cache, const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const std::optional<Tensor> cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    if (!FlashAttnWithKvcache::supports(
++            q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
++            cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
++            softmax_scale, causal, window_size, softcap, rotary_interleaved,
++            num_splits, return_softmax_lse, out, softmax_lse))
++      return false;
++    if (block_table && cache_seqlens) {
++      const auto bound = FlashAttnWithKvcacheConfig::BoundFrom(config);
++      return (q.size(0) == 1 || q.size(0) == 2 || q.size(0) == 4) &&
++             q.size(1) == 1 && q.size(2) == 28 && q.size(3) == 128 &&
++             k_cache.size(1) == 256 && k_cache.size(2) == 4 &&
++             k_cache.size(3) == 128 && k_cache.shape() == v_cache.shape() &&
++             q.stride(3) == 1 && q.stride(2) == 128 &&
++             (q.stride(0) == 3584 || q.stride(0) == 4608) &&
++             k_cache.IsContiguous() && v_cache.IsContiguous() &&
++             out.stride(3) == 1 && out.stride(2) == 128 &&
++             (out.size(0) == 1 || out.stride(0) == 3584) && bound >= 702 &&
++             bound <= 1500 && causal && !k && !v && !rotary_cos &&
++             !rotary_sin && !cache_batch_idx && !cache_leftpad &&
++             !alibi_slopes && window_size == std::vector<int64_t>{-1, -1} &&
++             softcap == 0 && num_splits == 0 && !return_softmax_lse &&
++             !softmax_lse &&
++             (!softmax_scale ||
++              std::abs(*softmax_scale - 1 / std::sqrt(128.)) < 1e-8);
++    }
++    return !causal && !k && !v && !rotary_cos && !rotary_sin &&
++           !cache_seqlens && !cache_batch_idx && !cache_leftpad &&
++           !block_table && !alibi_slopes &&
++           window_size == std::vector<int64_t>{-1, -1} && softcap == 0 &&
++           num_splits == 0 && !return_softmax_lse && !softmax_lse &&
++           q.shape() == k_cache.shape() && q.shape() == v_cache.shape() &&
++           q.shape() == out.shape() && q.size(2) == 16 && q.size(3) == 72 &&
++           q.size(0) == 10 &&
++           (q.size(1) == 512 || q.size(1) == 1024 || q.size(1) == 1026) &&
++           q.stride(1) == 3456 && k_cache.stride(1) == 3456 &&
++           v_cache.stride(1) == 3456 && out.stride(1) == 1152 &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1 / std::sqrt(72.)) < 1e-8) &&
++           (q.dtype() == DataType::kFloat16 ||
++            q.dtype() == DataType::kBFloat16) &&
++           aligned(q) && aligned(k_cache) && aligned(v_cache) && aligned(out);
++  }
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor> k, const std::optional<Tensor> v,
++                  const std::optional<Tensor> rotary_cos,
++                  const std::optional<Tensor> rotary_sin,
++                  const std::optional<Tensor> cache_seqlens,
++                  const std::optional<Tensor> cache_batch_idx,
++                  const std::optional<Tensor> cache_leftpad,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool rotary_interleaved, const int64_t num_splits,
++                  const bool return_softmax_lse, Tensor out,
++                  std::optional<Tensor> softmax_lse) const override {
++    using namespace iluvatar_nt;
++    if (block_table) {
++      const int64_t b = dim(q, 0), programs = b * 16,
++                    pitch = dim(*block_table, 1);
++      const int64_t q_pitch = q.stride(0);
++      auto* partial = scratch(stream_);
++      auto* stats = partial + programs * 7 * 128;
++      auto input = [&](const Tensor& t) -> Arg {
++        return {t.data(), {programs, 1, 1}, {0, 0, 0}};
++      };
++      run(nt_iluvatar_split_bf16, nt_iluvatar_split_fp16, q, programs, stream_,
++          {input(q),
++           input(k_cache),
++           input(v_cache),
++           input(*block_table),
++           input(*cache_seqlens),
++           {&pitch},
++           {&q_pitch},
++           {partial, {programs, 7, 128}, {896, 128, 1}},
++           {stats, {programs, 7, 1}, {7, 1, 1}}});
++      run(nt_iluvatar_merge_bf16, nt_iluvatar_merge_fp16, q, b * 28, stream_,
++          {{partial, {b * 28, 128}, {0, 0}},
++           {stats, {b * 28, 128}, {0, 0}},
++           {out.data(), {b * 28, 128}, {128, 1}}});
++      return;
++    }
++    auto n = dim(q, 1);
++    run(nt_iluvatar_vision_bf16, nt_iluvatar_vision_fp16, q,
++        dim(q, 0) * 16 * div_up(n, 64), stream_,
++        {view(q), view(k_cache), view(v_cache), Arg{&n}, view(out)});
++  }
++
++ private:
++  static float* scratch(void* stream) {
++    using namespace ::ninetoothed::iluvatar;
++    CUcontext context;
++    check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++    struct Allocation {
++      float* ptr{};
++      CUcontext ctx{};
++      ~Allocation() {
++        if (ptr && cuCtxPushCurrent(ctx) == CUDA_SUCCESS) {
++          (void)cudaFree(ptr);
++          CUcontext popped;
++          (void)cuCtxPopCurrent(&popped);
++        }
++      }
++    };
++    static thread_local std::map<std::pair<CUcontext, void*>, Allocation>
++        buffers;
++    auto& slot = buffers[{context, stream}];
++    if (!slot.ptr) {
++      slot.ctx = context;
++      check(cudaMalloc(reinterpret_cast<void**>(&slot.ptr),
++                       4 * 16 * 7 * 129 * sizeof(float)),
++            "paged attention workspace");
++    }
++    return slot.ptr;
++  }
++  static bool aligned(const Tensor& t) {
++    return t.stride(2) == 72 && t.stride(3) == 1 &&
++           reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
++  }
++  static iluvatar_nt::Arg view(const Tensor& t) {
++    using namespace iluvatar_nt;
++    return {t.data(),
++            {dim(t, 0), dim(t, 2), dim(t, 1), dim(t, 3)},
++            {t.stride(0), t.stride(2), t.stride(1), 1}};
++  }
++};
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/gelu.h b/src/ninetoothed/iluvatar/gelu.h
+new file mode 100644
+index 0000000..a512683
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/gelu.h
+@@ -0,0 +1,22 @@
++#pragma once
++#include "base/gelu.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++template <>
++class Operator<Gelu, Device::Type::kIluvatar, 9> : public Gelu {
++ public:
++  using Gelu::Gelu;
++  using Gelu::operator();
++  static bool supports(Tensor x, const std::string mode, Tensor out) {
++    using namespace iluvatar_nt;
++    return x.ndim() > 0 && dim(x, -1) == 4304 && count(x) == 10260LL * 4304 &&
++           compatible(x, out) && x.shape() == out.shape() && mode == "none";
++  }
++  void operator()(Tensor x, const std::string mode, Tensor out) const override {
++    using namespace iluvatar_nt;
++    run(nt_iluvatar_gelu_bf16, nt_iluvatar_gelu_fp16, x, div_up(count(x), 1024),
++        stream_, {flat(x), flat(out)});
++  }
++};
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/generate.py b/src/ninetoothed/iluvatar/generate.py
+new file mode 100644
+index 0000000..a31b534
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/generate.py
+@@ -0,0 +1,120 @@
++"""Generate one native translation unit; fingerprint code, compiler and target."""
++import argparse
++import hashlib
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import tempfile
++
++import torch
++import triton
++import ninetoothed as nt
++from ninetoothed.compiler import lower
++from ninetoothed.backends.materializers import iluvatar_aot
++from kernels import recipes
++from attention_codegen import emit, emit_prefill
++from rope_codegen import generate as emit_rope
++
++
++# Physical strides of the native Views constructed by each operator.
++# None denotes an i64 stride supplied by the caller.
++ROW = (None, 1)
++BROADCAST = (0, 1)
++PATCH = (None, None, None, None, None, 1)
++FILTER = (1, None)
++OUTPUT = (None, None, 1, None)
++NORMALIZE = (ROW, BROADCAST, BROADCAST, (), (), ROW)
++STRIDES = {
++    "bias_aligned": (ROW, BROADCAST, ROW),
++    "gelu": ((1,),) * 2,
++    "vision": ((None,None,None,1),)*3 + ((),(None,None,None,1)),
++    "layer": NORMALIZE,
++    "conv": (PATCH, FILTER, (1,0), OUTPUT),
++    "conv_aligned": (PATCH, FILTER, (1,0), OUTPUT), "conv_plain": (PATCH, FILTER, OUTPUT),
++}
++
++
++# Hints preserve the dynamic i64 arguments. The native dispatch predicates
++# prove these multiples for the Views, and the launcher verifies the contract.
++DIVISIBILITY = {
++    "bias_aligned": {(0,"sizes",1):16, (1,"sizes",1):16, (2,"sizes",1):16,
++                     (0,"strides",0):16, (2,"strides",0):16},
++    "conv_aligned": {(0,"sizes",1):16, (0,"sizes",2):16,
++                     (3,"sizes",1):16, (3,"sizes",2):16, (3,"sizes",3):16,
++
++                     (0,"strides",0):16, (0,"strides",1):16,
++                     (0,"strides",3):16, (0,"strides",4):16,
++                     (3,"strides",0):16, (3,"strides",1):16, (3,"strides",3):16},
++}
++
++
++def generate(output):
++    digest = hashlib.sha256()
++    here = Path(__file__).parent
++    header = Path(iluvatar_aot.__file__).with_suffix(".hpp")
++    triton_dir = Path(triton.__file__).parent
++    corex = Path(os.environ["CUDA_HOME"])
++    for path in [*sorted(Path(nt.__file__).parent.rglob("*.py")),
++                 *sorted((triton_dir / "compiler").rglob("*.py")),
++                 *sorted((triton_dir / "backends").rglob("*.py")),
++                 *sorted(here.glob("*.py")), header,
++                 Path(triton._C.libtriton.__file__), corex / "include/cuda.h",
++                 corex / "lib64/libcuda.so"]:
++        digest.update(path.name.encode())
++        with path.open("rb") as file:
++            for block in iter(lambda: file.read(1 << 20), b""):
++                digest.update(block)
++    for value in (torch.__version__, triton.__version__, str(triton.runtime.driver.active.get_current_target()),
++                  subprocess.check_output([str(corex/"bin/clang++"), "--version"], text=True)):
++        digest.update(value.encode())
++    stamp = output / "sha256"
++    key = digest.hexdigest()
++    if stamp.exists() and stamp.read_text() == key and all((output / n).exists() for n in
++            ("iluvatar_kernels.cpp", "iluvatar_kernels.hpp", "iluvatar_aot.hpp")):
++        return
++    output.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(dir=output) as tmp:
++        tmp = Path(tmp)
++        definitions, declarations = [], []
++        for dt, suffix in [(nt.bfloat16, "bf16"), (nt.float16, "fp16")]:
++            for op, arrangement, application, specs, block in recipes(dt):
++                name = "nt_iluvatar_" + op + "_" + suffix
++                print("Compiling", name, flush=True)
++                artifact = lower(arrangement, application, tuple(specs), backend="triton",
++                                 kernel_name=name, max_num_configs=1)
++                layout = STRIDES[op]
++                strides = {(i, axis): value for i, axes in enumerate(layout)
++                           for axis, value in enumerate(axes) if value is not None}
++                options = {}
++                if op == "vision":
++                    fixed = {}
++                    for i in (0,1,2,4):
++                        fixed[i,"sizes",1] = 16
++                        fixed[i,"sizes",3] = 72
++                        fixed[i,"strides",1] = 72
++                        fixed[i,"strides",2] = 1152 if i==4 else 3456
++                    options = dict(constexpr_params=fixed, num_warps=8, num_stages=1)
++                iluvatar_aot.export_iluvatar(artifact, tmp, block=block, const_strides=strides, **options,
++                                       divisible_by=DIVISIBILITY.get(op),
++                                       aligned_inputs=[i for i, axes in enumerate(layout) if axes])
++                definitions.append((tmp / (name + ".inc")).read_text())
++                declarations.append(f"void {name}(const View*, uint64_t, void*);")
++        for name in emit(tmp) + emit_prefill(tmp) + emit_rope(tmp):
++            definitions.append((tmp/(name+".inc")).read_text())
++            declarations.append(f"void {name}(const View*, uint64_t, void*);")
++        shutil.copyfile(header, tmp / "iluvatar_aot.hpp")
++        for name, chunks in [("iluvatar_kernels.hpp", ['#pragma once', '#include "iluvatar_aot.hpp"',
++                             'namespace ninetoothed::iluvatar {', *declarations, '}']),
++                             ("iluvatar_kernels.cpp", ['#include "iluvatar_kernels.hpp"',
++                             'namespace ninetoothed::iluvatar {', *definitions, '}'])]:
++            (tmp / name).write_text("\n".join(chunks) + "\n")
++        (tmp / "sha256").write_text(key)
++        for name in ("iluvatar_aot.hpp", "iluvatar_kernels.hpp", "iluvatar_kernels.cpp", "sha256"):
++            os.replace(tmp / name, output / name)
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser()
++    parser.add_argument("output", type=Path)
++    generate(parser.parse_args().output)
+diff --git a/src/ninetoothed/iluvatar/kernels.py b/src/ninetoothed/iluvatar/kernels.py
+new file mode 100644
+index 0000000..1ffd462
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/kernels.py
+@@ -0,0 +1,121 @@
++"""NineToothed arrangements for contiguous Iluvatar inference operators."""
++from functools import partial
++
++import ninetoothed as nt
++import ninetoothed.language as ntl
++
++
++def tiles(*args, shape):
++    return tuple(t.tile(shape) if t.ndim else t for t in args)
++
++
++def flat_tiles(*args):
++    return tuple(t.flatten().tile((2048,)) for t in args)
++
++
++def add(x, y, out):
++    out = x + y
++
++
++def gelu(x, out):
++    a = x.to(ntl.float32)
++    out = (a * 0.5) * (1.0 + ntl.erf(a * 0.7071067811865475))
++
++
++def layer(x, weight, bias, width, eps, out):
++    a = x.to(ntl.float32)
++    avg = ntl.sum(a, axis=1) / width
++    # E[x^2] - E[x]^2 would lose precision for nearly constant rows.
++    delta = a - avg[:, None]
++    valid = ntl.arange(0, 4096) < width
++    var = ntl.sum(ntl.where(valid, delta * delta, 0.0), axis=1) / width
++    out = delta * ntl.rsqrt(var + eps)[:, None] * weight.to(ntl.float32) + bias.to(ntl.float32)
++
++
++def patch_layout(x, w, bias, out, depth=16):
++    result = out.flatten(end_dim=3).permute((1, 0)).tile((64, 64))
++    patch = x.flatten(end_dim=3).flatten(start_dim=1).permute((1, 0))
++    a = w.permute((1, 0)).tile((64, depth)).tile((1, -1)).expand((-1, result.shape[1]))
++    a.dtype = a.dtype.squeeze(0)
++    b = patch.tile((depth, 64)).tile((-1, 1)).expand((result.shape[0], -1))
++    b.dtype = b.dtype.squeeze(1)
++    return b, a, bias.tile((64,64)), result
++
++
++def conv(patch, weight, bias, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for j in range(weight.shape[0]):
++        acc += ntl.dot(weight[j], patch[j])
++    out = acc + ntl.load(bias.source.data_ptr() + bias.offsets(0)).to(ntl.float32)[:, None]
++
++
++def conv_plain(patch, weight, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for j in range(weight.shape[0]):
++        acc += ntl.dot(weight[j], patch[j])
++    out = acc
++
++
++def plain_layout(x, w, out):
++    b, a, _, result = patch_layout(x, w, w, out)
++    return b, a, result
++
++
++def recipes(dtype):
++    def t(rank):
++        return nt.Tensor(rank, dtype=dtype, other=0)
++    width = lambda: nt.Tensor(0, dtype=nt.int64)
++    eps = lambda: nt.Tensor(0, dtype=nt.float32)
++    def tiled(shape):
++        return partial(tiles, shape=shape)
++    yield "vision", partial(layout,m=64,n=32), (dense if dtype==nt.bfloat16 else dense_fp16), [t(4),t(4),t(4),width(),t(4)], 256
++    yield "bias_aligned", flat_tiles, add, [t(2) for _ in range(3)], 2048
++    yield "gelu", tiled((1024,)), gelu, [t(1), t(1)], 1024
++    yield "layer", tiled((1, 4096)), layer, [t(2),t(2),t(2),width(),eps(),t(2)], 4096
++    yield "conv", patch_layout, conv, [t(6), t(2), t(2), t(4)], 256
++    yield "conv_aligned", partial(patch_layout, depth=16), conv, [t(6), t(2), t(2), t(4)], 256
++    yield "conv_plain", plain_layout, conv_plain, [t(6), t(2), t(4)], 256
++
++def layout(q,k,v,length,o,m,n):
++    def row(t):
++        a=t.tile((1,1,m,128))
++        a.dtype=a.dtype.squeeze((0,1))
++        return a
++    qa=row(q)
++    def blocks(t):
++        a=t.tile((1,1,n,128)).tile((1,1,-1,-1)).expand((-1,-1,qa.shape[-2],-1))
++        a.dtype=a.dtype.squeeze((0,1,3))
++        a.dtype.dtype=a.dtype.dtype.squeeze((0,1))
++        return a
++    return qa,blocks(k),blocks(v),length,row(o)
++
++
++def dense(q,k,v,length,o):
++    acc=ntl.zeros(q.shape,dtype=ntl.float32)
++    den=ntl.full((q.shape[0],),0.,dtype=ntl.float32)
++    peak=ntl.full((q.shape[0],),-1e20,dtype=ntl.float32)
++    for i in range(k.shape[0]):
++        score=ntl.dot(q,ntl.trans(k[i]))*0.11785113019775792
++        score=ntl.where(k[i].offsets(-2)[None,:]<length,score,-1e20)
++        maximum=ntl.maximum(peak,ntl.max(score,1))
++        prob=ntl.exp2((score-maximum[:,None])*1.44269504089)
++        alpha=ntl.exp2((peak-maximum)*1.44269504089)
++        acc=acc*alpha[:,None]+ntl.dot(prob.to(ntl.bfloat16),v[i])
++        den=den*alpha+ntl.sum(prob,1)
++        peak=maximum
++    o=acc/den[:,None]
++
++def dense_fp16(q,k,v,length,o):
++    acc=ntl.zeros(q.shape,dtype=ntl.float32)
++    den=ntl.full((q.shape[0],),0.,dtype=ntl.float32)
++    peak=ntl.full((q.shape[0],),-1e20,dtype=ntl.float32)
++    for i in range(k.shape[0]):
++        score=ntl.dot(q,ntl.trans(k[i]))*0.11785113019775792
++        score=ntl.where(k[i].offsets(-2)[None,:]<length,score,-1e20)
++        maximum=ntl.maximum(peak,ntl.max(score,1))
++        prob=ntl.exp2((score-maximum[:,None])*1.44269504089)
++        alpha=ntl.exp2((peak-maximum)*1.44269504089)
++        acc=acc*alpha[:,None]+ntl.dot(prob.to(ntl.float16),v[i])
++        den=den*alpha+ntl.sum(prob,1)
++        peak=maximum
++    o=acc/den[:,None]
+diff --git a/src/ninetoothed/iluvatar/layer_norm.h b/src/ninetoothed/iluvatar/layer_norm.h
+new file mode 100644
+index 0000000..528cc4a
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/layer_norm.h
+@@ -0,0 +1,32 @@
++#pragma once
++#include "base/layer_norm.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++template <>
++class Operator<LayerNorm, Device::Type::kIluvatar, 9> : public LayerNorm {
++ public:
++  using LayerNorm::LayerNorm;
++  using LayerNorm::operator();
++  static bool supports(Tensor x, Tensor weight,
++                       const std::optional<Tensor> bias, float eps,
++                       Tensor out) {
++    using namespace iluvatar_nt;
++    return x.ndim() > 0 && (dim(x, -1) == 3584 && count(x) / 3584 == 64) &&
++           compatible(x, out) && x.shape() == out.shape() &&
++           vector(x, weight) && bias && vector(x, *bias);
++  }
++  void operator()(Tensor x, Tensor weight, const std::optional<Tensor> bias,
++                  float eps, Tensor out) const override {
++    using namespace iluvatar_nt;
++    auto n = dim(x, -1), m = count(x) / n;
++    run(nt_iluvatar_layer_bf16, nt_iluvatar_layer_fp16, x, m, stream_,
++        {matrix(x, m, n, n),
++         matrix(weight, m, n, 0),
++         matrix(*bias, m, n, 0),
++         {&n},
++         {&eps},
++         matrix(out, m, n, n)});
++  }
++};
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/prefill_recipe.py b/src/ninetoothed/iluvatar/prefill_recipe.py
+new file mode 100644
+index 0000000..3230004
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/prefill_recipe.py
+@@ -0,0 +1,91 @@
++import ninetoothed.language as ntl
++
++def layout(q,k,v,cq,ck,table,batch,pitch,total,max_tiles,q_pitch,out):
++    def tile(t):
++        z=t.tile((1,64,128))
++        z.dtype=z.dtype.squeeze(0)
++        return z
++    return tile(q),tile(k),tile(v),tile(cq),tile(ck),tile(table),batch,pitch,total,max_tiles,q_pitch,tile(out)
++
++def prefill(q,k,v,cq,ck,table,batch,pitch,total,max_tiles,q_pitch,out):
++    pid=ntl.program_id(0)
++    chunks=(total+63)//64
++    qstart=pid%chunks*64
++    head=pid//chunks
++    end=ntl.minimum(qstart+63,total-1)
++    first=0
++    last=0
++    for b in range(1,batch):
++        boundary=ntl.load(cq.source.data_ptr()+b)
++        first=first+(qstart>=boundary).to(ntl.int32)
++        last=last+(end>=boundary).to(ntl.int32)
++    k_end=ntl.load(ck.source.data_ptr()+last+1)-ntl.load(ck.source.data_ptr()+last)
++    q_end=ntl.load(cq.source.data_ptr()+last+1)
++    limit=ntl.maximum(0,k_end+end-q_end+1)
++    ds=ntl.arange(0,128)
++    rows=qstart+ntl.arange(0,64)
++    cols=ntl.arange(0,64)
++    query=ntl.load(q.source.data_ptr()+(ntl.minimum(rows,total-1)*q_pitch+head*128)[:,None]+ds[None,:])
++    peak=ntl.full((64,),-1e20,dtype=ntl.float32)
++    acc=ntl.zeros((64,128),dtype=ntl.float32)
++    den=ntl.zeros((64,),dtype=ntl.float32)
++    for step in range(first*max_tiles,last*max_tiles+(limit+63)//64):
++        req=step//max_tiles
++        pos=step%max_tiles*64
++        qs=ntl.load(cq.source.data_ptr()+req)
++        qe=ntl.load(cq.source.data_ptr()+req+1)
++        length=ntl.load(ck.source.data_ptr()+req+1)-ntl.load(ck.source.data_ptr()+req)
++        page=ntl.load(table.source.data_ptr()+req*pitch+ntl.minimum(pos//256,ntl.maximum(0,(length-1)//256)))
++        base=((page*256+pos%256)*4+head//7)*128
++        key=ntl.load(k.source.data_ptr()+base+ds[:,None]+cols[None,:]*512)
++        value=ntl.load(v.source.data_ptr()+base+cols[:,None]*512+ds[None,:])
++        valid=(rows[:,None]>=qs)&(rows[:,None]<qe)&(pos+cols[None,:]<length)&(pos+cols[None,:]<=length+rows[:,None]-qe)
++        score=ntl.where(valid,ntl.dot(query,key)*0.08838834764831845,-1e20)
++        maximum=ntl.maximum(peak,ntl.max(score,1))
++        prob=ntl.where(valid,ntl.exp2((score-maximum[:,None])*1.44269504089),0.)
++        alpha=ntl.exp2((peak-maximum)*1.44269504089)
++        acc=acc*alpha[:,None]+ntl.dot(prob.to(ntl.bfloat16),value)
++        den=den*alpha+ntl.sum(prob,1)
++        peak=maximum
++    out=acc/ntl.maximum(den,1e-20)[:,None]
++def prefill_fp16(q,k,v,cq,ck,table,batch,pitch,total,max_tiles,q_pitch,out):
++    pid=ntl.program_id(0)
++    chunks=(total+63)//64
++    qstart=pid%chunks*64
++    head=pid//chunks
++    end=ntl.minimum(qstart+63,total-1)
++    first=0
++    last=0
++    for b in range(1,batch):
++        boundary=ntl.load(cq.source.data_ptr()+b)
++        first=first+(qstart>=boundary).to(ntl.int32)
++        last=last+(end>=boundary).to(ntl.int32)
++    k_end=ntl.load(ck.source.data_ptr()+last+1)-ntl.load(ck.source.data_ptr()+last)
++    q_end=ntl.load(cq.source.data_ptr()+last+1)
++    limit=ntl.maximum(0,k_end+end-q_end+1)
++    ds=ntl.arange(0,128)
++    rows=qstart+ntl.arange(0,64)
++    cols=ntl.arange(0,64)
++    query=ntl.load(q.source.data_ptr()+(ntl.minimum(rows,total-1)*q_pitch+head*128)[:,None]+ds[None,:])
++    peak=ntl.full((64,),-1e20,dtype=ntl.float32)
++    acc=ntl.zeros((64,128),dtype=ntl.float32)
++    den=ntl.zeros((64,),dtype=ntl.float32)
++    for step in range(first*max_tiles,last*max_tiles+(limit+63)//64):
++        req=step//max_tiles
++        pos=step%max_tiles*64
++        qs=ntl.load(cq.source.data_ptr()+req)
++        qe=ntl.load(cq.source.data_ptr()+req+1)
++        length=ntl.load(ck.source.data_ptr()+req+1)-ntl.load(ck.source.data_ptr()+req)
++        page=ntl.load(table.source.data_ptr()+req*pitch+ntl.minimum(pos//256,ntl.maximum(0,(length-1)//256)))
++        base=((page*256+pos%256)*4+head//7)*128
++        key=ntl.load(k.source.data_ptr()+base+ds[:,None]+cols[None,:]*512)
++        value=ntl.load(v.source.data_ptr()+base+cols[:,None]*512+ds[None,:])
++        valid=(rows[:,None]>=qs)&(rows[:,None]<qe)&(pos+cols[None,:]<length)&(pos+cols[None,:]<=length+rows[:,None]-qe)
++        score=ntl.where(valid,ntl.dot(query,key)*0.08838834764831845,-1e20)
++        maximum=ntl.maximum(peak,ntl.max(score,1))
++        prob=ntl.where(valid,ntl.exp2((score-maximum[:,None])*1.44269504089),0.)
++        alpha=ntl.exp2((peak-maximum)*1.44269504089)
++        acc=acc*alpha[:,None]+ntl.dot(prob.to(ntl.float16),value)
++        den=den*alpha+ntl.sum(prob,1)
++        peak=maximum
++    out=acc/ntl.maximum(den,1e-20)[:,None]
+diff --git a/src/ninetoothed/iluvatar/rope_codegen.py b/src/ninetoothed/iluvatar/rope_codegen.py
+new file mode 100644
+index 0000000..bfa4c64
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/rope_codegen.py
+@@ -0,0 +1,15 @@
++import ninetoothed as nt
++from ninetoothed.compiler import lower
++from ninetoothed.backends.materializers import iluvatar_aot as aot
++import rope_recipe as r
++def generate(path):
++    rows=[]
++    for dt,suffix in ((nt.bfloat16,'bf16'),(nt.float16,'fp16')):
++        shared=nt.Tensor(1).shape[0]
++        t=lambda dtype:nt.Tensor(shape=(shared,64),dtype=dtype,other=0)
++        args=[t(dt),t(dt),t(dt),t(nt.int64),nt.Tensor(0,dtype=nt.int64),t(dt),t(dt)]
++        name='nt_iluvatar_rope_'+suffix
++        a=lower(r.layout,r.apply,args,backend="triton",kernel_name=name,max_num_configs=1)
++        aot.export_iluvatar(a,path,block=64,const_strides={(i,1):1 for i in (0,1,5,6)},num_stages=1)
++        rows.append(name)
++    return rows
+diff --git a/src/ninetoothed/iluvatar/rope_recipe.py b/src/ninetoothed/iluvatar/rope_recipe.py
+new file mode 100644
+index 0000000..dcdf119
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/rope_recipe.py
+@@ -0,0 +1,18 @@
++from functools import partial
++import ninetoothed.language as ntl
++def layout(a,b,cache,pos,h,out1,out2):
++    def tiled(t):
++        z=t.tile((1,64))
++        z.dtype=z.dtype.squeeze(0)
++        return z
++    return tiled(a),tiled(b),tiled(cache),tiled(pos),h,tiled(out1),tiled(out2)
++def apply(a,b,cache,pos,heads,out1,out2):
++    token=ntl.program_id(0)//heads
++    p=ntl.load(pos.source.data_ptr()+token)
++    j=ntl.arange(0,64)
++    c=ntl.load(cache.source.data_ptr()+p*128+j).to(ntl.float32)
++    s=ntl.load(cache.source.data_ptr()+p*128+j+64).to(ntl.float32)
++    x=a.to(ntl.float32)
++    y=b.to(ntl.float32)
++    out1=x*c-y*s
++    out2=y*c+x*s
+diff --git a/src/ninetoothed/iluvatar/rotary_embedding.h b/src/ninetoothed/iluvatar/rotary_embedding.h
+new file mode 100644
+index 0000000..5ebdd14
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/rotary_embedding.h
+@@ -0,0 +1,55 @@
++#pragma once
++#include "base/rotary_embedding.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++template <>
++class Operator<RotaryEmbedding, Device::Type::kIluvatar, 9>
++    : public RotaryEmbedding {
++ public:
++  using RotaryEmbedding::RotaryEmbedding;
++  using RotaryEmbedding::operator();
++  static bool supports(Tensor positions, Tensor query,
++                       std::optional<Tensor> key, Tensor cache,
++                       int64_t head_size, bool neox, int64_t offset = 0,
++                       bool inverse = false) {
++    using namespace iluvatar_nt;
++    if (!neox || inverse || offset != 0 || head_size != 128 ||
++        positions.ndim() != 1 || positions.numel() != 1 ||
++        positions.dtype() != DataType::kInt64 ||
++        positions.device() != query.device() || !positions.IsContiguous() ||
++        cache.ndim() != 2 || cache.size(1) != 128 ||
++        (query.dtype() != DataType::kBFloat16 &&
++         query.dtype() != DataType::kFloat16) ||
++        cache.dtype() != query.dtype() || query.device() != cache.device() ||
++        !cache.IsContiguous() ||
++        reinterpret_cast<uintptr_t>(query.data()) % 16 ||
++        reinterpret_cast<uintptr_t>(cache.data()) % 16 || query.ndim() != 3 ||
++        query.size(0) != 1 || query.size(2) != 128 || query.stride(1) != 128 ||
++        query.stride(2) != 1)
++      return false;
++    if (!key) return query.size(1) == 32;
++    return query.size(1) == 28 && compatible(query, *key) && key->ndim() == 3 &&
++           key->size(0) == 1 && key->size(1) == 4 && key->size(2) == 128 &&
++           key->stride(1) == 128 && key->stride(2) == 1;
++  }
++  void operator()(Tensor positions, Tensor query, std::optional<Tensor> key,
++                  Tensor cache, int64_t, bool, int64_t, bool) const override {
++    using namespace iluvatar_nt;
++    auto rotate = [&](const Tensor& x) {
++      int64_t heads = dim(x, 1);
++      auto a = matrix(x, heads, 64, 128), b = matrix(x, heads, 64, 128, 64);
++      run(nt_iluvatar_rope_bf16, nt_iluvatar_rope_fp16, x, heads, stream_,
++          {a,
++           b,
++           {cache.data(), {heads, 64}, {0, 0}},
++           {positions.data(), {heads, 64}, {0, 0}},
++           {&heads},
++           a,
++           b});
++    };
++    rotate(query);
++    if (key) rotate(*key);
++  }
++};
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/views.hpp b/src/ninetoothed/iluvatar/views.hpp
+new file mode 100644
+index 0000000..ec8d68f
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/views.hpp
+@@ -0,0 +1,49 @@
++#pragma once
++#include <algorithm>
++#include <array>
++#include <initializer_list>
++
++#include "iluvatar_kernels.hpp"
++#include "tensor.h"
++
++namespace infini::ops::iluvatar_nt {
++using namespace ::ninetoothed::iluvatar;
++using Kernel = void (*)(const View*, uint64_t, void*);
++struct Arg {
++  const void* data;
++  std::array<int64_t, 6> sizes{}, strides{};
++};
++inline int64_t dim(const Tensor& t, int i) {
++  return static_cast<int64_t>(t.size(i));
++}
++inline int64_t count(const Tensor& t) {
++  return static_cast<int64_t>(t.numel());
++}
++inline uint64_t div_up(uint64_t n, uint64_t d) { return n / d + (n % d != 0); }
++inline Arg flat(const Tensor& t) { return {t.data(), {count(t)}, {1}}; }
++inline Arg matrix(const Tensor& t, int64_t m, int64_t n, int64_t pitch,
++                  int64_t offset = 0) {
++  return {static_cast<const char*>(t.data()) + offset * 2, {m, n}, {pitch, 1}};
++}
++inline bool compatible(const Tensor& x, const Tensor& y) {
++  return (x.dtype() == DataType::kBFloat16 ||
++          x.dtype() == DataType::kFloat16) &&
++         reinterpret_cast<uintptr_t>(x.data()) % 16 == 0 &&
++         reinterpret_cast<uintptr_t>(y.data()) % 16 == 0 &&
++         x.dtype() == y.dtype() && x.device() == y.device() &&
++         y.IsContiguous() && x.IsContiguous() && x.numel() && y.numel();
++}
++inline bool vector(const Tensor& x, const Tensor& v) {
++  return compatible(x, v) && v.ndim() == 1 && v.size(0) == x.size(-1);
++}
++inline void run(Kernel bf, Kernel fp, const Tensor& x, uint64_t grid,
++                void* stream, std::initializer_list<Arg> args) {
++  std::array<View, 12> views{};
++  if (args.size() > views.size())
++    throw std::logic_error("unexpected kernel arity");
++  size_t i = 0;
++  for (const auto& a : args)
++    views[i++] = {a.data, a.sizes.data(), a.strides.data()};
++  (x.dtype() == DataType::kBFloat16 ? bf : fp)(views.data(), grid, stream);
++}
++}  // namespace infini::ops::iluvatar_nt
+diff --git a/src/operator.h b/src/operator.h
+index 4b19415..5a2a49c 100644
+--- a/src/operator.h
++++ b/src/operator.h
+@@ -87,7 +87,24 @@ struct CacheKey {
+   }
+ 
+  private:
++  void AbsorbAlignment(const Tensor& t) {
++#if defined(WITH_ILUVATAR) && defined(WITH_NINETOOTHED)
++    if (t.device().type() == Device::Type::kIluvatar) {
++      const bool aligned = reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
++      HashCombine(hash, aligned);
++      HashCombine(scalar_hash, aligned);
++    }
++#endif
++  }
++
++  void Absorb(const std::optional<Tensor>& t) {
++    HashCombine(hash, t);
++    HashCombine(scalar_hash, t);
++    if (t) AbsorbAlignment(*t);
++  }
++
+   void Absorb(const Tensor& t) {
++    AbsorbAlignment(t);
+     HashCombine(hash, t);
+     tensors.push_back(t);
+   }
+@@ -95,8 +112,7 @@ struct CacheKey {
+   void Absorb(const std::vector<Tensor>& ts) {
+     HashCombine(hash, ts.size());
+     for (const auto& t : ts) {
+-      HashCombine(hash, t);
+-      tensors.push_back(t);
++      Absorb(t);
+     }
+   }
+ 
+@@ -123,7 +139,7 @@ std::vector<std::size_t> ListToVector(List<values...>) {
+ }
+ 
+ template <typename ValueType, auto... values>
+-bool ListContains(ValueType value, List<values...>) {
++constexpr bool ListContains(ValueType value, List<values...>) {
+   return ((value == static_cast<ValueType>(values)) || ...);
+ }
+ 
+@@ -196,6 +212,11 @@ class HasMakeReturnValue
+     : public HasMakeReturnValueImpl<Key, std::decay_t<TensorLike>,
+                                     std::tuple<Args...>> {};
+ 
++inline bool DisableIluvatarNineToothed() {
++  const char* value = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++  return value && std::string_view(value) == "1";
++}
++
+ inline bool TraceOperatorCallsEnabled() {
+   static const bool enabled = [] {
+     const char* value = std::getenv("INFINI_OPS_TRACE_CALLS");
+@@ -476,6 +497,12 @@ class Operator : public OperatorBase {
+         cache;
+     static thread_local std::size_t generation{0};
+ 
++    if constexpr (detail::ListContains(std::size_t{9},
++                     typename ActiveImplementations<Key, Device::Type::kIluvatar>::type{})) {
++      static thread_local bool previous = false;
++      const bool disabled = detail::DisableIluvatarNineToothed();
++      if (disabled != previous) { cache.clear(); previous = disabled; }
++    }
+     const auto cache_generation =
+         cache_generation_.load(std::memory_order_relaxed);
+     if (generation != cache_generation) {
+@@ -576,6 +603,10 @@ class Operator : public OperatorBase {
+ 
+   static Config DefaultConfig(Device::Type dev_type) {
+     const auto default_index = DefaultImplementationIndex(dev_type);
++    if constexpr (detail::ListContains(std::size_t{9},
++                      typename ActiveImplementations<Key, Device::Type::kIluvatar>::type{})) {
++      if (dev_type == Device::Type::kIluvatar) return Config::Automatic();
++    }
+     if constexpr (detail::AutomaticDefault<Key>::value) {
+       return Config::Automatic();
+     }
+@@ -714,7 +745,10 @@ class Operator : public OperatorBase {
+           constexpr Device::Type kDev = decltype(device_tag)::value;
+           using Implementations =
+               typename ActiveImplementations<Key, kDev>::type;
+-          const bool automatic =
++          const bool disable_nt = kDev == Device::Type::kIluvatar &&
++              detail::ListContains(std::size_t{9}, Implementations{}) &&
++              detail::DisableIluvatarNineToothed();
++          const bool automatic = (disable_nt && config.implementation_index() == 9) ||
+               config.implementation_index() == Config::kAutomaticImplementation;
+           const auto construct = [&](auto implementation_tag) {
+             constexpr std::size_t kImplementationIndex =
+@@ -757,7 +791,13 @@ class Operator : public OperatorBase {
+           if (automatic) {
+             // Selection has no kernel side effects. A constructor failure is
+             // propagated, never treated as permission to try another provider.
++            if constexpr (kDev == Device::Type::kIluvatar &&
++                          detail::ListContains(std::size_t{9}, Implementations{})) {
++              if (!disable_nt) construct(ValueTag<std::size_t{9}>{});
++              if (matched) return;
++            }
+             for (const auto index : detail::ListToVector(Implementations{})) {
++              if (kDev == Device::Type::kIluvatar && index == 9) continue;
+               detail::DispatchImplementation(index, construct,
+                                              "Operator::Make(automatic)",
+                                              Implementations{});
+diff --git a/tests/iluvatar/accepted-ab.py b/tests/iluvatar/accepted-ab.py
+new file mode 100644
+index 0000000..e5ff6b6
+--- /dev/null
++++ b/tests/iluvatar/accepted-ab.py
+@@ -0,0 +1,28 @@
++"""Time the admitted ranges against slot 0 on the shipping library."""
++import importlib.util
++import json
++from pathlib import Path
++import sys
++import torch
++
++root=Path(__file__).parent
++spec=importlib.util.spec_from_file_location("operator_ab",root/"operator-ab.py")
++ab=importlib.util.module_from_spec(spec)
++spec.loader.exec_module(ab)
++cases={"rope":[(1,28),(1,32)],"conv":ab.CASES["conv"],"add":[(10260,4304,True)],"layer":[(64,3584)],"gelu":[(10260,4304,"none")]}
++rows=[]
++with torch.inference_mode():
++    for op,shapes in cases.items():
++        for shape in shapes:
++            for dt in (torch.bfloat16,torch.float16):
++                torch.manual_seed(528)
++                result=ab.measure(op,shape,dt)
++                if "median_ms" not in result:
++                    raise AssertionError((op,shape,dt,result))
++                rows.append(dict(op=op,shape=shape,dtype=str(dt),**result))
++                Path(sys.argv[1]).write_text(json.dumps(rows,indent=2))
++                print(op,shape,dt,result["median_ms"],flush=True)
++
++regressed=[(r["op"],r["shape"],r["dtype"]) for r in rows if r["median_ms"][1]>=r["median_ms"][0]]
++if regressed:
++    raise RuntimeError(f"slot 9 did not beat slot 0: {regressed}")
+diff --git a/tests/iluvatar/attention_common.py b/tests/iluvatar/attention_common.py
+new file mode 100644
+index 0000000..f8dd0c4
+--- /dev/null
++++ b/tests/iluvatar/attention_common.py
+@@ -0,0 +1,21 @@
++from statistics import median
++import torch
++import iluvatar_op_ab
++
++def native(op,args,mode=""):
++    return iluvatar_op_ab.bind(op,args,0,torch.cuda.current_stream().cuda_stream,True,mode,False)
++
++def timing(fn,reset=lambda:None):
++    for _ in range(3):
++        reset()
++        fn()
++    samples=[]
++    for _ in range(9):
++        reset()
++        a,b=torch.cuda.Event(enable_timing=True),torch.cuda.Event(enable_timing=True)
++        a.record()
++        fn()
++        b.record()
++        b.synchronize()
++        samples.append(a.elapsed_time(b))
++    return dict(ms=median(samples),samples_ms=samples)
+diff --git a/tests/iluvatar/decode-ab.py b/tests/iluvatar/decode-ab.py
+new file mode 100644
+index 0000000..67eb61d
+--- /dev/null
++++ b/tests/iluvatar/decode-ab.py
+@@ -0,0 +1,55 @@
++import json, os, sys
++from pathlib import Path
++import torch
++from torch.nn import functional as F
++import iluvatar_op_ab
++from attention_common import timing
++def trial(B,L,dt,suffix,owners):
++    pages=(L+255)//256
++    q=(torch.randn((B,1,36 if owners else 28,128),device="cuda",dtype=dt)*.25)[:,:,:28,:]
++    k,v=[torch.randn((B*pages,256,4,128),device='cuda',dtype=dt)*.25 for _ in range(2)]
++    table=torch.randperm(B*pages,device='cuda',dtype=torch.int32).view(B,pages)
++    lens=torch.tensor([max(1,L-17*b) for b in range(B)],device='cuda',dtype=torch.int32)
++    o=torch.empty_like(q)
++    owners.append((q,k,v,table,lens,o))
++    nout=torch.empty_like(q)
++    stream=torch.cuda.current_stream().cuda_stream
++    def bind(out,slot,inspect=False):
++        return iluvatar_op_ab.bind("decode",[q,k,v,lens,table,out],slot,stream,False,str(L),inspect)
++    baseline=bind(nout,0)
++    expected=9 if L>=702 else 0
++    selected=[]
++    for disabled in (False,True,False):
++        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"]=str(int(disabled))
++        name=bind(o,-1,True)()
++        slot=0 if disabled else expected
++        if not name.endswith(f"Lm{slot}EEE"):raise AssertionError((name,slot))
++        bind(o,-1)()
++        selected.append(slot)
++    run=bind(o,-1)
++    def check():
++        oo=[]
++        for b,l in enumerate(lens.tolist()):
++            kt,vt=[x[table[b].long()].reshape(-1,4,128)[:l].repeat_interleave(7,1).transpose(0,1).cpu().float() for x in (k,v)]
++            oo.append(F.scaled_dot_product_attention(q[b].transpose(0,1).cpu().float(),kt,vt).transpose(0,1))
++        ref=torch.stack(oo).cuda()
++        o.fill_(float('nan'))
++        run();baseline()
++        return [(x.float()-ref).abs().max().item() for x in (o,nout)]
++    err=check()
++    times=[timing(f) for f in (run,baseline)]
++    lens.copy_((lens-13).clamp_min(1))
++    changed=check()
++    if expected==9 and times[0]["ms"]>=times[1]["ms"]: raise AssertionError(times)
++    if max(err+changed)> (0.005 if dt==torch.bfloat16 else 0.001): raise AssertionError(err)
++    return dict(selected=selected,batch=B,length=L,dtype=suffix,errors=err,changed_errors=changed,address=q.data_ptr(),q_pitch=q.stride(0),timing=times)
++rows=[]
++for dtype,suffix in [(torch.bfloat16,'bf16'),(torch.float16,'fp16')]:
++    for b in (1,2,4):
++        for l in (38,702,1024,1500):
++            owners=[]
++            for address in range(2):
++                row=trial(b,l,dtype,suffix,owners)
++                if address and row["address"]==rows[-1]["address"]: raise AssertionError("address reused")
++                rows.append(row);print(b,l,suffix,row['errors'],[x['ms'] for x in row['timing']],flush=True)
++                Path(sys.argv[1]).write_text(json.dumps(rows,indent=2,allow_nan=False))
+diff --git a/tests/iluvatar/guard-check.py b/tests/iluvatar/guard-check.py
+new file mode 100644
+index 0000000..ccc8801
+--- /dev/null
++++ b/tests/iluvatar/guard-check.py
+@@ -0,0 +1,81 @@
++"""Verify final guards, stable pointer rebinding, and strict same-process ablation."""
++import argparse
++import importlib.util
++import json
++import os
++from pathlib import Path
++import re
++import torch
++import iluvatar_op_ab
++
++CASES = {'add': [((10260, 4304, True), 9), ((10260, 1152, False), 0)],
++ 'conv': [((10, 14, 14364, 1152, 14, 14, True), 9), ((2, 70, 112, 96, 14, 14, False), 0)],
++ 'gelu': [((10260, 4304, 'none'), 9), ((10260, 4304, 'tanh'), 0)],
++ 'layer': [((64, 3584), 9), ((10260, 1152), 0)],
++ 'rms': [((4, 3584), 0)],
++ 'rope': [((1, 28), 9),((1,32),9),((702,28),0)],
++ 'silu': [((1, 18944), 0), ((702, 18944), 0)]}
++
++def run(out):
++    here=Path(__file__).parent
++    spec=importlib.util.spec_from_file_location("ab",here/"operator-ab.py")
++    ab=importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(ab)
++    rows=[]
++    for op,cases in CASES.items():
++        for shape,expected in cases:
++            for dt in (torch.bfloat16,torch.float16):
++                bindings=[ab.inputs(op,shape,dt) for _ in range(2)]
++                selected=[]
++                max_abs=0.
++                for disabled,slot,binding in [(False,-1,0),(True,-1,1),(False,-1,1),
++                                              (True,9 if expected==9 else -1,0)]:
++                    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"]="1" if disabled else "0"
++                    args,outputs,refs=bindings[binding]
++                    # Restore original inputs for in-place kernels on subsequent calls.
++                    if op in ("rms","rope") and disabled is False and binding==0:
++                        saved=[[v.clone() for v in results] for _,results,_ in bindings]
++                    if op in ("rms","rope"):
++                        for v,orig in zip(outputs,saved[binding]): v.copy_(orig)
++                    else:
++                        for v in outputs: v.fill_(float("nan"))
++                    kwargs=[op,args,slot,torch.cuda.current_stream().cuda_stream,bool(shape[-1]),
++                            shape[-1] if op=="gelu" else ""]
++                    name=iluvatar_op_ab.bind(*kwargs,True)()
++                    match=re.search(r"Lm(\d+)EEE$",name)
++                    if not match: raise ValueError(f"unrecognized provider RTTI: {name}")
++                    index=int(match[1])
++                    if index!=(0 if disabled else expected):
++                        raise AssertionError((op,shape,dt,disabled,slot,name))
++                    selected.append(index)
++                    iluvatar_op_ab.bind(*kwargs,False)()
++                    for j,(actual,ref) in enumerate(zip(outputs,refs)):
++                        exact=op=="add" or (op=="rms" and j==1)
++                        atol,rtol=(0,0) if exact else ((0.016,0.015) if dt==torch.bfloat16 else (0.002,0.005))
++                        torch.testing.assert_close(actual,ref,atol=atol,rtol=rtol)
++                        max_abs=max(max_abs,float((actual.float()-ref.float()).abs().max()))
++                rows.append(dict(op=op,shape=shape,dtype=str(dt),selected=selected,max_abs=max_abs))
++                out.write_text(json.dumps(rows,indent=2))
++    # A one-element offset is still contiguous but breaks 16-byte alignment.
++    for dtype in (torch.bfloat16, torch.float16):
++        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "0"
++        m,n=10260,4304
++        storage=torch.randn(m*n+1,device="cuda",dtype=dtype)
++        y=torch.randn(n,device="cuda",dtype=dtype)
++        out_tensor=torch.empty((m,n),device="cuda",dtype=dtype)
++        for offset,expected in ((0,9),(1,0),(0,9)):
++            x=storage[offset:offset+m*n].view(m,n)
++            args=["add",[x,y,out_tensor],-1,torch.cuda.current_stream().cuda_stream,True,""]
++            name=iluvatar_op_ab.bind(*args,True)()
++            if not name.endswith(f"Lm{expected}EEE"):raise AssertionError((offset,name))
++            iluvatar_op_ab.bind(*args,False)()
++            torch.testing.assert_close(out_tensor,x+y,atol=0,rtol=0)
++        rows.append(dict(op="misaligned_add", dtype=str(dtype), selected=[0], max_abs=0))
++    out.write_text(json.dumps(rows, indent=2))
++    print("Passed",len(rows),"guard and ablation cases",flush=True)
++
++
++if __name__=="__main__":
++    p=argparse.ArgumentParser()
++    p.add_argument("out",type=Path)
++    with torch.inference_mode(): run(p.parse_args().out)
+diff --git a/tests/iluvatar/operator-ab.cpp b/tests/iluvatar/operator-ab.cpp
+new file mode 100644
+index 0000000..75f6e61
+--- /dev/null
++++ b/tests/iluvatar/operator-ab.cpp
+@@ -0,0 +1,110 @@
++#include <infini/ops.h>
++#include <pybind11/pybind11.h>
++#include <pybind11/stl.h>
++
++#include <cmath>
++#include <typeinfo>
++namespace py = pybind11;
++using namespace infini::ops;
++
++py::object bind(std::string op, py::list owners, int slot, uintptr_t stream,
++                bool bias, std::string mode, bool inspect) {
++  std::vector<Tensor> t;
++  for (auto obj : owners) {
++    auto name = py::str(obj.attr("dtype")).cast<std::string>();
++    DataType dtype;
++    if (name == "torch.bfloat16")
++      dtype = DataType::kBFloat16;
++    else if (name == "torch.float16")
++      dtype = DataType::kFloat16;
++    else if (name == "torch.int32")
++      dtype = DataType::kInt32;
++    else if (name == "torch.int64")
++      dtype = DataType::kInt64;
++    else
++      throw std::invalid_argument("unsupported probe dtype");
++    t.emplace_back(
++        reinterpret_cast<void*>(obj.attr("data_ptr")().cast<uintptr_t>()),
++        obj.attr("shape").cast<std::vector<size_t>>(), dtype,
++        Device{Device::Type::kIluvatar, 0},
++        obj.attr("stride")().cast<std::vector<ptrdiff_t>>());
++  }
++  Handle h;
++  h.set_stream(reinterpret_cast<void*>(stream));
++  Config c = Config::Automatic();
++  if (slot >= 0) c.set_implementation_index(slot);
++  return py::cpp_function([=]() -> std::string {
++    (void)owners;  // Keep captured tensor storage alive for the callable.
++    auto call = [&](auto* tag, const auto&... args) -> std::string {
++      using Op = std::remove_pointer_t<decltype(tag)>;
++      FlashAttnWithKvcacheConfig attention(op == "decode" ? std::stoll(mode)
++                                                          : 0);
++      attention.set_implementation_index(c.implementation_index());
++      const Config& config =
++          op == "decode" ? static_cast<const Config&>(attention) : c;
++      if (inspect) return typeid(*Op::Make(config, args...)).name();
++      Op::Call(h, config, args...);
++      return {};
++    };
++    const std::optional<Tensor> none;
++    if (op == "vision") {
++      const std::optional<Tensor> none;
++      return call(static_cast<FlashAttnWithKvcache*>(nullptr), t[0], t[1], t[2],
++                  none, none, none, none, none, none, none, none, none,
++                  std::optional<double>{1 / std::sqrt(72.)}, false,
++                  std::vector<int64_t>{-1, -1}, 0., true, int64_t{0}, false,
++                  t[3], none);
++    }
++
++    if (op == "decode")
++      return call(static_cast<FlashAttnWithKvcache*>(nullptr), t[0], t[1], t[2],
++                  none, none, none, none, std::optional<Tensor>{t[3]}, none,
++                  none, std::optional<Tensor>{t[4]}, none,
++                  std::optional<double>{1 / std::sqrt(128.)}, true,
++                  std::vector<int64_t>{-1, -1}, 0., true, int64_t{0}, false,
++                  t[5], none);
++    if (op == "prefill")
++      return call(static_cast<FlashAttnVarlenFunc*>(nullptr), t[0], t[1], t[2],
++                  t[3], t[3], none, std::optional<Tensor>{t[4]},
++                  static_cast<int64_t>(t[0].size(0)),
++                  static_cast<int64_t>(t[4].size(1) * 256), 0.,
++                  std::optional<double>{1 / std::sqrt(128.)}, true,
++                  std::vector<int64_t>{-1, -1}, 0., false, false, t[5], none,
++                  none);
++    if (op == "softmax")
++      return call(static_cast<Softmax*>(nullptr), t[0], int64_t{-1},
++                  std::optional<DataType>{}, t[0]);
++    if (op == "gemm")
++      return call(static_cast<Gemm*>(nullptr), t[0], t[1], none,
++                  std::optional<float>{
++                      mode == "scaled" ? float(1 / std::sqrt(72.)) : 1.f},
++                  std::optional<float>{0.f}, std::optional<int>{},
++                  std::optional<int>{}, t[2]);
++    if (op == "add")
++      return call(static_cast<Add*>(nullptr), t[0], t[1], 1.0, t[2]);
++    else if (op == "gelu")
++      return call(static_cast<Gelu*>(nullptr), t[0], mode, t[1]);
++    else if (op == "silu")
++      return call(static_cast<SiluAndMul*>(nullptr), t[0], t[1]);
++    else if (op == "layer")
++      return call(static_cast<LayerNorm*>(nullptr), t[0], t[1],
++                  std::optional<Tensor>{t[2]}, 1e-5f, t[3]);
++    else if (op == "rms")
++      return call(static_cast<FusedAddRmsNorm*>(nullptr), t[0], t[1],
++                  std::optional<Tensor>{t[2]}, 1e-6f);
++    else if (op == "rope")
++      return call(static_cast<RotaryEmbedding*>(nullptr), t[0], t[1],
++                  (t[1].size(1) == 32 ? none : std::optional<Tensor>{t[2]}),
++                  t[3], int64_t{128}, true, int64_t{0}, false);
++    else if (op == "conv") {
++      std::vector<int64_t> step{static_cast<int64_t>(t[1].size(2)),
++                                static_cast<int64_t>(t[1].size(3))};
++      const std::vector<int64_t> zero{0, 0}, one{1, 1};
++      return call(static_cast<Convolution*>(nullptr), t[0], t[1],
++                  bias ? std::optional<Tensor>{t[2]} : std::nullopt, step, zero,
++                  one, false, zero, int64_t{1}, t.back());
++    } else
++      throw std::invalid_argument("unknown probe");
++  });
++}
++PYBIND11_MODULE(iluvatar_op_ab, m) { m.def("bind", &bind); }
+diff --git a/tests/iluvatar/operator-ab.py b/tests/iluvatar/operator-ab.py
+new file mode 100644
+index 0000000..52151a1
+--- /dev/null
++++ b/tests/iluvatar/operator-ab.py
+@@ -0,0 +1,128 @@
++"""Validate slot 0/9 on two live sets of addresses and time the same inputs."""
++import argparse
++from pathlib import Path
++import json
++import statistics
++import torch
++import torch.nn.functional as F
++import iluvatar_op_ab
++
++
++def inputs(case, shape, dtype):
++    def rand(*sizes):
++        return torch.randn(sizes,device="cuda",dtype=dtype)*0.25
++    def empty(*sizes):
++        return torch.full(sizes,float("nan"),device="cuda",dtype=dtype)
++    if case=="conv":
++        n,h,w,oc,kh,kw,bias=shape
++        x, filt=rand(n,3,h,w),rand(oc,3,kh,kw)
++        args=[x,filt]
++        b=rand(oc) if bias else None
++        if bias: args.append(b)
++        out=empty(n,oc,h//kh,w//kw)
++        return args+[out],[out],[F.conv2d(x,filt,b,stride=(kh,kw))]
++    if case=="add":
++        m,n,bias=shape
++        x,y=rand(m,n),rand(n) if bias else rand(m,n)
++        out=empty(m,n)
++        return [x,y,out],[out],[x+y]
++    m,n=shape[:2]
++    if case=="silu":
++        x,out=rand(1,m,2*n),empty(1,m,n)
++        a,b=x.float().chunk(2,-1)
++        return [x,out],[out],[(F.silu(a)*b).to(dtype)]
++    if case=="gelu":
++        x,out=rand(m,n),empty(m,n)
++        return [x,out],[out],[F.gelu(x.float(),approximate=shape[2]).to(dtype)]
++    if case=="rms":
++        x,r,w=rand(1,m,n),rand(1,m,n),rand(n)
++        summed=x+r
++        return [x,r,w],[x,r],[(F.rms_norm(summed.float(),(n,),w.float(),1e-6)).to(dtype),summed]
++    if case=="layer":
++        x,w,b,out=rand(m,n),rand(n),rand(n),empty(m,n)
++        return [x,w,b,out],[out],[F.layer_norm(x.float(),(n,),w.float(),b.float(),1e-5).to(dtype)]
++    pos=torch.randperm(m+11,device="cuda")[:m].contiguous()
++    q,k,cache=rand(m,n,128),rand(m,4,128),rand(m+11,128)
++    c,s=cache[pos].float().unsqueeze(1).chunk(2,-1)
++    def rotate(t):
++        x,y=t.float().chunk(2,-1)
++        return torch.cat([x*c-y*s,y*c+x*s],-1).to(dtype)
++    if n==32:
++        packed=rand(m,36,128)[:,:32,:]
++        return [pos,packed,k,cache],[packed],[rotate(packed)]
++    return [pos,q,k,cache],[q,k],[rotate(q),rotate(k)]
++
++
++CASES={
++    "conv":[(10,h,w,1152,14,14,bias) for h,w in ((14,14364),(448,448)) for bias in (True,False)],
++    "add":[(10260,4304,True),(10260,1152,False)],
++    "silu":[(m,18944) for m in (1,2,3,4,702)],
++    "gelu":[(10260,4304,"none")],
++    "rms":[(m,3584) for m in (1,2,3,4,702)],
++    "layer":[(10260,1152),(64,3584)],
++    "rope":[(1,28),(702,28)]}
++
++
++def measure(op, shape, dtype):
++    # Keep both bindings alive and change addresses on the second call.
++    pairs=[inputs(op,shape,dtype) for _ in range(2)]
++    stream=torch.cuda.current_stream().cuda_stream
++    sets=[]
++    for args,outputs,refs in pairs:
++        originals=[v.clone() for v in outputs] if op in ("rms","rope") else []
++        def reset(outputs=outputs,orig=originals):
++            if orig:
++                for a,b in zip(outputs,orig): a.copy_(b)
++            else:
++                for a in outputs: a.fill_(float("nan"))
++        funcs=[iluvatar_op_ab.bind(op,args,slot,stream,bool(shape[-1]),shape[-1] if op=="gelu" else "",False) for slot in (0,9)]
++        sets.append((funcs,outputs,refs,reset))
++    errors=[[],[]]
++    for funcs,outputs,refs,reset in sets:
++        for i,fn in enumerate(funcs):
++            reset()
++            fn()
++            results=[]
++            for j,(actual,ref) in enumerate(zip(outputs,refs)):
++                err=(actual.float()-ref.float()).abs()
++                atol,rtol=((0,0) if op=="add" or (op=="rms" and j==1) else
++                           (0.016,0.015) if dtype==torch.bfloat16 else (0.002,0.005))
++                results.append({"max_abs":float(err.max()),"mismatches":int((~torch.isclose(
++                    actual.float(),ref.float(),atol=atol,rtol=rtol)).sum()),"atol":atol,"rtol":rtol})
++            errors[i].append(results)
++    if any(x["mismatches"] for groups in errors for trial in groups for x in trial):
++        return {"accuracy":errors}
++    a=torch.randn((1024,1024),device="cuda",dtype=dtype)
++    scratch=torch.empty_like(a)
++    start,stop=(torch.cuda.Event(enable_timing=True) for _ in range(2))
++    samples=[[],[]]
++    for j in range(12):
++        funcs,_,_,reset=sets[j%2]
++        for i in ((0,1) if j%2 else (1,0)):
++            reset()
++            for _ in range(4): torch.mm(a,a,out=scratch)
++            start.record()
++            funcs[i]()
++            stop.record()
++            stop.synchronize()
++            if j>=3: samples[i].append(start.elapsed_time(stop))
++    return {"accuracy":errors,"samples_ms":samples,"median_ms":list(map(statistics.median,samples))}
++
++
++if __name__=="__main__":
++    p=argparse.ArgumentParser()
++    p.add_argument("out",type=Path)
++    p.add_argument("ops",nargs="*",default=list(CASES))
++    a=p.parse_args()
++    rows=[]
++    with torch.inference_mode():
++        for op in a.ops:
++            for dt in [torch.bfloat16,torch.float16]:
++                for shape in CASES[op]:
++                    torch.manual_seed(528)
++                    row=dict(op=op,dtype=str(dt),shape=shape)
++                    try: row.update(measure(op,shape,dt))
++                    except Exception as e: row["error"]=str(e)
++                    rows.append(row)
++                    a.out.write_text(json.dumps(rows,indent=2))
++                    print(op,dt,shape,row.get("median_ms"),row.get("error",""),flush=True)
+diff --git a/tests/iluvatar/ops.json b/tests/iluvatar/ops.json
+new file mode 100644
+index 0000000..5c6b89e
+--- /dev/null
++++ b/tests/iluvatar/ops.json
+@@ -0,0 +1,228 @@
++{
++  "add": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "argmax": {
++    "implementations": [
++      0
++    ]
++  },
++  "cast": {
++    "implementations": [
++      0
++    ]
++  },
++  "cat": {
++    "implementations": [
++      0
++    ]
++  },
++  "causal_conv1d": {
++    "public_api_only": true
++  },
++  "chunk_gated_delta_rule": {
++    "public_api_only": true
++  },
++  "convolution": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "copy": {
++    "implementations": [
++      0
++    ]
++  },
++  "deepseek_moe": {
++    "public_api_only": true
++  },
++  "embedding": {
++    "implementations": [
++      0
++    ]
++  },
++  "fill": {
++    "implementations": [
++      0
++    ]
++  },
++  "flash_attn_varlen_func": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "flash_attn_with_kvcache": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "fused_add_rms_norm": {
++    "implementations": [
++      0
++    ]
++  },
++  "fused_gated_delta_net_gating": {
++    "public_api_only": true
++  },
++  "gelu": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "gemm": {
++    "implementations": [
++      0
++    ]
++  },
++  "i8_gemm": {
++    "public_api_only": true
++  },
++  "layer_norm": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "mamba_selective_scan": {
++    "public_api_only": true
++  },
++  "matmul_weight_nz": {
++    "public_api_only": true
++  },
++  "moe_align_block_size": {
++    "public_api_only": true
++  },
++  "moe_fused_dense": {
++    "public_api_only": true
++  },
++  "moe_fused_gate": {
++    "public_api_only": true
++  },
++  "mrope": {
++    "public_api_only": true
++  },
++  "mul": {
++    "implementations": [
++      0
++    ]
++  },
++  "pad": {
++    "public_api_only": true
++  },
++  "per_channel_quant_i8": {
++    "public_api_only": true
++  },
++  "per_tensor_dequant_i8": {
++    "public_api_only": true
++  },
++  "per_tensor_quant_i8": {
++    "public_api_only": true
++  },
++  "quick_gelu": {
++    "public_api_only": true
++  },
++  "recurrent_gated_delta_rule": {
++    "public_api_only": true
++  },
++  "relu": {
++    "implementations": [
++      0
++    ]
++  },
++  "reshape_and_cache_flash": {
++    "implementations": [
++      0
++    ]
++  },
++  "rms_norm": {
++    "implementations": [
++      0
++    ]
++  },
++  "rotary_embedding": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "row_l2_normalize": {
++    "implementations": [
++      0
++    ]
++  },
++  "separate_table_rope": {
++    "implementations": [
++      0
++    ]
++  },
++  "sigmoid": {
++    "implementations": [
++      0
++    ]
++  },
++  "silu": {
++    "implementations": [
++      0
++    ]
++  },
++  "silu_and_mul": {
++    "implementations": [
++      0
++    ]
++  },
++  "softmax": {
++    "implementations": [
++      0
++    ]
++  },
++  "sum": {
++    "public_api_only": true
++  },
++  "take": {
++    "public_api_only": true
++  },
++  "top_k_top_p_sampling_from_logits": {
++    "implementations": [
++      0
++    ]
++  },
++  "topk_sigmoid": {
++    "public_api_only": true
++  },
++  "topk_softmax": {
++    "implementations": [
++      0
++    ]
++  },
++  "trans_matmul_weight_nz": {
++    "public_api_only": true
++  },
++  "tril": {
++    "public_api_only": true
++  },
++  "triu": {
++    "public_api_only": true
++  },
++  "upsample_bicubic2d": {
++    "public_api_only": true
++  },
++  "upsample_bilinear2d": {
++    "public_api_only": true
++  },
++  "w4_marlin_gemm": {
++    "public_api_only": true
++  },
++  "w4_marlin_parameters": {
++    "public_api_only": true
++  },
++  "w4_marlin_repack": {
++    "public_api_only": true
++  }
++}
+diff --git a/tests/iluvatar/prefill-ab.py b/tests/iluvatar/prefill-ab.py
+new file mode 100644
+index 0000000..099b9d3
+--- /dev/null
++++ b/tests/iluvatar/prefill-ab.py
+@@ -0,0 +1,36 @@
++import json,sys,os
++from pathlib import Path
++import torch
++from torch.nn import functional as F
++import iluvatar_op_ab
++from attention_common import native,timing
++def setup(lengths,dt,suffix,packed):
++    total=sum(lengths); B=len(lengths);pages=(max(lengths)+255)//256
++    q=(torch.randn((total,36 if packed else 28,128),device="cuda",dtype=dt)*.25)[:,:28,:]
++    k,v=[torch.randn((B*pages,256,4,128),device='cuda',dtype=dt)*.25 for _ in range(2)]
++    tab=torch.randperm(B*pages,device='cuda',dtype=torch.int32).view(B,pages)
++    cu=torch.tensor([0]+list(__import__('itertools').accumulate(lengths)),device='cuda',dtype=torch.int32)
++    out=torch.empty_like(q);out0=torch.empty_like(q)
++    stream=torch.cuda.current_stream().cuda_stream
++    owners=[q,k,v,cu,tab,out]
++    for disabled in (False,True,False):
++        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"]=str(int(disabled))
++        name=iluvatar_op_ab.bind("prefill",owners,-1,stream,False,"",True)()
++        if not name.endswith(f"Lm{0 if disabled else 9}EEE"):raise AssertionError(name)
++        iluvatar_op_ab.bind("prefill",owners,-1,stream,False,"",False)()
++    run=iluvatar_op_ab.bind("prefill",owners,9,stream,False,"",False)
++    ref=[]
++    for i,n in enumerate(lengths):
++        a,b=[x[tab[i].long()].reshape(-1,4,128)[:n].repeat_interleave(7,1).transpose(0,1).cpu().float() for x in (k,v)]
++        ref.append(F.scaled_dot_product_attention(q[sum(lengths[:i]):sum(lengths[:i+1])].transpose(0,1).cpu().float(),a,b,is_causal=True).transpose(0,1))
++    return run,native('prefill',[q,k,v,cu,tab,out0]),out,out0,torch.cat(ref).cuda()
++rows=[]
++for dt,suffix in ((torch.bfloat16,'bf16'),(torch.float16,'fp16')):
++    for lengths in ([702],[38,400,264]):
++        pairs=[setup(lengths,dt,suffix,packed) for packed in (False,True) for _ in range(2)]
++        for trial,(f,g,out,out0,ref) in enumerate(pairs):
++            out.fill_(float('nan')); f();g()
++            row=dict(q_pitch=4608 if trial>=2 else 3584,dtype=suffix,lengths=lengths,err=(out.float()-ref).abs().max().item(),native_err=(out0.float()-ref).abs().max().item(),nt=timing(f),native=timing(g))
++            assert row["err"] < (0.006 if dt==torch.bfloat16 else 0.001) and row["nt"]["ms"] < row["native"]["ms"],row
++            rows.append(row);print(row,flush=True)
++            Path(sys.argv[1]).write_text(json.dumps(rows,indent=2,allow_nan=False))
+diff --git a/tests/iluvatar/run.sh b/tests/iluvatar/run.sh
+new file mode 100644
+index 0000000..d314732
+--- /dev/null
++++ b/tests/iluvatar/run.sh
+@@ -0,0 +1,18 @@
++#!/usr/bin/env bash
++# Source env.sh from the BI-V150 setup before invoking this suite.
++set -euo pipefail
++here=$(cd "$(dirname "$0")" && pwd)
++out=${1:?supply a build/results directory}
++mkdir -p "$out"
++out=$(cd "$out" && pwd)
++flags=(-std=c++17 -O2 -shared -fPIC -D_GLIBCXX_USE_CXX11_ABI=0 -I"$CUDA_HOME/include"
++       -I"$PYBIND11_INCLUDE" -I"$PYTHON_INCLUDE_DIR" -I"$INFINI_ROOT/include")
++g++ "${flags[@]}" "$here/operator-ab.cpp" -L"$INFINI_ROOT/lib" -linfiniops -linfinirt -o "$out/iluvatar_op_ab.so"
++export PYTHONPATH="$out:${PYTHONPATH:-}"
++unset INFINI_OPS_DISABLE_NINETOOTHED
++python "$here/guard-check.py" "$out/guards.json"
++python "$here/accepted-ab.py" "$out/accepted.json"
++
++for test in prefill-ab decode-ab vision-ab; do
++    python "$here/$test.py" "$out/$test.json"
++done
+diff --git a/tests/iluvatar/vision-ab.py b/tests/iluvatar/vision-ab.py
+new file mode 100644
+index 0000000..7646463
+--- /dev/null
++++ b/tests/iluvatar/vision-ab.py
+@@ -0,0 +1,46 @@
++"""Compare the dense provider with the model's unfused attention path."""
++import json
++import sys
++from pathlib import Path
++import torch
++from torch.nn import functional as F
++import iluvatar_op_ab
++from attention_common import native, timing
++
++def setup(dtype,seq):
++    packed=torch.randn((10,seq,3,16,72),device="cuda",dtype=dtype)*0.25
++    q,k,v=packed.unbind(2)
++    out=torch.empty(q.shape,device=q.device,dtype=dtype)
++    args=[q,k,v,out]
++    stream=torch.cuda.current_stream().cuda_stream
++    launch=iluvatar_op_ab.bind("vision",args,9,stream,False,"",False)
++    ref=torch.cat([F.scaled_dot_product_attention(*(a[b:b+1].transpose(1,2).cpu().float() for a in (q,k,v))).transpose(1,2) for b in range(10)]).cuda()
++    qt,kt,vt=[a.transpose(1,2).contiguous().view(160,seq,72) for a in (q,k,v)]
++    logits=torch.empty((160,seq,seq),device=q.device,dtype=dtype)
++    result=torch.empty_like(qt)
++    f=native("gemm",[qt,kt.transpose(-1,-2),logits],"scaled")
++    s=native("softmax",[logits])
++    g=native("gemm",[logits,vt,result])
++    def unfused():
++        for a,b in zip((q,k,v),(qt,kt,vt)):
++            b.view(10,16,seq,72).copy_(a.transpose(1,2))
++        f()
++        s()
++        g()
++        out.copy_(result.view(10,16,seq,72).transpose(1,2))
++    return args, ref, launch, unfused
++
++rows=[]
++for dtype in (torch.bfloat16,torch.float16):
++    trials=[setup(dtype,seq) for seq in (512,1024,1026) for _ in range(2)]
++    for args,ref,slot9,slot0 in trials:
++        row={"dtype":str(dtype),"length":args[0].shape[1],"stride":args[0].stride(),"address":args[0].data_ptr()}
++        for key,fn in (("native_unfused",slot0),("slot9",slot9)):
++            args[-1].fill_(float("nan"))
++            fn()
++            error=(args[-1].float()-ref).abs().max().item()
++            row[key]={"max_abs":error,**timing(fn)}
++        assert row["slot9"]["max_abs"]<0.001 and row["slot9"]["ms"]<row["native_unfused"]["ms"],row
++        rows.append(row)
++        print(row,flush=True)
++        Path(sys.argv[1]).write_text(json.dumps(rows,indent=2,allow_nan=False))

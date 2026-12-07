@@ -1,0 +1,58 @@
+diff --git a/csrc/engine/infer_engine.cpp b/csrc/engine/infer_engine.cpp
+index b2243ef..b5f361e 100644
+--- a/csrc/engine/infer_engine.cpp
++++ b/csrc/engine/infer_engine.cpp
+@@ -414,6 +414,17 @@ InferEngine::Input::to_model_input(
+                          && total_sequence_lengths.has_value()
+                          && input_ids.value()->numel()
+                                 != total_sequence_lengths.value()->numel();
++    if (!is_prefill && !logical_kv_upper_bound && device.type() == infinilm::runtime::Device::Type::kIluvatar &&
++        total_sequence_lengths && *total_sequence_lengths) {
++        const auto &lengths = *total_sequence_lengths;
++        if (lengths->device().type() == infinilm::runtime::Device::Type::kCpu &&
++            lengths->dtype() == infinilm::runtime::DataType::kInt32 && lengths->ndim() == 1 &&
++            lengths->size(0) && lengths->strides()[0] == 1) {
++            const auto *values = reinterpret_cast<const int32_t *>(lengths->data());
++            const auto maximum = *std::max_element(values, values + lengths->size(0));
++            if (maximum > 0) logical_kv_upper_bound = static_cast<size_t>(maximum);
++        }
++    }
+     const size_t max_query_length = is_prefill ? max_length_from_offsets(input_offsets, "input_offsets") : 0;
+     const size_t max_sequence_length = is_prefill ? max_length_from_offsets(cu_seqlens, "cu_seqlens") : 0;
+ 
+diff --git a/csrc/models/minicpmv/siglip_vision.cpp b/csrc/models/minicpmv/siglip_vision.cpp
+index 97b66f8..621ec24 100644
+--- a/csrc/models/minicpmv/siglip_vision.cpp
++++ b/csrc/models/minicpmv/siglip_vision.cpp
+@@ -11,6 +11,9 @@
+ #include <exception>
+ #include <memory>
+ 
++#include <algorithm>
++#include <cstdlib>
++#include <string_view>
+ #include <cmath>
+ #include <cstring>
+ #include <limits>
+@@ -217,7 +220,20 @@ infinilm::runtime::Tensor SiglipAttention::forward(infinilm::runtime::Runtime &r
+     auto k = qkv->narrow({{2, num_heads_, num_heads_}});
+     auto v = qkv->narrow({{2, num_heads_ * 2, num_heads_}});
+ 
+-    if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++    const auto device = runtime.device().type();
++    const bool iluvatar = device == infini::ops::Device::Type::kIluvatar;
++    const auto use_iluvatar_dense = [&] {
++        if (!iluvatar || attention_mask || batch_size != 10 || (seq_len != 512 && seq_len != 1024 && seq_len != 1026) ||
++            num_heads_ != 16 || head_dim_ != 72) return false;
++        const auto disabled = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++        if (disabled && std::string_view(disabled) == "1") return false;
++        if (q->dtype() != infini::ops::DataType::kBFloat16 &&
++            q->dtype() != infini::ops::DataType::kFloat16) return false;
++        const auto indices = infini::ops::FlashAttnWithKvcache::active_implementation_indices(device);
++        return std::find(indices.begin(), indices.end(), 9) != indices.end();
++    };
++    if ((!iluvatar && attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) ||
++        use_iluvatar_dense()) {
+         const infinilm::runtime::Tensor mha_query = q;
+         const infinilm::runtime::Tensor mha_key = k;
+         const infinilm::runtime::Tensor mha_value = v;

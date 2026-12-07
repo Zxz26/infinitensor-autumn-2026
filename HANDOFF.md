@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-07（北京时间）
-> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已通过主控最终交叉审计，已封板。沐曦终版指纹见 §3.8。天垓 150 原生基线见 §3.9，Stage 2A 独立原型实测见 §3.10。
+> **当前状态**：昇腾 910B2 与沐曦 C500 已封板。天垓 150 已完成 Stage 2B-1 三仓接入和 64-token 冒烟，待主控审阅。原生基线见 §3.9，首轮端到端数据见 §3.11。
 
 ---
 
@@ -10,7 +10,7 @@
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
-| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 2A 已实测，待审阅** | 原生基线 §3.9；动态 AOT、算子对照与精度 §3.10 |
+| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 2B-1 已实测，待审阅** | 原生基线 §3.9，独立原型 §3.10，三仓接入、严格消融与正确性 §3.11 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | 待启动 | 目录已预建 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
@@ -301,6 +301,27 @@ Split-KV 按物理页保存一份标量 LSE，各 head 的状态沿通道仅写�
 | RotaryEmbedding | 1 token，28Q / 4KV，D=128 | 1.46× | 0 |
 
 生产库指纹与 §3.9 一致。原型止于微基准；完整 JSON 含各候选 tile、逐轮计时、双参考误差、C++ 链接依赖与二进制指纹。[实测数据](platforms/iluvatar/results/stage2a-proto-iluvatar.json) · [一键复现](scripts/iluvatar/run-stage2a.sh)
+
+### 3.11 天数智芯 Stage 2B-1 · Corex Triton AOT 与首轮 64-token 验证
+
+同卡、同权重、同一 radar 图文请求，Paged KV 64×256，关闭前缀缓存与 Graph，固定输出 64 token。下表取 1 次热身后 3 次重复的中位数。两个进程的安装件、LM 打包件和运行映射 SHA-256 均为 `ca5d45517e7eaf704cc48e8428bcea8b88ff47c7ae632a6e22ab8b436d81d047`。
+
+| 派发 | 总耗时 ms | TTFT ms | TPOT ms | Decode tok/s |
+| --- | ---: | ---: | ---: | ---: |
+| NT_OFF | 5064.71 | 2427.93 | 37.70 | 26.53 |
+| NT_ON | 3239.65 | 952.67 | 32.33 | 30.93 |
+
+| BF16 独立调用，GPU Event | 原生 ms | slot 9 ms | 最大绝对误差（CPU FP32） |
+| --- | ---: | ---: | ---: |
+| 分页因果 Prefill，702 token，Q 行距 4608 | 13.6543 | 0.5283 | 0.00230 |
+| Split-KV Decode，B=1、L=702 | 0.7249 | 0.0581 | 0.000097 |
+| SigLIP 视觉 FA，10×1026×16×72 | 21.3042 | 13.5983 | 0.000147 |
+
+分页核在设备侧按 tile 读标量页号。Prefill 采用 64×64、因果上界与动态 Q 行距。Decode 采用四路 Split-KV，每个 head、每个 split 写一份 LSE，worker 按上下文和流复用暂存区。双 dtype、双地址回归覆盖乱序页表、异长 batch 和原位变化的有效长度。Decode 派发范围为 B∈{1,2,4}、逻辑长度上界 702–1500。38 token 回退原生。图文路径上，残差 Add、FusedAddRmsNorm、SiluAndMul、1152 维 LayerNorm 与 Prefill RoPE 同样保留原生。
+
+Kineto 的 NT_OFF 全段九齿调用为 0。NT_ON 的 Prefill 命中卷积 1、视觉 FA / 广播 Add / Gelu 各 27、分页 FA 28、LayerNorm 1 次。三个 Decode 步中，Split、Merge、RoPE 各命中 28 次/步，开关两侧均为 10 次流同步/步。Corex Triton 3.2 AOT 的 4 项 Release 测试通过，覆盖纯 C++ 并发首用、动态步长及启动契约。对同卡 BF16 PyTorch，图文 128 步 teacher-forced argmax 与 sampler 各匹配 127 步，最小余弦 0.999038，自由贪心首次分歧 step 61；纯文本各匹配 64/64，最小余弦 0.999607。两例 logits 全部有限。
+
+结果 JSON 的 SHA-256 为 `69010364ea99616f3a601254514b3c836c4cc51e83a328b48906d5293c603053`，内含逐样本计时、token IDs、Kineto 计数与三补丁指纹。复现时使用 Ops 补丁内的 `tests/iluvatar/ops.json` 构建及 `tests/iluvatar/run.sh` 回归。[实测结果](platforms/iluvatar/results/stage2b1-smoke-iluvatar.json) · [NineToothed](platforms/iluvatar/patches/ninetoothed-iluvatar-triton-aot.patch) · [InfiniOps](platforms/iluvatar/patches/infiniops-iluvatar-full.patch) · [InfiniLM](platforms/iluvatar/patches/infinilm-iluvatar-minicpmv-opt.patch)
 
 ## 4. 遗留问题与待确认项
 
