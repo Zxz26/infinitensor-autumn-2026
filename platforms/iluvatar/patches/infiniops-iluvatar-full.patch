@@ -224,10 +224,10 @@ index ba7c45b..c499ff6 100644
    ~CudaArgmax() override {
 diff --git a/src/ninetoothed/iluvatar/add.h b/src/ninetoothed/iluvatar/add.h
 new file mode 100644
-index 0000000..fd0c33c
+index 0000000..20ab51b
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/add.h
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,29 @@
 +#pragma once
 +#include "base/add.h"
 +#include "ninetoothed/iluvatar/views.hpp"
@@ -242,7 +242,8 @@ index 0000000..fd0c33c
 +    using namespace iluvatar_nt;
 +    return alpha == 1.0 && x.ndim() > 0 && compatible(x, y) &&
 +           compatible(x, out) && x.shape() == out.shape() && vector(x, y) &&
-+           dim(x, -1) == 4304 && count(x) / 4304 == 10260;
++           dim(x, -1) % 16 == 0 && dim(x, -1) >= 1152 &&
++           count(x) >= 1179648 && count(x) <= 2147475456;
 +  }
 +  static bool supports(Tensor x, Tensor y, Tensor out) {
 +    return supports(x, y, 1.0, out);
@@ -304,10 +305,10 @@ index 0000000..ba2e96f
 +    return rows
 diff --git a/src/ninetoothed/iluvatar/convolution.h b/src/ninetoothed/iluvatar/convolution.h
 new file mode 100644
-index 0000000..c5f3cba
+index 0000000..5981a08
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/convolution.h
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,60 @@
 +#pragma once
 +#include "base/convolution.h"
 +#include "ninetoothed/iluvatar/views.hpp"
@@ -331,10 +332,7 @@ index 0000000..c5f3cba
 +        outpad != pad || dilation != std::vector<int64_t>{1, 1})
 +      return false;
 +    auto kh = dim(w, 2), kw = dim(w, 3);
-+    return dim(x, 0) == 10 &&
-+           ((dim(x, 2) == 14 && dim(x, 3) == 14364) ||
-+            (dim(x, 2) == 448 && dim(x, 3) == 448)) &&
-+           dim(x, 1) == 3 && kh == 14 && kw == 14 && dim(w, 0) == 1152 &&
++    return dim(x, 0) >= 1 && dim(x, 1) * kh * kw >= 72 &&
 +           stride[0] == kh && stride[1] == kw && dim(x, 2) % kh == 0 &&
 +           dim(x, 3) % kw == 0 && dim(x, 1) == dim(w, 1) &&
 +           dim(out, 0) == dim(x, 0) && dim(out, 1) == dim(w, 0) &&
@@ -364,8 +362,7 @@ index 0000000..c5f3cba
 +    if (bias)
 +      run(aligned ? nt_iluvatar_conv_aligned_bf16 : nt_iluvatar_conv_bf16,
 +          aligned ? nt_iluvatar_conv_aligned_fp16 : nt_iluvatar_conv_fp16, x,
-+          grid, stream_,
-+          {patch, filt, Arg{bias->data(), {oc, rows}, {1, 0}}, dst});
++          grid, stream_, {patch, filt, Arg{bias->data(), {oc, rows}, {1, 0}}, Arg{&oc}, dst});
 +    else
 +      run(nt_iluvatar_conv_plain_bf16, nt_iluvatar_conv_plain_fp16, x, grid,
 +          stream_, {patch, filt, dst});
@@ -485,10 +482,10 @@ index 0000000..cbc1fba
 +    out=(y0*w0+y1*w1+y2*w2+y3*w3)/(w0+w1+w2+w3)
 diff --git a/src/ninetoothed/iluvatar/flash_attn_varlen_func.h b/src/ninetoothed/iluvatar/flash_attn_varlen_func.h
 new file mode 100644
-index 0000000..7035ffa
+index 0000000..f9804e7
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/flash_attn_varlen_func.h
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,75 @@
 +#pragma once
 +#include <cmath>
 +
@@ -522,9 +519,10 @@ index 0000000..7035ffa
 +           k.size(2) == 4 && k.size(3) == 128 && q.stride(2) == 1 &&
 +           q.stride(1) == 128 && (q.stride(0) == 3584 || q.stride(0) == 4608) &&
 +           k.IsContiguous() && v.IsContiguous() && out.IsContiguous() &&
++           cu_seqlens_q.IsContiguous() && cu_seqlens_k.IsContiguous() &&
 +           block_table->IsContiguous() &&
 +           block_table->size(0) + 1 == cu_seqlens_q.size(0) &&
-+           q.size(0) >= 64 && q.size(0) <= 1500 && max_seqlen_k > 0 &&
++           q.size(0) >= 64 && q.size(0) <= 4096 && max_seqlen_k > 0 &&
 +           (!softmax_scale ||
 +            std::abs(*softmax_scale - 1 / std::sqrt(128.)) < 1e-8);
 +  }
@@ -565,12 +563,13 @@ index 0000000..7035ffa
 +}  // namespace infini::ops
 diff --git a/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h b/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h
 new file mode 100644
-index 0000000..76bbc1d
+index 0000000..04d13ed
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,198 @@
 +#pragma once
 +#include <cmath>
++#include <stdexcept>
 +
 +#include "base/flash_attn_with_kvcache.h"
 +#include "ninetoothed/iluvatar/views.hpp"
@@ -645,11 +644,12 @@ index 0000000..76bbc1d
 +             k_cache.size(1) == 256 && k_cache.size(2) == 4 &&
 +             k_cache.size(3) == 128 && k_cache.shape() == v_cache.shape() &&
 +             q.stride(3) == 1 && q.stride(2) == 128 &&
-+             (q.stride(0) == 3584 || q.stride(0) == 4608) &&
++             (q.size(0) == 1 || q.stride(0) >= 3584) &&
 +             k_cache.IsContiguous() && v_cache.IsContiguous() &&
++             block_table->IsContiguous() && cache_seqlens->IsContiguous() &&
 +             out.stride(3) == 1 && out.stride(2) == 128 &&
-+             (out.size(0) == 1 || out.stride(0) == 3584) && bound >= 702 &&
-+             bound <= 1500 && causal && !k && !v && !rotary_cos &&
++             (out.size(0) == 1 || out.stride(0) == 3584) && bound >= 128 &&
++             bound <= 4096 && causal && !k && !v && !rotary_cos &&
 +             !rotary_sin && !cache_batch_idx && !cache_leftpad &&
 +             !alibi_slopes && window_size == std::vector<int64_t>{-1, -1} &&
 +             softcap == 0 && num_splits == 0 && !return_softmax_lse &&
@@ -664,8 +664,7 @@ index 0000000..76bbc1d
 +           num_splits == 0 && !return_softmax_lse && !softmax_lse &&
 +           q.shape() == k_cache.shape() && q.shape() == v_cache.shape() &&
 +           q.shape() == out.shape() && q.size(2) == 16 && q.size(3) == 72 &&
-+           q.size(0) == 10 &&
-+           (q.size(1) == 512 || q.size(1) == 1024 || q.size(1) == 1026) &&
++           q.size(0) >= 1 && q.size(1) >= 256 &&
 +           q.stride(1) == 3456 && k_cache.stride(1) == 3456 &&
 +           v_cache.stride(1) == 3456 && out.stride(1) == 1152 &&
 +           (!softmax_scale ||
@@ -690,8 +689,11 @@ index 0000000..76bbc1d
 +                  std::optional<Tensor> softmax_lse) const override {
 +    using namespace iluvatar_nt;
 +    if (block_table) {
-+      const int64_t b = dim(q, 0), programs = b * 16,
-+                    pitch = dim(*block_table, 1);
++      const int64_t b = dim(q, 0);
++      if (b <= 0 || b > 4)
++        throw std::invalid_argument(
++            "iluvatar paged decode supports batch size 1..4");
++      const int64_t programs = b * 16, pitch = dim(*block_table, 1);
 +      const int64_t q_pitch = q.stride(0);
 +      auto* partial = scratch(stream_);
 +      auto* stats = partial + programs * 7 * 128;
@@ -723,8 +725,12 @@ index 0000000..76bbc1d
 + private:
 +  static float* scratch(void* stream) {
 +    using namespace ::ninetoothed::iluvatar;
-+    CUcontext context;
++    CUcontext context = nullptr;
 +    check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++    if (!context) {
++      check(cudaFree(0), "init primary context");
++      check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++    }
 +    struct Allocation {
 +      float* ptr{};
 +      CUcontext ctx{};
@@ -761,7 +767,7 @@ index 0000000..76bbc1d
 +}  // namespace infini::ops
 diff --git a/src/ninetoothed/iluvatar/gelu.h b/src/ninetoothed/iluvatar/gelu.h
 new file mode 100644
-index 0000000..a512683
+index 0000000..19ca837
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/gelu.h
 @@ -0,0 +1,22 @@
@@ -777,8 +783,8 @@ index 0000000..a512683
 +  using Gelu::operator();
 +  static bool supports(Tensor x, const std::string mode, Tensor out) {
 +    using namespace iluvatar_nt;
-+    return x.ndim() > 0 && dim(x, -1) == 4304 && count(x) == 10260LL * 4304 &&
-+           compatible(x, out) && x.shape() == out.shape() && mode == "none";
++    return x.ndim() > 0 && count(x) >= 131072 && compatible(x, out) &&
++           x.shape() == out.shape() && mode == "none";
 +  }
 +  void operator()(Tensor x, const std::string mode, Tensor out) const override {
 +    using namespace iluvatar_nt;
@@ -789,7 +795,7 @@ index 0000000..a512683
 +}  // namespace infini::ops
 diff --git a/src/ninetoothed/iluvatar/generate.py b/src/ninetoothed/iluvatar/generate.py
 new file mode 100644
-index 0000000..a31b534
+index 0000000..bff9ba1
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/generate.py
 @@ -0,0 +1,120 @@
@@ -825,8 +831,8 @@ index 0000000..a31b534
 +    "gelu": ((1,),) * 2,
 +    "vision": ((None,None,None,1),)*3 + ((),(None,None,None,1)),
 +    "layer": NORMALIZE,
-+    "conv": (PATCH, FILTER, (1,0), OUTPUT),
-+    "conv_aligned": (PATCH, FILTER, (1,0), OUTPUT), "conv_plain": (PATCH, FILTER, OUTPUT),
++    "conv": (PATCH, FILTER, (1, 0), (), OUTPUT),
++    "conv_aligned": (PATCH, FILTER, (1, 0), (), OUTPUT), "conv_plain": (PATCH, FILTER, OUTPUT),
 +}
 +
 +
@@ -836,11 +842,11 @@ index 0000000..a31b534
 +    "bias_aligned": {(0,"sizes",1):16, (1,"sizes",1):16, (2,"sizes",1):16,
 +                     (0,"strides",0):16, (2,"strides",0):16},
 +    "conv_aligned": {(0,"sizes",1):16, (0,"sizes",2):16,
-+                     (3,"sizes",1):16, (3,"sizes",2):16, (3,"sizes",3):16,
++                     (4,"sizes",1):16, (4,"sizes",2):16, (4,"sizes",3):16,
 +
 +                     (0,"strides",0):16, (0,"strides",1):16,
 +                     (0,"strides",3):16, (0,"strides",4):16,
-+                     (3,"strides",0):16, (3,"strides",1):16, (3,"strides",3):16},
++                     (4,"strides",0):16, (4,"strides",1):16, (4,"strides",3):16},
 +}
 +
 +
@@ -915,10 +921,10 @@ index 0000000..a31b534
 +    generate(parser.parse_args().output)
 diff --git a/src/ninetoothed/iluvatar/kernels.py b/src/ninetoothed/iluvatar/kernels.py
 new file mode 100644
-index 0000000..1ffd462
+index 0000000..dd0e7a4
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/kernels.py
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,122 @@
 +"""NineToothed arrangements for contiguous Iluvatar inference operators."""
 +from functools import partial
 +
@@ -953,21 +959,22 @@ index 0000000..1ffd462
 +    out = delta * ntl.rsqrt(var + eps)[:, None] * weight.to(ntl.float32) + bias.to(ntl.float32)
 +
 +
-+def patch_layout(x, w, bias, out, depth=16):
++def patch_layout(x, w, bias, oc, out, depth=16):
 +    result = out.flatten(end_dim=3).permute((1, 0)).tile((64, 64))
 +    patch = x.flatten(end_dim=3).flatten(start_dim=1).permute((1, 0))
 +    a = w.permute((1, 0)).tile((64, depth)).tile((1, -1)).expand((-1, result.shape[1]))
 +    a.dtype = a.dtype.squeeze(0)
 +    b = patch.tile((depth, 64)).tile((-1, 1)).expand((result.shape[0], -1))
 +    b.dtype = b.dtype.squeeze(1)
-+    return b, a, bias.tile((64,64)), result
++    return b, a, bias.tile((64, 64)), oc, result
 +
 +
-+def conv(patch, weight, bias, out):
++def conv(patch, weight, bias, oc, out):
 +    acc = ntl.zeros(out.shape, dtype=ntl.float32)
 +    for j in range(weight.shape[0]):
 +        acc += ntl.dot(weight[j], patch[j])
-+    out = acc + ntl.load(bias.source.data_ptr() + bias.offsets(0)).to(ntl.float32)[:, None]
++    off = ntl.minimum(bias.offsets(0), oc - 1)
++    out = acc + ntl.load(bias.source.data_ptr() + off).to(ntl.float32)[:, None]
 +
 +
 +def conv_plain(patch, weight, out):
@@ -978,7 +985,7 @@ index 0000000..1ffd462
 +
 +
 +def plain_layout(x, w, out):
-+    b, a, _, result = patch_layout(x, w, w, out)
++    b, a, _, _, result = patch_layout(x, w, w, w, out)
 +    return b, a, result
 +
 +
@@ -993,8 +1000,8 @@ index 0000000..1ffd462
 +    yield "bias_aligned", flat_tiles, add, [t(2) for _ in range(3)], 2048
 +    yield "gelu", tiled((1024,)), gelu, [t(1), t(1)], 1024
 +    yield "layer", tiled((1, 4096)), layer, [t(2),t(2),t(2),width(),eps(),t(2)], 4096
-+    yield "conv", patch_layout, conv, [t(6), t(2), t(2), t(4)], 256
-+    yield "conv_aligned", partial(patch_layout, depth=16), conv, [t(6), t(2), t(2), t(4)], 256
++    yield "conv", patch_layout, conv, [t(6), t(2), t(2), width(), t(4)], 256
++    yield "conv_aligned", partial(patch_layout, depth=16), conv, [t(6), t(2), t(2), width(), t(4)], 256
 +    yield "conv_plain", plain_layout, conv_plain, [t(6), t(2), t(4)], 256
 +
 +def layout(q,k,v,length,o,m,n):
@@ -1042,10 +1049,10 @@ index 0000000..1ffd462
 +    o=acc/den[:,None]
 diff --git a/src/ninetoothed/iluvatar/layer_norm.h b/src/ninetoothed/iluvatar/layer_norm.h
 new file mode 100644
-index 0000000..528cc4a
+index 0000000..f2e88bd
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/layer_norm.h
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,35 @@
 +#pragma once
 +#include "base/layer_norm.h"
 +#include "ninetoothed/iluvatar/views.hpp"
@@ -1060,9 +1067,12 @@ index 0000000..528cc4a
 +                       const std::optional<Tensor> bias, float eps,
 +                       Tensor out) {
 +    using namespace iluvatar_nt;
-+    return x.ndim() > 0 && (dim(x, -1) == 3584 && count(x) / 3584 == 64) &&
-+           compatible(x, out) && x.shape() == out.shape() &&
-+           vector(x, weight) && bias && vector(x, *bias);
++    if (x.ndim() == 0) return false;
++    const auto n = dim(x, -1);
++    const auto m = count(x) / n;
++    return n == 3584 && m >= 32 && m <= 192 && compatible(x, out) &&
++           x.shape() == out.shape() && vector(x, weight) && bias &&
++           vector(x, *bias);
 +  }
 +  void operator()(Tensor x, Tensor weight, const std::optional<Tensor> bias,
 +                  float eps, Tensor out) const override {
@@ -1177,55 +1187,68 @@ index 0000000..3230004
 +    out=acc/ntl.maximum(den,1e-20)[:,None]
 diff --git a/src/ninetoothed/iluvatar/rope_codegen.py b/src/ninetoothed/iluvatar/rope_codegen.py
 new file mode 100644
-index 0000000..bfa4c64
+index 0000000..7a9177e
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/rope_codegen.py
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,25 @@
 +import ninetoothed as nt
 +from ninetoothed.compiler import lower
 +from ninetoothed.backends.materializers import iluvatar_aot as aot
 +import rope_recipe as r
++
++
 +def generate(path):
-+    rows=[]
-+    for dt,suffix in ((nt.bfloat16,'bf16'),(nt.float16,'fp16')):
-+        shared=nt.Tensor(1).shape[0]
-+        t=lambda dtype:nt.Tensor(shape=(shared,64),dtype=dtype,other=0)
-+        args=[t(dt),t(dt),t(dt),t(nt.int64),nt.Tensor(0,dtype=nt.int64),t(dt),t(dt)]
-+        name='nt_iluvatar_rope_'+suffix
-+        a=lower(r.layout,r.apply,args,backend="triton",kernel_name=name,max_num_configs=1)
-+        aot.export_iluvatar(a,path,block=64,const_strides={(i,1):1 for i in (0,1,5,6)},num_stages=1)
++    rows = []
++    for dt, suffix in ((nt.bfloat16, "bf16"), (nt.float16, "fp16")):
++        tokens = nt.Tensor(1).shape[0]
++        heads = nt.Tensor(1).shape[0]
++        t = lambda dtype: nt.Tensor(shape=(tokens, heads, 64), dtype=dtype, other=0)
++        args = [t(dt), t(dt), t(dt), t(nt.int64), nt.Tensor(0, dtype=nt.int64), t(dt), t(dt)]
++        name = "nt_iluvatar_rope_" + suffix
++        a = lower(r.layout, r.apply, args, backend="triton", kernel_name=name, max_num_configs=1)
++        aot.export_iluvatar(
++            a,
++            path,
++            block=64,
++            const_strides={(i, 2): 1 for i in (0, 1, 5, 6)},
++            constexpr_params={(i, "strides", 1): 128 for i in (0, 1, 5, 6)},
++            num_stages=1,
++        )
 +        rows.append(name)
 +    return rows
 diff --git a/src/ninetoothed/iluvatar/rope_recipe.py b/src/ninetoothed/iluvatar/rope_recipe.py
 new file mode 100644
-index 0000000..dcdf119
+index 0000000..815746c
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/rope_recipe.py
-@@ -0,0 +1,18 @@
-+from functools import partial
+@@ -0,0 +1,21 @@
 +import ninetoothed.language as ntl
-+def layout(a,b,cache,pos,h,out1,out2):
++
++
++def layout(a, b, cache, pos, h, out1, out2):
 +    def tiled(t):
-+        z=t.tile((1,64))
-+        z.dtype=z.dtype.squeeze(0)
++        z = t.tile((1, 1, 64))
++        z.dtype = z.dtype.squeeze((0, 1))
 +        return z
-+    return tiled(a),tiled(b),tiled(cache),tiled(pos),h,tiled(out1),tiled(out2)
-+def apply(a,b,cache,pos,heads,out1,out2):
-+    token=ntl.program_id(0)//heads
-+    p=ntl.load(pos.source.data_ptr()+token)
-+    j=ntl.arange(0,64)
-+    c=ntl.load(cache.source.data_ptr()+p*128+j).to(ntl.float32)
-+    s=ntl.load(cache.source.data_ptr()+p*128+j+64).to(ntl.float32)
-+    x=a.to(ntl.float32)
-+    y=b.to(ntl.float32)
-+    out1=x*c-y*s
-+    out2=y*c+x*s
++    return tiled(a), tiled(b), tiled(cache), tiled(pos), h, tiled(out1), tiled(out2)
++
++
++def apply(a, b, cache, pos, heads, out1, out2):
++    token = ntl.program_id(0) // heads
++    p = ntl.load(pos.source.data_ptr() + token)
++    j = ntl.arange(0, 64)
++    c = ntl.load(cache.source.data_ptr() + p * 128 + j).to(ntl.float32)
++    s = ntl.load(cache.source.data_ptr() + p * 128 + j + 64).to(ntl.float32)
++    x = a.to(ntl.float32)
++    y = b.to(ntl.float32)
++    out1 = x * c - y * s
++    out2 = y * c + x * s
 diff --git a/src/ninetoothed/iluvatar/rotary_embedding.h b/src/ninetoothed/iluvatar/rotary_embedding.h
 new file mode 100644
-index 0000000..5ebdd14
+index 0000000..99faed1
 --- /dev/null
 +++ b/src/ninetoothed/iluvatar/rotary_embedding.h
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,86 @@
 +#pragma once
 +#include "base/rotary_embedding.h"
 +#include "ninetoothed/iluvatar/views.hpp"
@@ -1242,8 +1265,9 @@ index 0000000..5ebdd14
 +                       int64_t head_size, bool neox, int64_t offset = 0,
 +                       bool inverse = false) {
 +    using namespace iluvatar_nt;
++    const auto tokens = static_cast<int64_t>(positions.numel());
 +    if (!neox || inverse || offset != 0 || head_size != 128 ||
-+        positions.ndim() != 1 || positions.numel() != 1 ||
++        positions.ndim() != 1 || tokens < 1 || tokens > 4 ||
 +        positions.dtype() != DataType::kInt64 ||
 +        positions.device() != query.device() || !positions.IsContiguous() ||
 +        cache.ndim() != 2 || cache.size(1) != 128 ||
@@ -1253,31 +1277,61 @@ index 0000000..5ebdd14
 +        !cache.IsContiguous() ||
 +        reinterpret_cast<uintptr_t>(query.data()) % 16 ||
 +        reinterpret_cast<uintptr_t>(cache.data()) % 16 || query.ndim() != 3 ||
-+        query.size(0) != 1 || query.size(2) != 128 || query.stride(1) != 128 ||
-+        query.stride(2) != 1)
++        dim(query, 0) != tokens || query.size(2) != 128 ||
++        query.stride(1) != 128 || query.stride(2) != 1 ||
++        (tokens > 1 && query.stride(0) < dim(query, 1) * 128))
 +      return false;
 +    if (!key) return query.size(1) == 32;
-+    return query.size(1) == 28 && compatible(query, *key) && key->ndim() == 3 &&
-+           key->size(0) == 1 && key->size(1) == 4 && key->size(2) == 128 &&
-+           key->stride(1) == 128 && key->stride(2) == 1;
++    if (query.size(1) != 28 || key->dtype() != query.dtype() ||
++        key->device() != query.device() ||
++        reinterpret_cast<uintptr_t>(key->data()) % 16 != 0 ||
++        key->ndim() != 3 || dim(*key, 0) != tokens || key->size(1) != 4 ||
++        key->size(2) != 128 || key->stride(1) != 128 || key->stride(2) != 1 ||
++        (tokens > 1 && key->stride(0) < dim(*key, 1) * 128))
++      return false;
++    // Require Q and K to be adjacent in a packed QKV buffer so both rotate in
++    // one single launch without per-launch overhead regression against slot 0.
++    const bool adjacent =
++        static_cast<const char*>(key->data()) ==
++            static_cast<const char*>(query.data()) +
++                dim(query, 1) * 128 * 2 &&
++        (tokens == 1 || key->stride(0) == query.stride(0));
++    return adjacent;
 +  }
 +  void operator()(Tensor positions, Tensor query, std::optional<Tensor> key,
 +                  Tensor cache, int64_t, bool, int64_t, bool) const override {
 +    using namespace iluvatar_nt;
-+    auto rotate = [&](const Tensor& x) {
-+      int64_t heads = dim(x, 1);
-+      auto a = matrix(x, heads, 64, 128), b = matrix(x, heads, 64, 128, 64);
-+      run(nt_iluvatar_rope_bf16, nt_iluvatar_rope_fp16, x, heads, stream_,
++    const int64_t tokens = dim(query, 0);
++    auto rotate = [&](const void* base, int64_t heads, int64_t pitch) {
++      Arg a{base, {tokens, heads, 64}, {pitch, 128, 1}};
++      Arg b{static_cast<const char*>(base) + 64 * 2,
++            {tokens, heads, 64},
++            {pitch, 128, 1}};
++      run(nt_iluvatar_rope_bf16, nt_iluvatar_rope_fp16, query,
++          static_cast<uint64_t>(tokens * heads), stream_,
 +          {a,
 +           b,
-+           {cache.data(), {heads, 64}, {0, 0}},
-+           {positions.data(), {heads, 64}, {0, 0}},
++           {cache.data(), {tokens, heads, 64}, {0, 0, 0}},
++           {positions.data(), {tokens, heads, 64}, {0, 0, 0}},
 +           {&heads},
 +           a,
 +           b});
 +    };
-+    rotate(query);
-+    if (key) rotate(*key);
++    if (key) {
++      const bool adjacent =
++          static_cast<const char*>(key->data()) ==
++              static_cast<const char*>(query.data()) +
++                  dim(query, 1) * 128 * 2 &&
++          (tokens == 1 || key->stride(0) == query.stride(0));
++      if (adjacent) {
++        rotate(query.data(), dim(query, 1) + dim(*key, 1), query.stride(0));
++        return;
++      }
++      rotate(query.data(), dim(query, 1), query.stride(0));
++      rotate(key->data(), dim(*key, 1), key->stride(0));
++      return;
++    }
++    rotate(query.data(), dim(query, 1), query.stride(0));
 +  }
 +};
 +}  // namespace infini::ops
@@ -1448,10 +1502,10 @@ index 4b19415..5a2a49c 100644
                                               Implementations{});
 diff --git a/tests/iluvatar/accepted-ab.py b/tests/iluvatar/accepted-ab.py
 new file mode 100644
-index 0000000..e5ff6b6
+index 0000000..f00b804
 --- /dev/null
 +++ b/tests/iluvatar/accepted-ab.py
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,34 @@
 +"""Time the admitted ranges against slot 0 on the shipping library."""
 +import importlib.util
 +import json
@@ -1459,25 +1513,31 @@ index 0000000..e5ff6b6
 +import sys
 +import torch
 +
-+root=Path(__file__).parent
-+spec=importlib.util.spec_from_file_location("operator_ab",root/"operator-ab.py")
-+ab=importlib.util.module_from_spec(spec)
++root = Path(__file__).parent
++spec = importlib.util.spec_from_file_location("operator_ab", root / "operator-ab.py")
++ab = importlib.util.module_from_spec(spec)
 +spec.loader.exec_module(ab)
-+cases={"rope":[(1,28),(1,32)],"conv":ab.CASES["conv"],"add":[(10260,4304,True)],"layer":[(64,3584)],"gelu":[(10260,4304,"none")]}
-+rows=[]
++cases = {
++    "rope": [(1, 28, True), (2, 28, True), (4, 28, True), (1, 32, True), (2, 32, True), (4, 32, True)],
++    "conv": ab.CASES["conv"],
++    "add": [(1024, 1152, True), (1024, 4304, True), (5120, 4304, True), (10260, 4304, True)],
++    "layer": [(32, 3584), (64, 3584), (128, 3584), (192, 3584)],
++    "gelu": [(32, 4304, "none"), (1024, 4304, "none"), (5120, 4304, "none"), (10260, 4304, "none")],
++}
++rows = []
 +with torch.inference_mode():
-+    for op,shapes in cases.items():
++    for op, shapes in cases.items():
 +        for shape in shapes:
-+            for dt in (torch.bfloat16,torch.float16):
++            for dt in (torch.bfloat16, torch.float16):
 +                torch.manual_seed(528)
-+                result=ab.measure(op,shape,dt)
++                result = ab.measure(op, shape, dt)
 +                if "median_ms" not in result:
-+                    raise AssertionError((op,shape,dt,result))
-+                rows.append(dict(op=op,shape=shape,dtype=str(dt),**result))
-+                Path(sys.argv[1]).write_text(json.dumps(rows,indent=2))
-+                print(op,shape,dt,result["median_ms"],flush=True)
++                    raise AssertionError((op, shape, dt, result))
++                rows.append(dict(op=op, shape=shape, dtype=str(dt), **result))
++                Path(sys.argv[1]).write_text(json.dumps(rows, indent=2))
++                print(op, shape, dt, result["median_ms"], flush=True)
 +
-+regressed=[(r["op"],r["shape"],r["dtype"]) for r in rows if r["median_ms"][1]>=r["median_ms"][0]]
++regressed = [(r["op"], r["shape"], r["dtype"]) for r in rows if r["median_ms"][1] >= r["median_ms"][0]]
 +if regressed:
 +    raise RuntimeError(f"slot 9 did not beat slot 0: {regressed}")
 diff --git a/tests/iluvatar/attention_common.py b/tests/iluvatar/attention_common.py
@@ -1509,71 +1569,81 @@ index 0000000..f8dd0c4
 +    return dict(ms=median(samples),samples_ms=samples)
 diff --git a/tests/iluvatar/decode-ab.py b/tests/iluvatar/decode-ab.py
 new file mode 100644
-index 0000000..67eb61d
+index 0000000..eb54ff0
 --- /dev/null
 +++ b/tests/iluvatar/decode-ab.py
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,65 @@
 +import json, os, sys
 +from pathlib import Path
 +import torch
 +from torch.nn import functional as F
 +import iluvatar_op_ab
 +from attention_common import timing
-+def trial(B,L,dt,suffix,owners):
-+    pages=(L+255)//256
-+    q=(torch.randn((B,1,36 if owners else 28,128),device="cuda",dtype=dt)*.25)[:,:,:28,:]
-+    k,v=[torch.randn((B*pages,256,4,128),device='cuda',dtype=dt)*.25 for _ in range(2)]
-+    table=torch.randperm(B*pages,device='cuda',dtype=torch.int32).view(B,pages)
-+    lens=torch.tensor([max(1,L-17*b) for b in range(B)],device='cuda',dtype=torch.int32)
-+    o=torch.empty_like(q)
-+    owners.append((q,k,v,table,lens,o))
-+    nout=torch.empty_like(q)
-+    stream=torch.cuda.current_stream().cuda_stream
-+    def bind(out,slot,inspect=False):
-+        return iluvatar_op_ab.bind("decode",[q,k,v,lens,table,out],slot,stream,False,str(L),inspect)
-+    baseline=bind(nout,0)
-+    expected=9 if L>=702 else 0
-+    selected=[]
-+    for disabled in (False,True,False):
-+        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"]=str(int(disabled))
-+        name=bind(o,-1,True)()
-+        slot=0 if disabled else expected
-+        if not name.endswith(f"Lm{slot}EEE"):raise AssertionError((name,slot))
-+        bind(o,-1)()
++
++
++def trial(B, L, dt, suffix, owners):
++    pages = (L + 255) // 256
++    q = (torch.randn((B, 1, 36 if owners else 28, 128), device="cuda", dtype=dt) * 0.25)[:, :, :28, :]
++    k, v = [torch.randn((B * pages, 256, 4, 128), device="cuda", dtype=dt) * 0.25 for _ in range(2)]
++    table = torch.randperm(B * pages, device="cuda", dtype=torch.int32).view(B, pages)
++    lens = torch.tensor([max(1, L - 17 * b) for b in range(B)], device="cuda", dtype=torch.int32)
++    o = torch.empty_like(q)
++    owners.append((q, k, v, table, lens, o))
++    nout = torch.empty_like(q)
++    stream = torch.cuda.current_stream().cuda_stream
++    def bind(out, slot, inspect=False):
++        return iluvatar_op_ab.bind("decode", [q, k, v, lens, table, out], slot, stream, False, str(L), inspect)
++    baseline = bind(nout, 0)
++    expected = 9 if L >= 128 else 0
++    selected = []
++    for disabled in (False, True, False):
++        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = str(int(disabled))
++        name = bind(o, -1, True)()
++        slot = 0 if disabled else expected
++        if not name.endswith(f"Lm{slot}EEE"):
++            raise AssertionError((name, slot))
++        bind(o, -1)()
 +        selected.append(slot)
-+    run=bind(o,-1)
++    run = bind(o, -1)
 +    def check():
-+        oo=[]
-+        for b,l in enumerate(lens.tolist()):
-+            kt,vt=[x[table[b].long()].reshape(-1,4,128)[:l].repeat_interleave(7,1).transpose(0,1).cpu().float() for x in (k,v)]
-+            oo.append(F.scaled_dot_product_attention(q[b].transpose(0,1).cpu().float(),kt,vt).transpose(0,1))
-+        ref=torch.stack(oo).cuda()
-+        o.fill_(float('nan'))
-+        run();baseline()
-+        return [(x.float()-ref).abs().max().item() for x in (o,nout)]
-+    err=check()
-+    times=[timing(f) for f in (run,baseline)]
-+    lens.copy_((lens-13).clamp_min(1))
-+    changed=check()
-+    if expected==9 and times[0]["ms"]>=times[1]["ms"]: raise AssertionError(times)
-+    if max(err+changed)> (0.005 if dt==torch.bfloat16 else 0.001): raise AssertionError(err)
-+    return dict(selected=selected,batch=B,length=L,dtype=suffix,errors=err,changed_errors=changed,address=q.data_ptr(),q_pitch=q.stride(0),timing=times)
-+rows=[]
-+for dtype,suffix in [(torch.bfloat16,'bf16'),(torch.float16,'fp16')]:
-+    for b in (1,2,4):
-+        for l in (38,702,1024,1500):
-+            owners=[]
++        oo = []
++        for b, l in enumerate(lens.tolist()):
++            kt, vt = [x[table[b].long()].reshape(-1, 4, 128)[:l].repeat_interleave(7, 1).transpose(0, 1).cpu().float() for x in (k, v)]
++            oo.append(F.scaled_dot_product_attention(q[b].transpose(0, 1).cpu().float(), kt, vt).transpose(0, 1))
++        ref = torch.stack(oo).cuda()
++        o.fill_(float("nan"))
++        run(); baseline()
++        return [(x.float() - ref).abs().max().item() for x in (o, nout)]
++    err = check()
++    times = [timing(f) for f in (run, baseline)]
++    lens.copy_((lens - 13).clamp_min(1))
++    changed = check()
++    if expected == 9 and times[0]["ms"] >= times[1]["ms"]:
++        raise AssertionError(times)
++    if max(err + changed) > (0.005 if dt == torch.bfloat16 else 0.001):
++        raise AssertionError(err)
++    return dict(selected=selected, batch=B, length=L, dtype=suffix, errors=err, changed_errors=changed,
++                address=q.data_ptr(), q_pitch=q.stride(0), timing=times)
++
++
++rows = []
++for dtype, suffix in [(torch.bfloat16, "bf16"), (torch.float16, "fp16")]:
++    for b in (1, 2, 4):
++        for l in (38, 64, 128, 256, 512, 702, 1024, 2048):
++            owners = []
 +            for address in range(2):
-+                row=trial(b,l,dtype,suffix,owners)
-+                if address and row["address"]==rows[-1]["address"]: raise AssertionError("address reused")
-+                rows.append(row);print(b,l,suffix,row['errors'],[x['ms'] for x in row['timing']],flush=True)
-+                Path(sys.argv[1]).write_text(json.dumps(rows,indent=2,allow_nan=False))
++                row = trial(b, l, dtype, suffix, owners)
++                if address and row["address"] == rows[-1]["address"]:
++                    raise AssertionError("address reused")
++                rows.append(row)
++                print(b, l, suffix, row["errors"], [round(x["ms"], 4) for x in row["timing"]], flush=True)
++                Path(sys.argv[1]).write_text(json.dumps(rows, indent=2, allow_nan=False))
 diff --git a/tests/iluvatar/guard-check.py b/tests/iluvatar/guard-check.py
 new file mode 100644
-index 0000000..ccc8801
+index 0000000..f5f67a8
 --- /dev/null
 +++ b/tests/iluvatar/guard-check.py
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,163 @@
 +"""Verify final guards, stable pointer rebinding, and strict same-process ablation."""
 +import argparse
 +import importlib.util
@@ -1584,77 +1654,159 @@ index 0000000..ccc8801
 +import torch
 +import iluvatar_op_ab
 +
-+CASES = {'add': [((10260, 4304, True), 9), ((10260, 1152, False), 0)],
-+ 'conv': [((10, 14, 14364, 1152, 14, 14, True), 9), ((2, 70, 112, 96, 14, 14, False), 0)],
-+ 'gelu': [((10260, 4304, 'none'), 9), ((10260, 4304, 'tanh'), 0)],
-+ 'layer': [((64, 3584), 9), ((10260, 1152), 0)],
-+ 'rms': [((4, 3584), 0)],
-+ 'rope': [((1, 28), 9),((1,32),9),((702,28),0)],
-+ 'silu': [((1, 18944), 0), ((702, 18944), 0)]}
++CASES = {
++    "add": [
++        ((1024, 1152, True), 9),
++        ((1024, 4304, True), 9),
++        ((10260, 4304, True), 9),
++        ((128, 1152, True), 0),
++        ((10260, 1152, False), 0),
++    ],
++    "conv": [
++        ((1, 448, 448, 1152, 14, 14, True), 9),
++        ((10, 14, 14364, 1152, 14, 14, True), 9),
++        ((11, 14, 14364, 1152, 14, 14, True), 9),
++        ((2, 70, 112, 96, 14, 14, True), 9),
++        ((2, 70, 112, 70, 14, 14, True), 9),
++        ((2, 70, 112, 96, 14, 14, False), 9),
++    ],
++    "gelu": [
++        ((32, 4304, "none"), 9),
++        ((1024, 4304, "none"), 9),
++        ((10260, 4304, "none"), 9),
++        ((10260, 4304, "tanh"), 0),
++    ],
++    "layer": [
++        ((32, 3584), 9),
++        ((64, 3584), 9),
++        ((192, 3584), 9),
++        ((256, 3584), 0),
++        ((10260, 1152), 0),
++    ],
++    "rms": [((4, 3584), 0)],
++    "rope": [
++        ((1, 28, True), 9),
++        ((2, 28, True), 9),
++        ((4, 28, True), 9),
++        ((1, 32, True), 9),
++        ((2, 32, True), 9),
++        ((4, 32, True), 9),
++        ((2, 28, False), 0),
++        ((702, 28, False), 0),
++    ],
++    "silu": [((1, 18944), 0), ((702, 18944), 0)],
++}
++
 +
 +def run(out):
-+    here=Path(__file__).parent
-+    spec=importlib.util.spec_from_file_location("ab",here/"operator-ab.py")
-+    ab=importlib.util.module_from_spec(spec)
++    here = Path(__file__).parent
++    spec = importlib.util.spec_from_file_location("ab", here / "operator-ab.py")
++    ab = importlib.util.module_from_spec(spec)
 +    spec.loader.exec_module(ab)
-+    rows=[]
-+    for op,cases in CASES.items():
-+        for shape,expected in cases:
-+            for dt in (torch.bfloat16,torch.float16):
-+                bindings=[ab.inputs(op,shape,dt) for _ in range(2)]
-+                selected=[]
-+                max_abs=0.
-+                for disabled,slot,binding in [(False,-1,0),(True,-1,1),(False,-1,1),
-+                                              (True,9 if expected==9 else -1,0)]:
-+                    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"]="1" if disabled else "0"
-+                    args,outputs,refs=bindings[binding]
-+                    # Restore original inputs for in-place kernels on subsequent calls.
-+                    if op in ("rms","rope") and disabled is False and binding==0:
-+                        saved=[[v.clone() for v in results] for _,results,_ in bindings]
-+                    if op in ("rms","rope"):
-+                        for v,orig in zip(outputs,saved[binding]): v.copy_(orig)
++    rows = []
++    for op, cases in CASES.items():
++        for shape, expected in cases:
++            for dt in (torch.bfloat16, torch.float16):
++                bindings = [ab.inputs(op, shape, dt) for _ in range(2)]
++                selected = []
++                max_abs = 0.0
++                for disabled, slot, binding in [(False, -1, 0), (True, -1, 1), (False, -1, 1),
++                                                (True, 9 if expected == 9 else -1, 0)]:
++                    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "1" if disabled else "0"
++                    args, outputs, refs = bindings[binding]
++                    if op in ("rms", "rope") and disabled is False and binding == 0:
++                        saved = [[v.clone() for v in results] for _, results, _ in bindings]
++                    if op in ("rms", "rope"):
++                        for v, orig in zip(outputs, saved[binding]):
++                            v.copy_(orig)
 +                    else:
-+                        for v in outputs: v.fill_(float("nan"))
-+                    kwargs=[op,args,slot,torch.cuda.current_stream().cuda_stream,bool(shape[-1]),
-+                            shape[-1] if op=="gelu" else ""]
-+                    name=iluvatar_op_ab.bind(*kwargs,True)()
-+                    match=re.search(r"Lm(\d+)EEE$",name)
-+                    if not match: raise ValueError(f"unrecognized provider RTTI: {name}")
-+                    index=int(match[1])
-+                    if index!=(0 if disabled else expected):
-+                        raise AssertionError((op,shape,dt,disabled,slot,name))
++                        for v in outputs:
++                            v.fill_(float("nan"))
++                    kwargs = [op, args, slot, torch.cuda.current_stream().cuda_stream, bool(shape[-1]),
++                              shape[-1] if op == "gelu" else ""]
++                    name = iluvatar_op_ab.bind(*kwargs, True)()
++                    match = re.search(r"Lm(\d+)EEE$", name)
++                    if not match:
++                        raise ValueError(f"unrecognized provider RTTI: {name}")
++                    index = int(match[1])
++                    if index != (0 if disabled else expected):
++                        raise AssertionError((op, shape, dt, disabled, slot, name))
 +                    selected.append(index)
-+                    iluvatar_op_ab.bind(*kwargs,False)()
-+                    for j,(actual,ref) in enumerate(zip(outputs,refs)):
-+                        exact=op=="add" or (op=="rms" and j==1)
-+                        atol,rtol=(0,0) if exact else ((0.016,0.015) if dt==torch.bfloat16 else (0.002,0.005))
-+                        torch.testing.assert_close(actual,ref,atol=atol,rtol=rtol)
-+                        max_abs=max(max_abs,float((actual.float()-ref.float()).abs().max()))
-+                rows.append(dict(op=op,shape=shape,dtype=str(dt),selected=selected,max_abs=max_abs))
-+                out.write_text(json.dumps(rows,indent=2))
++                    iluvatar_op_ab.bind(*kwargs, False)()
++                    for j, (actual, ref) in enumerate(zip(outputs, refs)):
++                        exact = op == "add" or (op == "rms" and j == 1)
++                        atol, rtol = (0, 0) if exact else ((0.016, 0.015) if dt == torch.bfloat16 else (0.002, 0.005))
++                        torch.testing.assert_close(actual, ref, atol=atol, rtol=rtol)
++                        max_abs = max(max_abs, float((actual.float() - ref.float()).abs().max()))
++                rows.append(dict(op=op, shape=shape, dtype=str(dt), selected=selected, max_abs=max_abs))
++                out.write_text(json.dumps(rows, indent=2))
 +    # A one-element offset is still contiguous but breaks 16-byte alignment.
 +    for dtype in (torch.bfloat16, torch.float16):
 +        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "0"
-+        m,n=10260,4304
-+        storage=torch.randn(m*n+1,device="cuda",dtype=dtype)
-+        y=torch.randn(n,device="cuda",dtype=dtype)
-+        out_tensor=torch.empty((m,n),device="cuda",dtype=dtype)
-+        for offset,expected in ((0,9),(1,0),(0,9)):
-+            x=storage[offset:offset+m*n].view(m,n)
-+            args=["add",[x,y,out_tensor],-1,torch.cuda.current_stream().cuda_stream,True,""]
-+            name=iluvatar_op_ab.bind(*args,True)()
-+            if not name.endswith(f"Lm{expected}EEE"):raise AssertionError((offset,name))
-+            iluvatar_op_ab.bind(*args,False)()
-+            torch.testing.assert_close(out_tensor,x+y,atol=0,rtol=0)
++        m, n = 10260, 4304
++        storage = torch.randn(m * n + 1, device="cuda", dtype=dtype)
++        y = torch.randn(n, device="cuda", dtype=dtype)
++        out_tensor = torch.empty((m, n), device="cuda", dtype=dtype)
++        for offset, expected in ((0, 9), (1, 0), (0, 9)):
++            x = storage[offset:offset + m * n].view(m, n)
++            args = ["add", [x, y, out_tensor], -1, torch.cuda.current_stream().cuda_stream, True, ""]
++            name = iluvatar_op_ab.bind(*args, True)()
++            if not name.endswith(f"Lm{expected}EEE"):
++                raise AssertionError((offset, name))
++            iluvatar_op_ab.bind(*args, False)()
++            torch.testing.assert_close(out_tensor, x + y, atol=0, rtol=0)
 +        rows.append(dict(op="misaligned_add", dtype=str(dtype), selected=[0], max_abs=0))
++
++    # Non-contiguous block_table / cache_seqlens / cu_seqlens must fall back to slot 0, and B>4 direct slot-9 must throw.
++    stream = torch.cuda.current_stream().cuda_stream
++    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "0"
++    q = torch.randn((2, 1, 28, 128), device="cuda", dtype=torch.bfloat16) * 0.25
++    k, v = [torch.randn((4, 256, 4, 128), device="cuda", dtype=torch.bfloat16) * 0.25 for _ in range(2)]
++    bt_nc = torch.arange(8, device="cuda", dtype=torch.int32).view(2, 4)[:, ::2]
++    ls_nc = torch.tensor([128, 0, 128, 0], device="cuda", dtype=torch.int32)[::2]
++    ls_ok = torch.tensor([128, 128], device="cuda", dtype=torch.int32)
++    bt_ok = torch.arange(4, device="cuda", dtype=torch.int32).view(2, 2)
++    out_d = torch.empty_like(q)
++    for tag, bt_, ls_ in (("decode_nc_bt", bt_nc, ls_ok), ("decode_nc_lens", bt_ok, ls_nc)):
++        try:
++            iluvatar_op_ab.bind("decode", [q, k, v, ls_, bt_, out_d], 9, stream, False, "128", True)()
++            raise AssertionError((tag, "slot 9 must reject non-contiguous tensor"))
++        except ValueError:
++            rows.append(dict(op=tag, dtype="torch.bfloat16", selected=[], max_abs=0))
++
++    # Direct slot 9 with B=5 must reject (supports rejects and operator() also guards).
++    q5 = torch.randn((5, 1, 28, 128), device="cuda", dtype=torch.bfloat16) * 0.25
++    k5, v5 = [torch.randn((5, 256, 4, 128), device="cuda", dtype=torch.bfloat16) * 0.25 for _ in range(2)]
++    t5 = torch.arange(5, device="cuda", dtype=torch.int32).view(5, 1)
++    l5 = torch.full((5,), 128, device="cuda", dtype=torch.int32)
++    o5 = torch.empty_like(q5)
++    try:
++        iluvatar_op_ab.bind("decode", [q5, k5, v5, l5, t5, o5], 9, stream, False, "128", False)()
++        raise AssertionError("B=5 direct slot 9 must fail")
++    except ValueError:
++        rows.append(dict(op="decode_b5_reject", dtype="torch.bfloat16", selected=[], max_abs=0))
++
++    # Non-contiguous cu_seqlens in prefill must fall back to slot 0.
++    qp = torch.randn((128, 28, 128), device="cuda", dtype=torch.bfloat16) * 0.25
++    kp, vp = [torch.randn((2, 256, 4, 128), device="cuda", dtype=torch.bfloat16) * 0.25 for _ in range(2)]
++    cu_nc = torch.tensor([0, 999, 128, 999], device="cuda", dtype=torch.int32)[::2]
++    tb_p = torch.tensor([[0]], device="cuda", dtype=torch.int32)
++    op_p = torch.empty_like(qp)
++    try:
++        iluvatar_op_ab.bind("prefill", [qp, kp, vp, cu_nc, tb_p, op_p], 9, stream, False, "", True)()
++        raise AssertionError("prefill_nc_cu: slot 9 must reject non-contiguous cu_seqlens")
++    except ValueError:
++        rows.append(dict(op="prefill_nc_cu", dtype="torch.bfloat16", selected=[], max_abs=0))
++
 +    out.write_text(json.dumps(rows, indent=2))
-+    print("Passed",len(rows),"guard and ablation cases",flush=True)
++    print("Passed", len(rows), "guard and ablation cases", flush=True)
 +
 +
-+if __name__=="__main__":
-+    p=argparse.ArgumentParser()
-+    p.add_argument("out",type=Path)
-+    with torch.inference_mode(): run(p.parse_args().out)
++if __name__ == "__main__":
++    p = argparse.ArgumentParser()
++    p.add_argument("out", type=Path)
++    with torch.inference_mode():
++        run(p.parse_args().out)
 diff --git a/tests/iluvatar/operator-ab.cpp b/tests/iluvatar/operator-ab.cpp
 new file mode 100644
 index 0000000..75f6e61
@@ -1773,10 +1925,10 @@ index 0000000..75f6e61
 +PYBIND11_MODULE(iluvatar_op_ab, m) { m.def("bind", &bind); }
 diff --git a/tests/iluvatar/operator-ab.py b/tests/iluvatar/operator-ab.py
 new file mode 100644
-index 0000000..52151a1
+index 0000000..3fb36f4
 --- /dev/null
 +++ b/tests/iluvatar/operator-ab.py
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,157 @@
 +"""Validate slot 0/9 on two live sets of addresses and time the same inputs."""
 +import argparse
 +from pathlib import Path
@@ -1789,122 +1941,151 @@ index 0000000..52151a1
 +
 +def inputs(case, shape, dtype):
 +    def rand(*sizes):
-+        return torch.randn(sizes,device="cuda",dtype=dtype)*0.25
++        return torch.randn(sizes, device="cuda", dtype=dtype) * 0.25
 +    def empty(*sizes):
-+        return torch.full(sizes,float("nan"),device="cuda",dtype=dtype)
-+    if case=="conv":
-+        n,h,w,oc,kh,kw,bias=shape
-+        x, filt=rand(n,3,h,w),rand(oc,3,kh,kw)
-+        args=[x,filt]
-+        b=rand(oc) if bias else None
-+        if bias: args.append(b)
-+        out=empty(n,oc,h//kh,w//kw)
-+        return args+[out],[out],[F.conv2d(x,filt,b,stride=(kh,kw))]
-+    if case=="add":
-+        m,n,bias=shape
-+        x,y=rand(m,n),rand(n) if bias else rand(m,n)
-+        out=empty(m,n)
-+        return [x,y,out],[out],[x+y]
-+    m,n=shape[:2]
-+    if case=="silu":
-+        x,out=rand(1,m,2*n),empty(1,m,n)
-+        a,b=x.float().chunk(2,-1)
-+        return [x,out],[out],[(F.silu(a)*b).to(dtype)]
-+    if case=="gelu":
-+        x,out=rand(m,n),empty(m,n)
-+        return [x,out],[out],[F.gelu(x.float(),approximate=shape[2]).to(dtype)]
-+    if case=="rms":
-+        x,r,w=rand(1,m,n),rand(1,m,n),rand(n)
-+        summed=x+r
-+        return [x,r,w],[x,r],[(F.rms_norm(summed.float(),(n,),w.float(),1e-6)).to(dtype),summed]
-+    if case=="layer":
-+        x,w,b,out=rand(m,n),rand(n),rand(n),empty(m,n)
-+        return [x,w,b,out],[out],[F.layer_norm(x.float(),(n,),w.float(),b.float(),1e-5).to(dtype)]
-+    pos=torch.randperm(m+11,device="cuda")[:m].contiguous()
-+    q,k,cache=rand(m,n,128),rand(m,4,128),rand(m+11,128)
-+    c,s=cache[pos].float().unsqueeze(1).chunk(2,-1)
++        return torch.full(sizes, float("nan"), device="cuda", dtype=dtype)
++    if case == "conv":
++        n, h, w, oc, kh, kw, bias = shape
++        x, filt = rand(n, 3, h, w), rand(oc, 3, kh, kw)
++        args = [x, filt]
++        b = rand(oc) if bias else None
++        if bias:
++            args.append(b)
++        out = empty(n, oc, h // kh, w // kw)
++        return args + [out], [out], [F.conv2d(x, filt, b, stride=(kh, kw))]
++    if case == "add":
++        m, n, bias = shape
++        x, y = rand(m, n), rand(n) if bias else rand(m, n)
++        out = empty(m, n)
++        return [x, y, out], [out], [x + y]
++    m, n = shape[:2]
++    if case == "silu":
++        x, out = rand(1, m, 2 * n), empty(1, m, n)
++        a, b = x.float().chunk(2, -1)
++        return [x, out], [out], [(F.silu(a) * b).to(dtype)]
++    if case == "gelu":
++        x, out = rand(m, n), empty(m, n)
++        return [x, out], [out], [F.gelu(x.float(), approximate=shape[2]).to(dtype)]
++    if case == "rms":
++        x, r, w = rand(1, m, n), rand(1, m, n), rand(n)
++        summed = x + r
++        return [x, r, w], [x, r], [(F.rms_norm(summed.float(), (n,), w.float(), 1e-6)).to(dtype), summed]
++    if case == "layer":
++        x, w, b, out = rand(m, n), rand(n), rand(n), empty(m, n)
++        return [x, w, b, out], [out], [F.layer_norm(x.float(), (n,), w.float(), b.float(), 1e-5).to(dtype)]
++    pos = torch.randperm(m + 11, device="cuda")[:m].contiguous()
++    cache = rand(m + 11, 128)
++    c, s = cache[pos].float().unsqueeze(1).chunk(2, -1)
 +    def rotate(t):
-+        x,y=t.float().chunk(2,-1)
-+        return torch.cat([x*c-y*s,y*c+x*s],-1).to(dtype)
-+    if n==32:
-+        packed=rand(m,36,128)[:,:32,:]
-+        return [pos,packed,k,cache],[packed],[rotate(packed)]
-+    return [pos,q,k,cache],[q,k],[rotate(q),rotate(k)]
++        x, y = t.float().chunk(2, -1)
++        return torch.cat([x * c - y * s, y * c + x * s], -1).to(dtype)
++    packed = shape[2] if len(shape) > 2 else True
++    if n == 32:
++        qkv = rand(m, 36, 128)
++        q = qkv[:, :32, :]
++        k_dummy = qkv[:, 28:32, :]
++        v = qkv[:, 32:, :]
++        return [pos, q, k_dummy, cache], [q, v], [rotate(q), v.clone()]
++    if packed:
++        qkv = rand(m, 36, 128)
++        q, k, v = qkv[:, :28, :], qkv[:, 28:32, :], qkv[:, 32:, :]
++        return [pos, q, k, cache], [q, k, v], [rotate(q), rotate(k), v.clone()]
++    q, k = rand(m, n, 128), rand(m, 4, 128)
++    return [pos, q, k, cache], [q, k], [rotate(q), rotate(k)]
 +
 +
-+CASES={
-+    "conv":[(10,h,w,1152,14,14,bias) for h,w in ((14,14364),(448,448)) for bias in (True,False)],
-+    "add":[(10260,4304,True),(10260,1152,False)],
-+    "silu":[(m,18944) for m in (1,2,3,4,702)],
-+    "gelu":[(10260,4304,"none")],
-+    "rms":[(m,3584) for m in (1,2,3,4,702)],
-+    "layer":[(10260,1152),(64,3584)],
-+    "rope":[(1,28),(702,28)]}
++CASES = {
++    "conv": [
++        (1, 448, 448, 1152, 14, 14, True),
++        (2, 448, 448, 1152, 14, 14, True),
++        (5, 14, 7168, 1152, 14, 14, True),
++        (10, 14, 14364, 1152, 14, 14, True),
++        (10, 14, 14364, 1152, 14, 14, False),
++        (10, 448, 448, 1152, 14, 14, True),
++        (10, 448, 448, 1152, 14, 14, False),
++        (11, 14, 14364, 1152, 14, 14, True),
++        (2, 70, 112, 96, 14, 14, True),
++        (2, 70, 112, 70, 14, 14, True),
++    ],
++    "add": [(1024, 1152, True), (1024, 4304, True), (5120, 4304, True), (10260, 4304, True), (10260, 1152, False)],
++    "silu": [(m, 18944) for m in (1, 2, 3, 4, 702)],
++    "gelu": [(32, 4304, "none"), (1024, 4304, "none"), (5120, 4304, "none"), (10260, 4304, "none")],
++    "rms": [(m, 3584) for m in (1, 2, 3, 4, 702)],
++    "layer": [(32, 3584), (64, 3584), (128, 3584), (192, 3584), (10260, 1152)],
++    "rope": [(1, 28, True), (2, 28, True), (4, 28, True), (1, 32, True), (2, 32, True), (4, 32, True), (702, 28, False)],
++}
 +
 +
 +def measure(op, shape, dtype):
 +    # Keep both bindings alive and change addresses on the second call.
-+    pairs=[inputs(op,shape,dtype) for _ in range(2)]
-+    stream=torch.cuda.current_stream().cuda_stream
-+    sets=[]
-+    for args,outputs,refs in pairs:
-+        originals=[v.clone() for v in outputs] if op in ("rms","rope") else []
-+        def reset(outputs=outputs,orig=originals):
++    pairs = [inputs(op, shape, dtype) for _ in range(2)]
++    stream = torch.cuda.current_stream().cuda_stream
++    sets = []
++    for args, outputs, refs in pairs:
++        originals = [v.clone() for v in outputs] if op in ("rms", "rope") else []
++        def reset(outputs=outputs, orig=originals):
 +            if orig:
-+                for a,b in zip(outputs,orig): a.copy_(b)
++                for a, b in zip(outputs, orig):
++                    a.copy_(b)
 +            else:
-+                for a in outputs: a.fill_(float("nan"))
-+        funcs=[iluvatar_op_ab.bind(op,args,slot,stream,bool(shape[-1]),shape[-1] if op=="gelu" else "",False) for slot in (0,9)]
-+        sets.append((funcs,outputs,refs,reset))
-+    errors=[[],[]]
-+    for funcs,outputs,refs,reset in sets:
-+        for i,fn in enumerate(funcs):
++                for a in outputs:
++                    a.fill_(float("nan"))
++        funcs = [iluvatar_op_ab.bind(op, args, slot, stream, bool(shape[-1]), shape[-1] if op == "gelu" else "", False) for slot in (0, 9)]
++        sets.append((funcs, outputs, refs, reset))
++    errors = [[], []]
++    for funcs, outputs, refs, reset in sets:
++        for i, fn in enumerate(funcs):
 +            reset()
 +            fn()
-+            results=[]
-+            for j,(actual,ref) in enumerate(zip(outputs,refs)):
-+                err=(actual.float()-ref.float()).abs()
-+                atol,rtol=((0,0) if op=="add" or (op=="rms" and j==1) else
-+                           (0.016,0.015) if dtype==torch.bfloat16 else (0.002,0.005))
-+                results.append({"max_abs":float(err.max()),"mismatches":int((~torch.isclose(
-+                    actual.float(),ref.float(),atol=atol,rtol=rtol)).sum()),"atol":atol,"rtol":rtol})
++            results = []
++            for j, (actual, ref) in enumerate(zip(outputs, refs)):
++                err = (actual.float() - ref.float()).abs()
++                exact = op == "add" or (op == "rms" and j == 1)
++                atol, rtol = ((0, 0) if exact else
++                              (0.016, 0.015) if dtype == torch.bfloat16 else (0.002, 0.005))
++                results.append({"max_abs": float(err.max()), "mismatches": int((~torch.isclose(
++                    actual.float(), ref.float(), atol=atol, rtol=rtol)).sum()), "atol": atol, "rtol": rtol})
 +            errors[i].append(results)
 +    if any(x["mismatches"] for groups in errors for trial in groups for x in trial):
-+        return {"accuracy":errors}
-+    a=torch.randn((1024,1024),device="cuda",dtype=dtype)
-+    scratch=torch.empty_like(a)
-+    start,stop=(torch.cuda.Event(enable_timing=True) for _ in range(2))
-+    samples=[[],[]]
++        return {"accuracy": errors}
++    a = torch.randn((1024, 1024), device="cuda", dtype=dtype)
++    scratch = torch.empty_like(a)
++    start, stop = (torch.cuda.Event(enable_timing=True) for _ in range(2))
++    samples = [[], []]
 +    for j in range(12):
-+        funcs,_,_,reset=sets[j%2]
-+        for i in ((0,1) if j%2 else (1,0)):
++        funcs, _, _, reset = sets[j % 2]
++        for i in ((0, 1) if j % 2 else (1, 0)):
 +            reset()
-+            for _ in range(4): torch.mm(a,a,out=scratch)
++            for _ in range(4):
++                torch.mm(a, a, out=scratch)
 +            start.record()
 +            funcs[i]()
 +            stop.record()
 +            stop.synchronize()
-+            if j>=3: samples[i].append(start.elapsed_time(stop))
-+    return {"accuracy":errors,"samples_ms":samples,"median_ms":list(map(statistics.median,samples))}
++            if j >= 3:
++                samples[i].append(start.elapsed_time(stop))
++    return {"accuracy": errors, "samples_ms": samples, "median_ms": list(map(statistics.median, samples))}
 +
 +
-+if __name__=="__main__":
-+    p=argparse.ArgumentParser()
-+    p.add_argument("out",type=Path)
-+    p.add_argument("ops",nargs="*",default=list(CASES))
-+    a=p.parse_args()
-+    rows=[]
++if __name__ == "__main__":
++    p = argparse.ArgumentParser()
++    p.add_argument("out", type=Path)
++    p.add_argument("ops", nargs="*", default=list(CASES))
++    a = p.parse_args()
++    rows = []
 +    with torch.inference_mode():
 +        for op in a.ops:
-+            for dt in [torch.bfloat16,torch.float16]:
++            for dt in [torch.bfloat16, torch.float16]:
 +                for shape in CASES[op]:
 +                    torch.manual_seed(528)
-+                    row=dict(op=op,dtype=str(dt),shape=shape)
-+                    try: row.update(measure(op,shape,dt))
-+                    except Exception as e: row["error"]=str(e)
++                    row = dict(op=op, dtype=str(dt), shape=shape)
++                    try:
++                        row.update(measure(op, shape, dt))
++                    except Exception as e:
++                        row["error"] = str(e)
 +                    rows.append(row)
-+                    a.out.write_text(json.dumps(rows,indent=2))
-+                    print(op,dt,shape,row.get("median_ms"),row.get("error",""),flush=True)
++                    a.out.write_text(json.dumps(rows, indent=2))
++                    print(op, dt, shape, row.get("median_ms"), row.get("error", ""), flush=True)
 diff --git a/tests/iluvatar/ops.json b/tests/iluvatar/ops.json
 new file mode 100644
 index 0000000..5c6b89e
@@ -2141,46 +2322,55 @@ index 0000000..5c6b89e
 +}
 diff --git a/tests/iluvatar/prefill-ab.py b/tests/iluvatar/prefill-ab.py
 new file mode 100644
-index 0000000..099b9d3
+index 0000000..40cc707
 --- /dev/null
 +++ b/tests/iluvatar/prefill-ab.py
-@@ -0,0 +1,36 @@
-+import json,sys,os
+@@ -0,0 +1,45 @@
++import itertools, json, os, sys
 +from pathlib import Path
 +import torch
 +from torch.nn import functional as F
 +import iluvatar_op_ab
-+from attention_common import native,timing
-+def setup(lengths,dt,suffix,packed):
-+    total=sum(lengths); B=len(lengths);pages=(max(lengths)+255)//256
-+    q=(torch.randn((total,36 if packed else 28,128),device="cuda",dtype=dt)*.25)[:,:28,:]
-+    k,v=[torch.randn((B*pages,256,4,128),device='cuda',dtype=dt)*.25 for _ in range(2)]
-+    tab=torch.randperm(B*pages,device='cuda',dtype=torch.int32).view(B,pages)
-+    cu=torch.tensor([0]+list(__import__('itertools').accumulate(lengths)),device='cuda',dtype=torch.int32)
-+    out=torch.empty_like(q);out0=torch.empty_like(q)
-+    stream=torch.cuda.current_stream().cuda_stream
-+    owners=[q,k,v,cu,tab,out]
-+    for disabled in (False,True,False):
-+        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"]=str(int(disabled))
-+        name=iluvatar_op_ab.bind("prefill",owners,-1,stream,False,"",True)()
-+        if not name.endswith(f"Lm{0 if disabled else 9}EEE"):raise AssertionError(name)
-+        iluvatar_op_ab.bind("prefill",owners,-1,stream,False,"",False)()
-+    run=iluvatar_op_ab.bind("prefill",owners,9,stream,False,"",False)
-+    ref=[]
-+    for i,n in enumerate(lengths):
-+        a,b=[x[tab[i].long()].reshape(-1,4,128)[:n].repeat_interleave(7,1).transpose(0,1).cpu().float() for x in (k,v)]
-+        ref.append(F.scaled_dot_product_attention(q[sum(lengths[:i]):sum(lengths[:i+1])].transpose(0,1).cpu().float(),a,b,is_causal=True).transpose(0,1))
-+    return run,native('prefill',[q,k,v,cu,tab,out0]),out,out0,torch.cat(ref).cuda()
-+rows=[]
-+for dt,suffix in ((torch.bfloat16,'bf16'),(torch.float16,'fp16')):
-+    for lengths in ([702],[38,400,264]):
-+        pairs=[setup(lengths,dt,suffix,packed) for packed in (False,True) for _ in range(2)]
-+        for trial,(f,g,out,out0,ref) in enumerate(pairs):
-+            out.fill_(float('nan')); f();g()
-+            row=dict(q_pitch=4608 if trial>=2 else 3584,dtype=suffix,lengths=lengths,err=(out.float()-ref).abs().max().item(),native_err=(out0.float()-ref).abs().max().item(),nt=timing(f),native=timing(g))
-+            assert row["err"] < (0.006 if dt==torch.bfloat16 else 0.001) and row["nt"]["ms"] < row["native"]["ms"],row
-+            rows.append(row);print(row,flush=True)
-+            Path(sys.argv[1]).write_text(json.dumps(rows,indent=2,allow_nan=False))
++from attention_common import native, timing
++
++
++def setup(lengths, dt, suffix, packed):
++    total = sum(lengths); B = len(lengths); pages = (max(lengths) + 255) // 256
++    q = (torch.randn((total, 36 if packed else 28, 128), device="cuda", dtype=dt) * 0.25)[:, :28, :]
++    k, v = [torch.randn((B * pages, 256, 4, 128), device="cuda", dtype=dt) * 0.25 for _ in range(2)]
++    tab = torch.randperm(B * pages, device="cuda", dtype=torch.int32).view(B, pages)
++    cu = torch.tensor([0] + list(itertools.accumulate(lengths)), device="cuda", dtype=torch.int32)
++    out = torch.empty_like(q); out0 = torch.empty_like(q)
++    stream = torch.cuda.current_stream().cuda_stream
++    owners = [q, k, v, cu, tab, out]
++    for disabled in (False, True, False):
++        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = str(int(disabled))
++        name = iluvatar_op_ab.bind("prefill", owners, -1, stream, False, "", True)()
++        if not name.endswith(f"Lm{0 if disabled else 9}EEE"):
++            raise AssertionError(name)
++        iluvatar_op_ab.bind("prefill", owners, -1, stream, False, "", False)()
++    run = iluvatar_op_ab.bind("prefill", owners, 9, stream, False, "", False)
++    ref = []
++    for i, n in enumerate(lengths):
++        a, b = [x[tab[i].long()].reshape(-1, 4, 128)[:n].repeat_interleave(7, 1).transpose(0, 1).cpu().float() for x in (k, v)]
++        ref.append(F.scaled_dot_product_attention(q[sum(lengths[:i]):sum(lengths[:i + 1])].transpose(0, 1).cpu().float(), a, b, is_causal=True).transpose(0, 1))
++    return run, native("prefill", [q, k, v, cu, tab, out0]), out, out0, torch.cat(ref).cuda()
++
++
++rows = []
++for dt, suffix in ((torch.bfloat16, "bf16"), (torch.float16, "fp16")):
++    for lengths in ([702], [38, 400, 264], [1400], [702, 702, 644]):
++        pairs = [setup(lengths, dt, suffix, packed) for packed in (False, True) for _ in range(2)]
++        for trial, (f, g, out, out0, ref) in enumerate(pairs):
++            out.fill_(float("nan")); f(); g()
++            row = dict(q_pitch=4608 if trial >= 2 else 3584, dtype=suffix, lengths=lengths,
++                       err=(out.float() - ref).abs().max().item(),
++                       native_err=(out0.float() - ref).abs().max().item(),
++                       nt=timing(f), native=timing(g))
++            assert row["err"] < (0.006 if dt == torch.bfloat16 else 0.001) and row["nt"]["ms"] < row["native"]["ms"], row
++            rows.append(row)
++            print(suffix, lengths, row["q_pitch"], f"nt={row['nt']['ms']:.3f}ms nat={row['native']['ms']:.3f}ms err={row['err']:.5f}", flush=True)
++            Path(sys.argv[1]).write_text(json.dumps(rows, indent=2, allow_nan=False))
 diff --git a/tests/iluvatar/run.sh b/tests/iluvatar/run.sh
 new file mode 100644
 index 0000000..d314732
@@ -2207,10 +2397,10 @@ index 0000000..d314732
 +done
 diff --git a/tests/iluvatar/vision-ab.py b/tests/iluvatar/vision-ab.py
 new file mode 100644
-index 0000000..7646463
+index 0000000..9ee6e5e
 --- /dev/null
 +++ b/tests/iluvatar/vision-ab.py
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,50 @@
 +"""Compare the dense provider with the model's unfused attention path."""
 +import json
 +import sys
@@ -2220,40 +2410,44 @@ index 0000000..7646463
 +import iluvatar_op_ab
 +from attention_common import native, timing
 +
-+def setup(dtype,seq):
-+    packed=torch.randn((10,seq,3,16,72),device="cuda",dtype=dtype)*0.25
-+    q,k,v=packed.unbind(2)
-+    out=torch.empty(q.shape,device=q.device,dtype=dtype)
-+    args=[q,k,v,out]
-+    stream=torch.cuda.current_stream().cuda_stream
-+    launch=iluvatar_op_ab.bind("vision",args,9,stream,False,"",False)
-+    ref=torch.cat([F.scaled_dot_product_attention(*(a[b:b+1].transpose(1,2).cpu().float() for a in (q,k,v))).transpose(1,2) for b in range(10)]).cuda()
-+    qt,kt,vt=[a.transpose(1,2).contiguous().view(160,seq,72) for a in (q,k,v)]
-+    logits=torch.empty((160,seq,seq),device=q.device,dtype=dtype)
-+    result=torch.empty_like(qt)
-+    f=native("gemm",[qt,kt.transpose(-1,-2),logits],"scaled")
-+    s=native("softmax",[logits])
-+    g=native("gemm",[logits,vt,result])
++
++def setup(dtype, batch, seq):
++    packed = torch.randn((batch, seq, 3, 16, 72), device="cuda", dtype=dtype) * 0.25
++    q, k, v = packed.unbind(2)
++    out = torch.empty(q.shape, device=q.device, dtype=dtype)
++    args = [q, k, v, out]
++    stream = torch.cuda.current_stream().cuda_stream
++    launch = iluvatar_op_ab.bind("vision", args, 9, stream, False, "", False)
++    ref = torch.cat([F.scaled_dot_product_attention(*(a[b:b + 1].transpose(1, 2).cpu().float() for a in (q, k, v))).transpose(1, 2) for b in range(batch)]).cuda()
++    qt, kt, vt = [a.transpose(1, 2).contiguous().view(batch * 16, seq, 72) for a in (q, k, v)]
++    logits = torch.empty((batch * 16, seq, seq), device=q.device, dtype=dtype)
++    result = torch.empty_like(qt)
++    f = native("gemm", [qt, kt.transpose(-1, -2), logits], "scaled")
++    s = native("softmax", [logits])
++    g = native("gemm", [logits, vt, result])
 +    def unfused():
-+        for a,b in zip((q,k,v),(qt,kt,vt)):
-+            b.view(10,16,seq,72).copy_(a.transpose(1,2))
++        for a, b in zip((q, k, v), (qt, kt, vt)):
++            b.view(batch, 16, seq, 72).copy_(a.transpose(1, 2))
 +        f()
 +        s()
 +        g()
-+        out.copy_(result.view(10,16,seq,72).transpose(1,2))
++        out.copy_(result.view(batch, 16, seq, 72).transpose(1, 2))
 +    return args, ref, launch, unfused
 +
-+rows=[]
-+for dtype in (torch.bfloat16,torch.float16):
-+    trials=[setup(dtype,seq) for seq in (512,1024,1026) for _ in range(2)]
-+    for args,ref,slot9,slot0 in trials:
-+        row={"dtype":str(dtype),"length":args[0].shape[1],"stride":args[0].stride(),"address":args[0].data_ptr()}
-+        for key,fn in (("native_unfused",slot0),("slot9",slot9)):
++
++rows = []
++for dtype in (torch.bfloat16, torch.float16):
++    trials = [setup(dtype, batch, seq) for batch in (1, 2, 10) for seq in (512, 1024, 1026) for _ in range(2)]
++    for args, ref, slot9, slot0 in trials:
++        row = {"dtype": str(dtype), "batch": args[0].shape[0], "length": args[0].shape[1],
++               "stride": args[0].stride(), "address": args[0].data_ptr()}
++        for key, fn in (("native_unfused", slot0), ("slot9", slot9)):
 +            args[-1].fill_(float("nan"))
 +            fn()
-+            error=(args[-1].float()-ref).abs().max().item()
-+            row[key]={"max_abs":error,**timing(fn)}
-+        assert row["slot9"]["max_abs"]<0.001 and row["slot9"]["ms"]<row["native_unfused"]["ms"],row
++            error = (args[-1].float() - ref).abs().max().item()
++            row[key] = {"max_abs": error, **timing(fn)}
++        assert row["slot9"]["max_abs"] < 0.001 and row["slot9"]["ms"] < row["native_unfused"]["ms"], row
 +        rows.append(row)
-+        print(row,flush=True)
-+        Path(sys.argv[1]).write_text(json.dumps(rows,indent=2,allow_nan=False))
++        print(row["dtype"], "B=", row["batch"], "S=", row["length"],
++              f"unfused={row['native_unfused']['ms']:.3f}ms slot9={row['slot9']['ms']:.3f}ms err={row['slot9']['max_abs']:.6f}", flush=True)
++        Path(sys.argv[1]).write_text(json.dumps(rows, indent=2, allow_nan=False))

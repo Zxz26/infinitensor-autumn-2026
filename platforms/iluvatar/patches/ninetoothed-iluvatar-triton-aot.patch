@@ -51,10 +51,10 @@ index 5998619..0e044e8 100644
          return tensor_value
 diff --git a/src/ninetoothed/backends/materializers/iluvatar_aot.hpp b/src/ninetoothed/backends/materializers/iluvatar_aot.hpp
 new file mode 100644
-index 0000000..a304be6
+index 0000000..d0db33b
 --- /dev/null
 +++ b/src/ninetoothed/backends/materializers/iluvatar_aot.hpp
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,69 @@
 +#pragma once
 +#include <cuda.h>
 +#include <cuda_runtime.h>
@@ -98,8 +98,12 @@ index 0000000..a304be6
 +        if (!grid) return;
 +        if (grid > std::numeric_limits<int>::max()) throw std::overflow_error("grid exceeds Corex limit");
 +        int device;
-+        CUcontext context;
++        CUcontext context = nullptr;
 +        check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++        if (!context) {
++            check(cudaFree(0), "init primary context");
++            check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++        }
 +        check(cuCtxGetDevice(&device), "cuCtxGetDevice");
 +        Entry *entry;
 +        {
@@ -284,10 +288,10 @@ index 1bc99c9..ead775e 100644
          value = operation.attrs.get("value")
 diff --git a/tests/test_iluvatar_aot.py b/tests/test_iluvatar_aot.py
 new file mode 100644
-index 0000000..546d609
+index 0000000..7fc3a50
 --- /dev/null
 +++ b/tests/test_iluvatar_aot.py
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,187 @@
 +"""Exercise the dynamic AOT ABI and concurrent first use without a Python runtime."""
 +import os
 +from pathlib import Path
@@ -308,8 +312,8 @@ index 0000000..546d609
 +
 +@pytest.mark.parametrize("y_stride", [None, 0, 1])
 +def test_iluvatar_dynamic_aot(tmp_path, y_stride):
-+    maca = os.environ.get("CUDA_HOME")
-+    if not maca:
++    corex = os.environ.get("CUDA_HOME")
++    if not corex:
 +        pytest.skip("Corex toolchain required")
 +    import triton
 +    from ninetoothed.backends.materializers import iluvatar_aot
@@ -366,8 +370,8 @@ index 0000000..546d609
 +''')
 +    executable=tmp_path/"test"
 +    subprocess.run(["c++","-std=c++17","-O2","-pthread","-DNDEBUG",f"-DSPECIALIZED={int(specialized)}",f"-DY_STRIDE={y_stride or 0}",
-+                    "-I"+str(Path(iluvatar_aot.__file__).parent),"-I"+maca+"/include",
-+                    str(tmp_path/"main.cpp"),"-L"+maca+"/lib64",
++                    "-I"+str(Path(iluvatar_aot.__file__).parent),"-I"+corex+"/include",
++                    str(tmp_path/"main.cpp"),"-L"+corex+"/lib64",
 +                    "-lcuda","-lcudart","-o",str(executable)],check=True)
 +    deps=subprocess.check_output(["ldd",str(executable)],text=True).lower()
 +    assert "python" not in deps and "libtorch" not in deps
@@ -418,3 +422,60 @@ index 0000000..546d609
 +                    "-I"+corex+"/include",str(source),"-L"+corex+"/lib64","-lcuda","-lcudart",
 +                    "-o",str(executable)],check=True)
 +    subprocess.run([str(executable)],check=True,timeout=60)
++
++
++def test_iluvatar_null_context_launch(tmp_path):
++    corex = os.environ.get("CUDA_HOME")
++    if not corex:
++        pytest.skip("Corex toolchain required")
++    import triton
++    from ninetoothed.backends.materializers import iluvatar_aot
++    from ninetoothed.compiler import lower
++
++    if triton.runtime.driver.active.get_current_target().warp_size != 64:
++        pytest.skip("Corex device required")
++    artifact = lower(layout, addition, tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3)),
++                     backend="triton", kernel_name="null_ctx_add", max_num_configs=1)
++    iluvatar_aot.export_iluvatar(artifact, tmp_path)
++    source = tmp_path / "null_ctx.cpp"
++    source.write_text(r'''
++#include "iluvatar_aot.hpp"
++#include <future>
++#include <vector>
++namespace ninetoothed::iluvatar {
++#include "null_ctx_add.inc"
++}
++int main() {
++    using namespace ninetoothed::iluvatar;
++    check(cudaSetDevice(0), "device");
++    const int64_t n = 256, stride = 1;
++    std::vector<uint16_t> ones(n, 0x3f80), out_h(n, 0);
++    void *in_d = nullptr, *out_d = nullptr;
++    const size_t bytes = n * sizeof(uint16_t);
++    check(cudaMalloc(&in_d, bytes), "malloc in");
++    check(cudaMalloc(&out_d, bytes), "malloc out");
++    check(cudaMemcpy(in_d, ones.data(), bytes, cudaMemcpyHostToDevice), "upload");
++    check(cudaMemset(out_d, 0, bytes), "clear");
++    // Launch from a fresh worker thread that has NOT bound a CUDA context yet.
++    auto fut = std::async(std::launch::async, [&] {
++        const View views[] = {{in_d, &n, &stride}, {in_d, &n, &stride}, {out_d, &n, &stride}};
++        null_ctx_add(views, 1, nullptr);
++        check(cudaDeviceSynchronize(), "sync");
++    });
++    fut.get();
++    check(cudaMemcpy(out_h.data(), out_d, bytes, cudaMemcpyDeviceToHost), "download");
++    for (auto v : out_h) {
++        if (v != 0x4000) return 1;
++    }
++    check(cudaFree(in_d), "free in");
++    check(cudaFree(out_d), "free out");
++    return 0;
++}
++''')
++    executable = tmp_path / "null_ctx"
++    subprocess.run(["c++", "-std=c++17", "-O2", "-DNDEBUG", "-pthread",
++                    "-I" + str(Path(iluvatar_aot.__file__).parent),
++                    "-I" + corex + "/include", str(source),
++                    "-L" + corex + "/lib64", "-lcuda", "-lcudart",
++                    "-o", str(executable)], check=True)
++    subprocess.run([str(executable)], check=True, timeout=60)

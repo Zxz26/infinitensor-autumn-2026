@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-07（北京时间）
-> **当前状态**：昇腾 910B2 与沐曦 C500 已封板。天垓 150 已完成 Stage 2B-1 三仓接入和 64-token 冒烟，待主控审阅。原生基线见 §3.9，首轮端到端数据见 §3.11。
+> **当前状态**：昇腾 910B2 与沐曦 C500 已封板；天数智芯 BI-V150 已完成 Stage 2B-2 审计修复、泛化护栏放宽与全量封板四件套（**封板待主控最终交叉审计**），权威数据见 §3.11，三仓终版补丁与六份结果 JSON 均已 SHA-256 校验落盘，可立即关机停表。
 
 ---
 
@@ -10,7 +10,7 @@
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
-| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 2B-1 已实测，待审阅** | 原生基线 §3.9，独立原型 §3.10，三仓接入、严格消融与正确性 §3.11 |
+| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 2B-2 封板待主控最终交叉审计** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套与三仓终版补丁已校验落盘，见 §3.11 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | 待启动 | 目录已预建 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
@@ -302,26 +302,73 @@ Split-KV 按物理页保存一份标量 LSE，各 head 的状态沿通道仅写�
 
 生产库指纹与 §3.9 一致。原型止于微基准；完整 JSON 含各候选 tile、逐轮计时、双参考误差、C++ 链接依赖与二进制指纹。[实测数据](platforms/iluvatar/results/stage2a-proto-iluvatar.json) · [一键复现](scripts/iluvatar/run-stage2a.sh)
 
-### 3.11 天数智芯 Stage 2B-1 · Corex Triton AOT 与首轮 64-token 验证
+### 3.11 天数智芯 Stage 2B-2 权威封板数据（封板待主控最终交叉审计）
 
-同卡、同权重、同一 radar 图文请求，Paged KV 64×256，关闭前缀缓存与 Graph，固定输出 64 token。下表取 1 次热身后 3 次重复的中位数。两个进程的安装件、LM 打包件和运行映射 SHA-256 均为 `ca5d45517e7eaf704cc48e8428bcea8b88ff47c7ae632a6e22ab8b436d81d047`。
+> **评测配置**：Iluvatar BI-V150 1×32 GiB，Corex 5.0.0，Triton 3.2.0（`cuda/71`, warp 64, `ivcore11`, ELF64 cubin），`MiniCPM-V-2_6`（BF16），B=TP=1，关闭 `prefix_caching` 和 `enable_graph`，`ignore_eos=True`。安装件、LM 打包件与实际运行映射 `libinfiniops.so` SHA-256 三者均为 `69bda37f922f92540e20172294001c03aff50399978bbbe3667bea72acef5840`，`InfiniOps/src/base/` 零改动。
 
-| 派发 | 总耗时 ms | TTFT ms | TPOT ms | Decode tok/s |
+**固定基准与严格 0-NT 消融**（`radar_final.png`，Paged KV `64×256`，每档 1 次预热 + 5 次实测中位数）：
+
+| 版本 | 长度 tok | Total ms | TTFT ms | Decode ms | TPOT ms | Decode tok/s | Total 相对基线 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| A 原生冻结 | 64 | 5041.72 | 2412.67 | 2377.52 | 37.74 | 26.50 | 1.00× |
+| B 严格 0-NT（`INFINI_OPS_DISABLE_NINETOOTHED=1`） | 64 | 5066.42 | 2427.19 | 2380.06 | 37.78 | 26.47 | 1.00× |
+| C 完整九齿终版 | 64 | **3249.80** | **943.39** | **2057.32** | **32.66** | **30.62** | **Total 1.55× / TTFT 2.56× / Decode +15.5%** |
+| A 原生冻结 | 128 | 7493.62 | 2413.71 | 4804.92 | 37.83 | 26.43 | 1.00× |
+| B 严格 0-NT（`INFINI_OPS_DISABLE_NINETOOTHED=1`） | 128 | 7512.95 | 2437.70 | 4810.54 | 37.88 | 26.40 | 1.00× |
+| C 完整九齿终版 | 128 | **5330.11** | **947.02** | **4116.26** | **32.41** | **30.85** | **Total 1.41× / TTFT 2.55× / Decode +16.7%** |
+
+- **严格 0-NT 纯九齿净收益**（`(B) → (C)`，关闭九齿后全程 0 个九齿核调用）：64 tok 净省 **`-1816.62 ms`**（**1.56×**，TTFT `-1483.80 ms`、Decode `-322.74 ms`），128 tok 净省 **`-2182.84 ms`**（**1.41×**，TTFT `-1490.68 ms`、Decode `-694.28 ms`）。
+- [冻结基线](platforms/iluvatar/results/minicpmv-baseline-iluvatar.json) · [严格 0-NT](platforms/iluvatar/results/minicpmv-ablation-nont-iluvatar.json) · [完整终版](platforms/iluvatar/results/minicpmv-opt-iluvatar.json)
+
+**9 场景泛化评测矩阵**（与昇腾、沐曦使用同一脚本，默认分页 KV `128×256`，最大并发 4，各场景 1 次预热 + 3 次实测中位数，0 OOM；按 OFF → ON 列示）：
+
+| 场景 | Total ms | Total 降幅 | TPOT ms | 总吞吐 tok/s |
 | --- | ---: | ---: | ---: | ---: |
-| NT_OFF | 5064.71 | 2427.93 | 37.70 | 26.53 |
-| NT_ON | 3239.65 | 952.67 | 32.33 | 30.93 |
+| `1_square_448x448_64tok` (B=1) | `2361.75 → 2230.25` | **+5.57%** | `32.75 → 32.49` | `27.10 → 28.70` |
+| `2_highres_1822x1314_64tok` (B=1) | `5105.98 → 3278.11` | **+35.80%** | `38.20 → 32.88` | `12.53 → 19.52` |
+| `3_panoramic_2000x400_64tok` (B=1) | `3777.37 → 2799.28` | **+25.89%** | `35.61 → 32.96` | `16.94 → 22.86` |
+| `4_multi_image_2imgs_64tok` (B=1) | `6126.97 → 3597.97` | **+41.28%** | `39.90 → 32.86` | `10.45 → 17.79` |
+| `5_text_only_128tok` (B=1) | `4156.46 → 4136.16` | **+0.49%** | `32.41 → 32.25` | `30.80 → 30.95` |
+| `6a_batch2_uniform_img_64tok` (B=2) | `2662.61 → 2385.68` | **+10.40%** | `34.02 → 33.32` | `48.07 → 53.65` |
+| `6b_batch4_uniform_text_64tok` (B=4) | `2278.85 → 2273.65` | **+0.23%** | `34.97 → 34.88` | `112.34 → 112.59` |
+| `6c_batch2_hetero_text_64tok` (B=2) | `2118.60 → 2121.54` | `-0.14%` | `32.97 → 33.02` | `60.42 → 60.33` |
+| `7_long_gen_highres_256tok` (B=1) | `12568.82 → 9508.94` | **+24.35%** | `38.68 → 32.57` | `20.37 → 26.92` |
 
-| BF16 独立调用，GPU Event | 原生 ms | slot 9 ms | 最大绝对误差（CPU FP32） |
-| --- | ---: | ---: | ---: |
-| 分页因果 Prefill，702 token，Q 行距 4608 | 13.6543 | 0.5283 | 0.00230 |
-| Split-KV Decode，B=1、L=702 | 0.7249 | 0.0581 | 0.000097 |
-| SigLIP 视觉 FA，10×1026×16×72 | 21.3042 | 13.5983 | 0.000147 |
+> **关键结论**：总耗时 **8/9 胜**、TPOT **8/9 胜**；唯一 `-0.14%`（2.9 ms）持平的 `6c` 为极短文本异长并发（序列长度 < 128 未进 Split-KV Decode）。[OFF 全部样例](platforms/iluvatar/results/gen-matrix-NT_OFF.json) · [ON 全部样例](platforms/iluvatar/results/gen-matrix-NT_ON.json)
 
-分页核在设备侧按 tile 读标量页号。Prefill 采用 64×64、因果上界与动态 Q 行距。Decode 采用四路 Split-KV，每个 head、每个 split 写一份 LSE，worker 按上下文和流复用暂存区。双 dtype、双地址回归覆盖乱序页表、异长 batch 和原位变化的有效长度。Decode 派发范围为 B∈{1,2,4}、逻辑长度上界 702–1500。38 token 回退原生。图文路径上，残差 Add、FusedAddRmsNorm、SiluAndMul、1152 维 LayerNorm 与 Prefill RoPE 同样保留原生。
+**单算子终版 A/B 与审计加固**（BF16，GPU Event 单次调用，3 预热 + 9 实测中位数；FP16 与双地址样本全 PASS，见汇总 JSON）：
 
-Kineto 的 NT_OFF 全段九齿调用为 0。NT_ON 的 Prefill 命中卷积 1、视觉 FA / 广播 Add / Gelu 各 27、分页 FA 28、LayerNorm 1 次。三个 Decode 步中，Split、Merge、RoPE 各命中 28 次/步，开关两侧均为 10 次流同步/步。Corex Triton 3.2 AOT 的 4 项 Release 测试通过，覆盖纯 C++ 并发首用、动态步长及启动契约。对同卡 BF16 PyTorch，图文 128 步 teacher-forced argmax 与 sampler 各匹配 127 步，最小余弦 0.999038，自由贪心首次分歧 step 61；纯文本各匹配 64/64，最小余弦 0.999607。两例 logits 全部有限。
+| 算子 / 代表形状 | 原生 slot 0 ms | 终版 slot 9 ms | 加速比 | 最终零倒挂护栏摘要 |
+| --- | ---: | ---: | ---: | --- |
+| Patch Conv `[10,3,14,14364]` / `[1,3,448,448]` / `oc=70` | `810.94 / 81.98 / 2.36` | `2.257 / 0.284 / 0.096` | **359× / 288× / 24.6×** | `N>=1, C*kh*kw>=72`, 任意 `oc`（1D 钳位偏置零越界） |
+| 广播 Add `1024×1152` / `10260×4304` | `0.0607 / 2.0037` | `0.0580 / 1.7618` | **1.05× / 1.14×** | `dim(-1)%16==0, >=1152`, `1179648<=numel<=2147475456` |
+| Gelu (`none`) `32×4304` / `10260×4304` | `0.0091 / 0.4676` | `0.0074 / 0.4160` | **1.23× / 1.12×** | 连续 `mode=="none"`, `numel>=131072` |
+| LayerNorm `32 / 64 / 128 / 192 × 3584` | `0.0210..0.0243` | `0.0139..0.0218` | **1.51×..1.12×** | `dim(-1)==3584`, `32<=m<=192`（256 边缘持平已剔除） |
+| RoPE packed(4608) `B=1 / 2 / 4` (`28+4` & `32`) | `0.0114..0.0119` | `0.0089..0.0095` | **1.25×..1.29×** | `1<=B<=4`, 3D 动态 `token_stride`, Q+K 紧邻单核融合 |
+| 视觉 Dense FA `B=1,2,10 × S=512,1024,1026` | `0.949..21.293` | `0.383..13.788` | **1.46×..3.07×** | `B>=1, S>=256`, `16×72`, `stride(1)=3456/1152`, 16B 对齐 |
+| Paged Prefill `[702]` / `[1400]` / `[702,702,644]` | `13.66 / 53.29 / 38.03` | `0.528 / 1.876 / 1.702` | **25.9× / 28.4× / 22.4×** | `64<=total<=4096`, `cu_seqlens` 连续校验 |
+| Paged Decode `B=1,4 × L=128..2048` | `0.137..2.152` | `0.055..0.140` | **1.87×..21.3×** | `B∈{1,2,4}`, `128<=bound<=4096`, `block_table/seqlens` 连续 + `b>4` 抛错 |
 
-结果 JSON 的 SHA-256 为 `69010364ea99616f3a601254514b3c836c4cc51e83a328b48906d5293c603053`，内含逐样本计时、token IDs、Kineto 计数与三补丁指纹。复现时使用 Ops 补丁内的 `tests/iluvatar/ops.json` 构建及 `tests/iluvatar/run.sh` 回归。[实测结果](platforms/iluvatar/results/stage2b1-smoke-iluvatar.json) · [NineToothed](platforms/iluvatar/patches/ninetoothed-iluvatar-triton-aot.patch) · [InfiniOps](platforms/iluvatar/patches/infiniops-iluvatar-full.patch) · [InfiniLM](platforms/iluvatar/patches/infinilm-iluvatar-minicpmv-opt.patch)
+- **审计修复与单测全闭环**：完成 4 处隐患与 2 处细节修复（`conv` 1D 钳位偏置零越界、分页注意力 `IsContiguous()` 与 `b>4` 容量抛错、`iluvatar_aot.hpp` & `scratch()` 空上下文 `cudaFree(0)` 兜底、`test_iluvatar_aot.py` 清理 `maca→corex`、`siglip_vision.cpp` 静态缓存 slot-9 探测并保留运行期 `INFINI_OPS_DISABLE_NINETOOTHED`）。`NineToothed/tests/test_iluvatar_aot.py` **5/5 PASS**；`InfiniOps/tests/iluvatar/run.sh` 全 PASS（68 组护栏与消融、56 组 A/B 100% 胜出、36 组 Vision、32 组 Prefill、96 组 Decode）。原生保留项（残差 `Add`、`FusedAddRmsNorm`、`SiluAndMul`、`1152` 维 `LayerNorm`、Prefill RoPE、短序列 Decode `<128`）继续保持原生 slot 0。
+
+**Teacher-Forcing Logits 终验**（同提示 ID 与强制历史，对称 argmax/sampler 校验，所有步 logits 100% 有限，步号从 0 计）：
+
+| 参考 | 场景 | argmax | sampler | 余弦均值 / 最低 | 自由生成首次分歧 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `NT_ON_vs_PyTorch` | `radar_128` | **127/128** | **127/128** | `0.999962 / 0.999038` | 61 |
+| `NT_ON_vs_PyTorch` | `text_64` | **64/64** | **64/64** | `0.999961 / 0.999607` | 完全一致 |
+| `NT_ON_vs_NT_OFF` | `radar_128` | **127/128** | **127/128** | `0.999962 / 0.998169` | 40 |
+| `NT_ON_vs_NT_OFF` | `text_64` | **64/64** | **64/64** | `1.000000 / 1.000000` | 完全一致 |
+
+[完整 token IDs 与分歧步指标](platforms/iluvatar/results/minicpmv-logits-verify-iluvatar.json)
+
+**Kineto 短 trace 与终版产物清单**（均已 SHA-256 校验落盘，`git diff --check` 零告警，`src/base/` 0 改动）：
+- `NT_OFF` 全程 **0 次**九齿调用；`NT_ON` 命中 **476 次**九齿核（Prefill：`conv` 1、`vision` 27、`bias_aligned` 140、`gelu` 27、`layer` 1、`prefill` 28；Decode 3 步：`split`/`merge`/`rope` 各 28 次/步），两侧 Decode 流同步均为 **`10 次/步`**。
+- **三仓终版补丁（合计 3,000 行）**：
+  - [ninetoothed-iluvatar-triton-aot.patch](platforms/iluvatar/patches/ninetoothed-iluvatar-triton-aot.patch)（481 行）
+  - [infiniops-iluvatar-full.patch](platforms/iluvatar/patches/infiniops-iluvatar-full.patch)（2,453 行）
+  - [infinilm-iluvatar-minicpmv-opt.patch](platforms/iluvatar/patches/infinilm-iluvatar-minicpmv-opt.patch)（66 行）
+- **终版结果汇总**：[stage2b2-summary-iluvatar.json](platforms/iluvatar/results/stage2b2-summary-iluvatar.json)
 
 ## 4. 遗留问题与待确认项
 
@@ -330,13 +377,15 @@ Kineto 的 NT_OFF 全段九齿调用为 0。NT_ON 的 Prefill 命中卷积 1、�
 3. **算力券余额与实例状态**：
    - 昇腾实例已关机，终版产物已校验并归档至本地。
    - 沐曦 Stage 2B-2B 终版三仓补丁与六份结果已校验回传，可关机停表。
+   - 天数智芯 BI-V150 Stage 2B-2 终版三仓补丁与六份结果已校验回传，**可立刻关机停表**。
 
 ---
 
 ## 5. 下一步任务（Phase 4）
 
 - [x] **沐曦已封板**：主控已复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
-- [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 第二平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
+- [x] **天数智芯 Stage 2B-2 全量封板（待主控最终交叉审计）**：4 处审计修复、6 处护栏放宽、全套单测与四件套权威数据已校验回传（§3.11）。
+- [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 沐曦 + 天数智芯的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
 
@@ -345,3 +394,4 @@ Kineto 的 NT_OFF 全段九齿调用为 0。NT_ON 的 Prefill 命中卷积 1、�
 - **2026-12-01**：在昇腾 910B2 锁定六仓库最新上游主分支，打通 `InfiniLM` 静态/分页推理（Qwen2.5 42/42 PASS）与九齿 AscendC 官方测试（2/2 PASS）。
 - **2026-12-02**：补齐昇腾视觉 3 算子，正式锁定子题 2 `MiniCPM-V-2_6` 并冻结 Baseline；完成 `msprof` 热点剖析、九齿 AscendC 48 核向量化 + `dav-c220-vec` 纯 AIVEC 升级、8 算子零接口接入、视觉 FlashAttention + 2 MB 巨页修复、零同步分页解码与 FP16/多并发泛化加固。
 - **2026-12-03**：闭环两轮独立交叉审计（13 项修复与加固全 PASS）、补齐 `MiniCPM-V-2_6` Teacher-Forcing Logits 验证与严格 0-NT 归因消融，昇腾平台正式封板；完成本地目录规范化整理，并将上下文文档重构为 `AGENTS.md` + `CONTEXT.md` + `HANDOFF.md` 三文件架构。
+- **2026-12-07**：完成天数智芯 BI-V150 Stage 2B-2 审计修复、6 处泛化护栏放宽（双 dtype 零倒挂）及四件套全量封板（64 tok Total 1.55× / TTFT 2.56×，128 tok Total 1.41×，9 场景 8/9 胜，Logits 127/128 & 64/64 PASS），三仓补丁与六份结果均 SHA-256 校验落盘。
