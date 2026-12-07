@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
-> **最后更新**：2026-12-06（北京时间）
-> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已通过主控最终交叉审计，已封板。沐曦终版指纹见 §3.8。天垓 150 原生基线已冻结，见 §3.9。
+> **最后更新**：2026-12-07（北京时间）
+> **当前状态**：昇腾 910B2 已封板。沐曦 C500 已通过主控最终交叉审计，已封板。沐曦终版指纹见 §3.8。天垓 150 原生基线见 §3.9，Stage 2A 独立原型实测见 §3.10。
 
 ---
 
@@ -10,7 +10,7 @@
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
-| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 1 基线已冻结** | 同卡 BF16 对照、九齿三条启动路径和短 trace 见 §3.9 |
+| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 2A 已实测，待审阅** | 原生基线 §3.9；动态 AOT、算子对照与精度 §3.10 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | 待启动 | 目录已预建 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
@@ -266,6 +266,41 @@ BI-V150 32 GiB，IX-ML / Corex / 驱动 5.0.0，Python 3.12.11，PyTorch 2.10.0�
 九齿 0.26.0 的 Triton JIT、Corex 纯 C++ 加载 Triton ELF64 `.cubin`、CUDA emitter 经 Corex clang++ 编译三条路径均通过 1027/1027 BF16 尾块加法。Triton target 为 cuda/71、warp 64，Corex 编译目标为 `ivcore11`。
 
 短 trace 记录一次预热后的 1 Prefill + 3 Decode。Prefill 前六族依次为 Conv 864.75、Softmax 514.84、ixBLAS GEMM 412.86、PagedAttentionPrefill 407.77、Add 153.39、Copy 114.99 ms。SigLIP 走 GEMM–Softmax–GEMM；LLM 走原生分页注意力。Decode 的线性投影由 ixBLAS GEMM 和 split 合并实现；扣除两者后，前三步均值最高的六项为 SplitKvCta 6.73、FusedAddRmsNorm 0.40、RoPE 0.34、SplitKvCombine 0.24、Add 0.20、ReshapeAndCacheFlash 0.20 ms/步。流同步计数为 24 / 10 / 10 / 10。按每 token 读取 14.138 GB 权重估算，64/128 档有效带宽 374.61 / 373.72 GB/s，约为驱动参数推算峰值 819.2 GB/s 的 45.7% / 45.6%。[诊断、逐步热点与复现命令](platforms/iluvatar/results/stage1-iluvatar.json) · [探测脚本](scripts/iluvatar/)
+
+### 3.10 天数智芯 Stage 2A · 动态 AOT 与独立算子原型
+
+Corex Triton 3.2.0 接收 `ASTSource(fn, signature, constants=..., attrs=...)`。签名与常量均以参数名为键。九齿 BF16 广播 Add 的三个长度保留运行期 i64，三个步长按 1/0/1 特化。Corex 默认整除提示为 4；将 `AttrsDescriptor.property_values["tt.divisibility"]` 设为 16，以原函数参数下标填写 `arg_properties["tt.divisibility"]` 并调用 `_init_slots()`，TTIR 实证接受 16 字节指针对齐及可选的长度整除提示。ELF64 cubin 入口为 3 指针 + 3 个 i64，无隐藏 scratch 指针，4 warp × 64 线程。独立 C++ 用两组同时存活的地址验证普通版 1027/2053、长度 16 整除版 1040/2080，共 8/8 次逐位通过，尾后哨兵均完好。
+
+BI-V150 单卡 BF16，GPU Event 各 3 次预热、9 次正式测量，以下均为单次中位数。速度比为同场原生 slot 0 / 九齿。视觉原生包含布局搬运及 GEMM–Softmax–GEMM；分页主计时包含恢复输出布局，固定形状的索引图在计时前准备。
+
+| 算子与形状 | 原生 ms | 九齿 ms | PyTorch ms | 加速比 | 九齿全张量最大绝对误差 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Conv 真实打包 14×14364 | 810.967 | 1.212 | 0.618 | 668.85× | 0.03125 |
+| Conv 方形 448×448 | 810.310 | 1.198 | 0.532 | 676.13× | 0.03125 |
+| SigLIP 非因果 FA，单层 | 21.308 | 14.664 | 8.054 | 1.45× | 0.000133 |
+| 分页因果 Prefill，702 token，单层 | 13.657 | 13.914 | 0.179 | 0.98× | 0.0021425 |
+
+两种卷积均以 64×64×16 最快，从原 NCHW 直接读写，在核内按输出通道加 bias。视觉 FA 的最快 tile 为 64×32，27 层等效 395.93 ms；分页 Prefill 为 389.59 ms / 28 层。卷积误差对同卡 BF16 PyTorch，注意力误差对完整 CPU FP32 SDPA。Corex 的 constexpr dtype 逻辑或需要在探针进程内等价改写为 if/elif。
+
+| Decode B / 有效长度 | 原生 ms/层 | 九齿单核 ms/层 | 九齿两核 ms/层 | 两核等效 ms/28 层 | 两核加速比 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 / 702 | 0.725 | 0.570 | 0.167 | 4.666 | 4.35× |
+| 1 / 1024 | 1.053 | 0.570 | 0.167 | 4.672 | 6.31× |
+| 4 / 702 | 0.730 | 0.572 | 0.381 | 10.677 | 1.91× |
+| 4 / 1024 | 1.062 | 0.572 | 0.369 | 10.319 | 2.88× |
+
+Split-KV 按物理页保存一份标量 LSE，各 head 的状态沿通道仅写一次。四组均覆盖乱序页表、原地址修改有效长度及重新计算的 FP32 参考。§3.9 的 6.97 ms 是模型 B=1 的 28 层设备核累计；本表单层含独立 slot 调用开销。模型内净收益仍待端到端消融。
+
+| 向量 / 归约 | 形状顺序 | 加速比（按形状顺序） | 九齿最大绝对误差 |
+| --- | --- | --- | ---: |
+| Add | 10260×4304 广播 / 10260×1152 残差 | 2.53× / 0.98× | 0 |
+| FusedAddRmsNorm | 1 / 4 / 702 行，宽 3584 | 1.12× / 1.10× / 2.04× | 0.00390625，残差全等 |
+| SiluAndMul | 1 / 4 / 702 行，输出宽 18944 | 1.32× / 1.48× / 1.49× | 0 |
+| Gelu none | 10260×4304 | 0.86× | 0 |
+| LayerNorm | 10260×1152 / 64×3584 | 1.55× / 2.19× | 0.00390625 |
+| RotaryEmbedding | 1 token，28Q / 4KV，D=128 | 1.46× | 0 |
+
+生产库指纹与 §3.9 一致。原型止于微基准；完整 JSON 含各候选 tile、逐轮计时、双参考误差、C++ 链接依赖与二进制指纹。[实测数据](platforms/iluvatar/results/stage2a-proto-iluvatar.json) · [一键复现](scripts/iluvatar/run-stage2a.sh)
 
 ## 4. 遗留问题与待确认项
 
