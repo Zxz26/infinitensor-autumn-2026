@@ -28,7 +28,10 @@ def get_scores(tensor):
 
 
 def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_tokens=None, device="npu"):
-    if device in ("metax", "iluvatar"):
+    llm_device = "musa" if device in ("moore", "musa") else device
+    if llm_device == "musa":
+        import torch, torch_musa  # noqa: F401
+    elif device in ("metax", "iluvatar"):
         import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm import _core as core
     from infinilm.infer_engine import InferEngine
@@ -66,7 +69,7 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
     try:
         model = LLM(
             model_path=MODEL_DIR,
-            device=device,
+            device=llm_device,
             tensor_parallel_size=1,
             cache_type="paged",
             attn_backend="paged-attn",
@@ -108,10 +111,12 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
 
 def pytorch_reference(device):
     import torch
+    if device in ("moore", "musa"):
+        import torch_musa  # noqa: F401
     from PIL import Image
     from transformers import AutoModel, AutoProcessor, GenerationConfig
 
-    torch_device = "cuda" if device in ("metax", "iluvatar") else device
+    torch_device = "cuda" if device in ("metax", "iluvatar") else ("musa" if device in ("moore", "musa") else device)
     processor = AutoProcessor.from_pretrained(MODEL_DIR, trust_remote_code=True)
     model = AutoModel.from_pretrained(
         MODEL_DIR, trust_remote_code=True, torch_dtype=torch.bfloat16,

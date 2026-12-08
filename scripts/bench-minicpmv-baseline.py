@@ -9,14 +9,17 @@ IMAGE_PATH = "models/MiniCPM-V-2_6/assets/radar_final.png"
 PROMPT = "请详细描述这张图表展示的内容、坐标轴维度以及各模型的表现趋势。"
 
 def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5, device: str = "npu"):
-    if device in ("metax", "iluvatar"):
+    llm_device = "musa" if device in ("moore", "musa") else device
+    if llm_device == "musa":
+        import torch, torch_musa  # noqa: F401
+    elif device in ("metax", "iluvatar"):
         import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm.llm.llm import LLM
     from infinilm.llm.sampling_params import SamplingParams
 
     model = LLM(
         model_path=MODEL_DIR,
-        device=device,
+        device=llm_device,
         tensor_parallel_size=1,
         cache_type="paged",
         attn_backend="paged-attn",
@@ -122,7 +125,8 @@ def main():
     parser.add_argument("--device-name", help="Hardware label for the JSON report")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    platform = "ascend" if args.device == "npu" else args.device
+    platform = "ascend" if args.device == "npu" else ("moore" if args.device in ("moore", "musa") else args.device)
+    llm_device = "musa" if args.device in ("moore", "musa") else args.device
     out = args.out or Path(f"logs/minicpmv-baseline-{platform}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     all_res = {
@@ -131,7 +135,7 @@ def main():
         "image_size": [1822, 1314],
         "prompt": PROMPT,
         "device": args.device_name or ("Ascend 910B2 (1x64GB, CANN 9.0.0)" if args.device == "npu" else args.device),
-        "llm_device": args.device,
+        "llm_device": llm_device,
         "cache": "paged (num_blocks=64, block_size=256, prefix_caching=False)",
         "enable_graph": False,
         "ignore_eos": True,

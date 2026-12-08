@@ -1,0 +1,653 @@
+{
+  "hardware": {
+    "device": "Moore Threads MTT S4000",
+    "device_count": 1,
+    "memory_MiB": 49152,
+    "usable_memory_bytes": 51432370176,
+    "compute_capability": "2.2",
+    "musa_arch": "mp_22",
+    "MPs": 56,
+    "warp_size": 128,
+    "L2_MiB": 24,
+    "shared_mem_per_block_KiB": 72,
+    "max_clock_MHz": 1791,
+    "memory_type": "Samsung GDDR6",
+    "memory_data_rate_Mbps": 16000,
+    "memory_bus_bits": 384,
+    "theoretical_bandwidth_GB_s": 768.0,
+    "driver": "5.2.0-server",
+    "musa_sdk": "5.2.0",
+    "host_CPU": "15x Intel Xeon Gold 6430",
+    "host_RAM_GiB": 100
+  },
+  "environment": {
+    "os": "Ubuntu 22.04.5 LTS",
+    "python": "3.10.12",
+    "torch": "2.11.0.post1",
+    "torch_cxx11_abi": true,
+    "torch_musa": "2.11.0.post1+b431668",
+    "torch_musa_available": true,
+    "bf16_supported": true,
+    "bf16_matmul_16x16_ones": 16.0,
+    "mcc": "5.2.0 (clang 14.0.0, mtcc 8a8cb297)",
+    "gcc": "11.4.0",
+    "triton": "3.2.0 (mtgpu backend; CC=g++ required for driver launcher)",
+    "ninetoothed": "0.26.0 editable",
+    "transformers": "4.44.2",
+    "tokenizers": "0.19.1",
+    "janus": "2.0.0",
+    "flash_attn": true,
+    "vllm": false,
+    "mate": false,
+    "device_argument": "musa",
+    "pytorch_device": "musa",
+    "cmake": "4.4.3",
+    "xmake": "3.1.3"
+  },
+  "commits": {
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "InfiniCore": "b350edf6d06f6c312ac7eb2c115008799e05e5e6",
+    "InfiniRT": "05865f0e342d7b8836665a950b3d3cba8ef815e9",
+    "InfiniCCL": "eed517b0a60d820984cdec86773742364665c4d9",
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "model_sha256": {
+    "model-00001-of-00004.safetensors": "327b5e63ac7729d00b0b17233a0d648a623fc080cc1069dce9cb79478cdaf2b5",
+    "model-00002-of-00004.safetensors": "e6d7af1f12ba8c72fec16ba3f3951df5643bef24de8b0af5baec67290c07ca4f",
+    "model-00003-of-00004.safetensors": "e9ba1332c74a92b9c8af5fbc2c2da1baa8cd5ed4fd8056b98a586ff4bc3e54cf",
+    "model-00004-of-00004.safetensors": "16fcfafa8caaa67e16f9dae7cc79bf081eb59d4e248723a8e79d9678e42732fe",
+    "radar_final.png": "70c06ada634e439926167f97db1eda35ba691a238a84bb2a3ab08996b6ff1dc3"
+  },
+  "build": {
+    "InfiniCore": "umbrella checkout, no independent binary",
+    "InfiniRT": "CPU + Moore Release, mcc_wrapper.sh (fatbin mp_21/mp_22/mp_31/mp_32), _GLIBCXX_USE_CXX11_ABI=1",
+    "InfiniCCL": "Moore + MCCL Release, MUSA_ARCHITECTURES=22, _GLIBCXX_USE_CXX11_ABI=1",
+    "InfiniOps": "Release; WITH_CPU/MOORE=ON, WITH_NINETOOTHED/LINKED/TORCH=OFF; moore-ops.json; stage1-baseline-moore.patch (206 lines, src/base/ untouched); _GLIBCXX_USE_CXX11_ABI=1",
+    "InfiniLM": "xmake release --cxx11-abi=1, infinilm_runtime + _infinilm, editable package",
+    "NineToothed": "editable at pinned commit 4295e9c767805b619418f9ab8d0692f186772b1b (0.26.0); probes only",
+    "max_build_jobs": 8,
+    "mapped_lib": "/root/autodl-tmp/infinitensor-moore/install/lib/libinfiniops.so",
+    "ops_sha256": {
+      "installed": "e6d1be8603a224e160551d1b6d572722211a7dea5bd99f05ba18785322f6c803",
+      "packaged": "e6d1be8603a224e160551d1b6d572722211a7dea5bd99f05ba18785322f6c803",
+      "mapped": "e6d1be8603a224e160551d1b6d572722211a7dea5bd99f05ba18785322f6c803"
+    },
+    "build_tree_sha256": "6479f2e4d9d9cd2a6d67a013a2fc74a4d6e54630e92e4f89b76acdb6ec7d02af",
+    "install_runpath": "$ORIGIN"
+  },
+  "probes": {
+    "n": 1027,
+    "dtype": "BF16",
+    "triton_bitwise_matches": 1027,
+    "cuda_emitter_cpp_bitwise_matches": 1027,
+    "triton_cpp_bitwise_matches": 1027,
+    "target": {
+      "backend": "musa",
+      "arch": 22,
+      "warp_size": 128
+    },
+    "musa_arch": "mp_22",
+    "ninetoothed_platform_profile": "moore-threads-mtt-s5000 (upstream targets.py only defines s5000 musa-31 jit; generic rejects musa tensors; Stage 2 should add moore-threads-mtt-s4000 musa-22 + aot)",
+    "triton_artifact": {
+      "format": "ELF64 DYN .mubin",
+      "size_bytes": 9104,
+      "sha256": "bac4c9193c60873a8cf2724e6ef700263df7b6b40f046053640328873e1f6767",
+      "metadata": {
+        "hash": "2d95dc0e2ff75b9e37d0e9f4d4ca380dac1400e2a9ec39961361b3af51b1f149",
+        "target": {
+          "backend": "musa",
+          "arch": 22,
+          "warp_size": 128
+        },
+        "num_warps": 4,
+        "num_ctas": 1,
+        "num_stages": 3,
+        "num_buffers_warp_spec": 0,
+        "num_consumer_groups": 0,
+        "reg_dec_producer": 0,
+        "reg_inc_consumer": 0,
+        "maxnreg": null,
+        "cluster_dims": [
+          1,
+          1,
+          1
+        ],
+        "capability": 22,
+        "enable_fp_fusion": true,
+        "supported_fp8_dtypes": [
+          "fp8e5",
+          "fp8e4nv"
+        ],
+        "deprecated_fp8_dtypes": [],
+        "default_dot_input_precision": "tf32",
+        "allowed_dot_input_precisions": [
+          "tf32",
+          "tf32x3",
+          "ieee"
+        ],
+        "max_num_imprecise_acc_default": 0,
+        "extern_libs": [
+          [
+            "libdevice",
+            "/usr/local/musa/mtgpu/bitcode/libdevice.bc"
+          ]
+        ],
+        "debug": false,
+        "backend_name": "musa",
+        "en_wmma": false,
+        "sanitize_overflow": true,
+        "en_backend_opt": false,
+        "uses_sqmma": false,
+        "shared": 0,
+        "name": "stage1_add_kernel"
+      },
+      "entry": "stage1_add_kernel",
+      "signature": "3 pointers + 3 i32 lengths; unit strides specialized",
+      "block_threads": 512,
+      "cpp_api": [
+        "muModuleLoadData",
+        "muModuleGetFunction",
+        "muLaunchKernel"
+      ],
+      "python_linked": false
+    },
+    "cuda_emitter": "Unmodified .cu built via scripts/moore/build-cuda-probe.sh (mcc -x musa --offload-arch=mp_22 -O3 -fPIC -std=c++17 with 4 forwarding headers cuda_{runtime,fp16,bf16,fp8}.h -> musa_*.h and compat.hpp mapping __nv_bfloat16 -> __mt_bfloat16 + empty namespace nvcuda; SDK musify-text fails due to missing ahocorapy) and linked against libmusart. Zero Python/PyTorch linkage."
+  },
+  "profiler_tools": [
+    "torch.profiler (MUSA Kineto CPU + PrivateUse1 / MUPTI activities; async mode for unperturbed wall/sync + MUSA_LAUNCH_BLOCKING=1 for non-coalesced per-kernel GPU timestamps)",
+    "mthreads-gmi 2.2.0 / musaInfo 5.2.0 (hardware telemetry; no standalone mtprof/musa-profiler CLI in container)"
+  ],
+  "attention_paths": {
+    "vision": "MiniCPMVModel passes PAGED_ATTN to siglip_vision.cpp, selecting unfused permute + CopyKernel + muBLAS Gemm + SoftmaxInfinilmKernel + muBLAS Gemm + permute + CopyKernel across 27 layers",
+    "prefill": "FlashAttnVarlenFunc -> native Moore slot 0 LaunchMoorePagedFlashAttnVarlenFunc -> PagedAttentionPrefillWarpGlobalKernel<<<grid, 32>>> (32 threads on 128-lane MUSA warp)",
+    "decode": "FlashAttnWithKvcache -> native Moore slot 8 MooreFlashAttnWithKvcache -> PagedAttentionInfinilmDecodeWarpKernel<<<grid, 32>>> (no Split-KV; 28 blocks across 56 MPs and 32/128 warp lanes active, taking 41.82 ms/step = 53.5% of decode GPU time)"
+  },
+  "bandwidth": {
+    "model": "One read of BF16 decoder projection and LM-head weights per generated token; wall-clock TPOT median vs GDDR6 peak (plus pure muBLAS GEMV kernel bandwidth for comparison)",
+    "weight_bytes_per_token": 14137718784,
+    "memory_data_rate_Mbps": 16000,
+    "memory_bus_bits": 384,
+    "GDDR6_peak_decimal_GB_s": 768.0,
+    "pure_mublas_gemv_mean_ms": 32.618,
+    "pure_mublas_gemv_GB_s": 433.43,
+    "pure_mublas_gemv_percent_of_peak": 56.44,
+    "by_output_tokens": {
+      "64": {
+        "tpot_ms": 81.34,
+        "effective_GB_s": 173.81,
+        "percent_of_peak": 22.63
+      },
+      "128": {
+        "tpot_ms": 83.22,
+        "effective_GB_s": 169.88,
+        "percent_of_peak": 22.12
+      }
+    }
+  },
+  "trace": {
+    "note": "Per-kernel GPU durations captured with MUSA_LAUNCH_BLOCKING=1 to avoid MUPTI command-packet timestamp coalescing (0 overlapping kernel pairs); wall_ms and host synchronization metrics captured from unperturbed async run. In MUSA 5.2.0, 8-byte token D2H musaMemcpyAsync into pageable host memory drains the stream on the host (~75.9 ms/step in decode, ~5169.8 ms in prefill), leaving the subsequent explicit musaStreamSynchronize calls at ~1 us each.",
+    "steps": [
+      {
+        "step": "moore-step-0",
+        "wall_ms": 5233.02,
+        "blocking_wall_ms": 5322.86,
+        "kernel_ms": 5144.524,
+        "overlapping_kernel_pairs": 0,
+        "kernels": [
+          {
+            "name": "ConvKernel",
+            "count": 1,
+            "ms": 2131.123481,
+            "device_pct": 41.425
+          },
+          {
+            "name": "SoftmaxInfinilmKernel",
+            "count": 28,
+            "ms": 1234.153953,
+            "device_pct": 23.99
+          },
+          {
+            "name": "AddKernel",
+            "count": 196,
+            "ms": 526.116379,
+            "device_pct": 10.227
+          },
+          {
+            "name": "CopyKernel",
+            "count": 142,
+            "ms": 487.977942,
+            "device_pct": 9.485
+          },
+          {
+            "name": "muBLAS GEMM/GEMV",
+            "count": 283,
+            "ms": 360.940028,
+            "device_pct": 7.016
+          },
+          {
+            "name": "PagedAttentionPrefillWarpGlobalKernel",
+            "count": 28,
+            "ms": 288.598539,
+            "device_pct": 5.61
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 42.434697,
+            "device_pct": 0.825
+          },
+          {
+            "name": "CudaLayerNormKernel",
+            "count": 58,
+            "ms": 39.405246,
+            "device_pct": 0.766
+          },
+          {
+            "name": "GeluInfinilmKernel",
+            "count": 27,
+            "ms": 20.437967,
+            "device_pct": 0.397
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 4.959739,
+            "device_pct": 0.096
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 4.825287,
+            "device_pct": 0.094
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 3.301704,
+            "device_pct": 0.064
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 2,
+            "ms": 0.129762,
+            "device_pct": 0.003
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.075292,
+            "device_pct": 0.001
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.022035,
+            "device_pct": 0.0
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.013372,
+            "device_pct": 0.0
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.008137,
+            "device_pct": 0.0
+          }
+        ],
+        "stream_sync_count": 24,
+        "stream_sync_host_ms": 0.038,
+        "memcpy_async_count": 19,
+        "memcpy_async_host_ms": 5169.819
+      },
+      {
+        "step": "moore-step-1",
+        "wall_ms": 81.206,
+        "blocking_wall_ms": 109.653,
+        "kernel_ms": 78.159,
+        "overlapping_kernel_pairs": 0,
+        "kernels": [
+          {
+            "name": "PagedAttentionInfinilmDecodeWarpKernel",
+            "count": 28,
+            "ms": 41.772933,
+            "device_pct": 53.446
+          },
+          {
+            "name": "muBLAS GEMM/GEMV",
+            "count": 113,
+            "ms": 32.649175,
+            "device_pct": 41.773
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 1.178667,
+            "device_pct": 1.508
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 1.075234,
+            "device_pct": 1.376
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 0.513926,
+            "device_pct": 0.658
+          },
+          {
+            "name": "AddKernel",
+            "count": 28,
+            "ms": 0.475342,
+            "device_pct": 0.608
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 0.415022,
+            "device_pct": 0.531
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.02224,
+            "device_pct": 0.028
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.019383,
+            "device_pct": 0.025
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1,
+            "ms": 0.014789,
+            "device_pct": 0.019
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.013371,
+            "device_pct": 0.017
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.008503,
+            "device_pct": 0.011
+          }
+        ],
+        "stream_sync_count": 10,
+        "stream_sync_host_ms": 0.01,
+        "memcpy_async_count": 9,
+        "memcpy_async_host_ms": 75.725
+      },
+      {
+        "step": "moore-step-2",
+        "wall_ms": 80.871,
+        "blocking_wall_ms": 109.265,
+        "kernel_ms": 78.173,
+        "overlapping_kernel_pairs": 0,
+        "kernels": [
+          {
+            "name": "PagedAttentionInfinilmDecodeWarpKernel",
+            "count": 28,
+            "ms": 41.821394,
+            "device_pct": 53.498
+          },
+          {
+            "name": "muBLAS GEMM/GEMV",
+            "count": 113,
+            "ms": 32.611871,
+            "device_pct": 41.718
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 1.184586,
+            "device_pct": 1.515
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 1.077151,
+            "device_pct": 1.378
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 0.508947,
+            "device_pct": 0.651
+          },
+          {
+            "name": "AddKernel",
+            "count": 28,
+            "ms": 0.476511,
+            "device_pct": 0.61
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 0.414908,
+            "device_pct": 0.531
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.021829,
+            "device_pct": 0.028
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.019634,
+            "device_pct": 0.025
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1,
+            "ms": 0.015429,
+            "device_pct": 0.02
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.013074,
+            "device_pct": 0.017
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.007726,
+            "device_pct": 0.01
+          }
+        ],
+        "stream_sync_count": 10,
+        "stream_sync_host_ms": 0.01,
+        "memcpy_async_count": 9,
+        "memcpy_async_host_ms": 75.851
+      },
+      {
+        "step": "moore-step-3",
+        "wall_ms": 80.97,
+        "blocking_wall_ms": 108.943,
+        "kernel_ms": 78.207,
+        "overlapping_kernel_pairs": 0,
+        "kernels": [
+          {
+            "name": "PagedAttentionInfinilmDecodeWarpKernel",
+            "count": 28,
+            "ms": 41.874464,
+            "device_pct": 53.543
+          },
+          {
+            "name": "muBLAS GEMM/GEMV",
+            "count": 113,
+            "ms": 32.59413,
+            "device_pct": 41.677
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56,
+            "ms": 1.178523,
+            "device_pct": 1.507
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28,
+            "ms": 1.079443,
+            "device_pct": 1.38
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28,
+            "ms": 0.512874,
+            "device_pct": 0.656
+          },
+          {
+            "name": "AddKernel",
+            "count": 28,
+            "ms": 0.475571,
+            "device_pct": 0.608
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28,
+            "ms": 0.414749,
+            "device_pct": 0.53
+          },
+          {
+            "name": "DeviceReduceKernel",
+            "count": 1,
+            "ms": 0.021989,
+            "device_pct": 0.028
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1,
+            "ms": 0.019566,
+            "device_pct": 0.025
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1,
+            "ms": 0.01504,
+            "device_pct": 0.019
+          },
+          {
+            "name": "DeviceReduceSingleTileKernel",
+            "count": 1,
+            "ms": 0.01328,
+            "device_pct": 0.017
+          },
+          {
+            "name": "StoreIndex",
+            "count": 1,
+            "ms": 0.00736,
+            "device_pct": 0.009
+          }
+        ],
+        "stream_sync_count": 10,
+        "stream_sync_host_ms": 0.01,
+        "memcpy_async_count": 9,
+        "memcpy_async_host_ms": 76.011
+      }
+    ],
+    "prefill_top6": [
+      {
+        "name": "ConvKernel",
+        "count": 1,
+        "ms": 2131.123481,
+        "device_pct": 41.425
+      },
+      {
+        "name": "SoftmaxInfinilmKernel",
+        "count": 28,
+        "ms": 1234.153953,
+        "device_pct": 23.99
+      },
+      {
+        "name": "AddKernel",
+        "count": 196,
+        "ms": 526.116379,
+        "device_pct": 10.227
+      },
+      {
+        "name": "CopyKernel",
+        "count": 142,
+        "ms": 487.977942,
+        "device_pct": 9.485
+      },
+      {
+        "name": "muBLAS GEMM/GEMV",
+        "count": 283,
+        "ms": 360.940028,
+        "device_pct": 7.016
+      },
+      {
+        "name": "PagedAttentionPrefillWarpGlobalKernel",
+        "count": 28,
+        "ms": 288.598539,
+        "device_pct": 5.61
+      }
+    ],
+    "decode_non_projection_top6": [
+      {
+        "name": "PagedAttentionInfinilmDecodeWarpKernel",
+        "mean_ms": 41.82293
+      },
+      {
+        "name": "FusedAddRmsNormKernel",
+        "mean_ms": 1.180592
+      },
+      {
+        "name": "RotaryEmbeddingKernel",
+        "mean_ms": 1.077276
+      },
+      {
+        "name": "ReshapeAndCacheFlashKernel",
+        "mean_ms": 0.511916
+      },
+      {
+        "name": "AddKernel",
+        "mean_ms": 0.475808
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "mean_ms": 0.414893
+      }
+    ],
+    "decode_projection_exclusions": [
+      "gemmex_nt_128_128x64_bf16_epilogue_qy2",
+      "muBLAS GEMM/GEMV"
+    ]
+  },
+  "artifact_sha256": {
+    "moore-ops.json": "14edc8bc5f94a711c49b2903a441de3845e84d9aea353c5d5da4756ac88f70d4",
+    "minicpmv-baseline-moore.json": "1fdf5279e13b432abd11cffec6e102f850319885743ba994bf8d7a8cb0fd6941",
+    "minicpmv-logits-moore.json": "125eadd2b08bafda7af342809bd7e71496308c392bc2b34e5fd66577134cea56",
+    "stage1-baseline-moore.patch": "46d128537a19219a981b0786241ac788bd7e31c5e0c2736a6af3350040049df6"
+  },
+  "probe_commands": [
+    "CC=g++ python scripts/moore/probe-add.py triton --out-dir build/probe",
+    "python scripts/moore/probe-add.py cuda --out-dir build/probe",
+    "bash scripts/moore/build-cuda-probe.sh build/probe",
+    "g++ -O3 -std=c++17 scripts/moore/{check-add,triton-driver}.cpp -I$MUSA_HOME/include -L$MUSA_HOME/lib -lmusa -lmusart -Wl,-rpath,$MUSA_HOME/lib -o build/probe/triton-aot",
+    "(cd \"$(dirname \"$(find \"$TRITON_CACHE_DIR\" -name stage1_add_kernel.mubin -print -quit)\")\" && \"$W/build/probe/triton-aot\")",
+    "python scripts/moore/profile-steps.py build/steps.json && MUSA_LAUNCH_BLOCKING=1 python scripts/moore/profile-steps.py build/steps_blocking.json && python scripts/moore/summarize-steps.py build/steps_blocking.json build/hotspots.json --async-trace build/steps.json"
+  ],
+  "storage": {
+    "data_disk_mount": "/root/autodl-tmp",
+    "data_disk_GiB": 50,
+    "final_available_GiB": 35,
+    "system_disk_used_MiB": 217,
+    "shared_models_available": false,
+    "weights": "ModelScope direct streaming into /root/autodl-tmp/infinitensor-moore/models/MiniCPM-V-2_6; zero duplicate download cache"
+  }
+}

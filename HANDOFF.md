@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
-> **最后更新**：2026-12-07（北京时间）
-> **当前状态**：昇腾 910B2 与沐曦 C500 已封板；天数智芯 BI-V150 已完成 Stage 2B-2 审计修复、泛化护栏放宽与全量封板四件套（**封板待主控最终交叉审计**），权威数据见 §3.11，三仓终版补丁与六份结果 JSON 均已 SHA-256 校验落盘，可立即关机停表。
+> **最后更新**：2026-12-08（北京时间）
+> **当前状态**：昇腾 910B2、沐曦 C500 与天数智芯 BI-V150 **均已封板**；摩尔线程 MTT S4000 已完成 **Stage 1 原生基线冻结、同卡 PyTorch Logits 对齐、九齿三路探针与 MUSA Kineto 逐核剖析**（权威数据见 §3.12），5 份 Stage 1 产物均已 SHA-256 校验落盘，可先关机停表等待 Stage 2 审阅。
 
 ---
 
@@ -10,9 +10,9 @@
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
-| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **Stage 2B-2 封板待主控最终交叉审计** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套与三仓终版补丁已校验落盘，见 §3.11 |
+| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **已封板** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套、三仓终版补丁与主控最终交叉审计通过，见 §3.11 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
-| **摩尔线程（Moore）** | `platforms/moore/` | 待启动 | 目录已预建 |
+| **摩尔线程（Moore）** | `platforms/moore/` | **Stage 1 基线已冻结** | 原生基线、同卡 PyTorch Logits 对齐、九齿 Triton JIT/AOT + CUDA→mcc 探针与 MUSA Kineto 热点剖析完成，见 §3.12 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
 | **英伟达（NVIDIA）** | — | 暂缓 | 独立算力审批慢，暂不阻塞国产平台推进 |
 
@@ -302,7 +302,7 @@ Split-KV 按物理页保存一份标量 LSE，各 head 的状态沿通道仅写�
 
 生产库指纹与 §3.9 一致。原型止于微基准；完整 JSON 含各候选 tile、逐轮计时、双参考误差、C++ 链接依赖与二进制指纹。[实测数据](platforms/iluvatar/results/stage2a-proto-iluvatar.json) · [一键复现](scripts/iluvatar/run-stage2a.sh)
 
-### 3.11 天数智芯 Stage 2B-2 权威封板数据（封板待主控最终交叉审计）
+### 3.11 天数智芯 Stage 2B-2 权威封板数据（已封板）
 
 > **评测配置**：Iluvatar BI-V150 1×32 GiB，Corex 5.0.0，Triton 3.2.0（`cuda/71`, warp 64, `ivcore11`, ELF64 cubin），`MiniCPM-V-2_6`（BF16），B=TP=1，关闭 `prefix_caching` 和 `enable_graph`，`ignore_eos=True`。安装件、LM 打包件与实际运行映射 `libinfiniops.so` SHA-256 三者均为 `69bda37f922f92540e20172294001c03aff50399978bbbe3667bea72acef5840`，`InfiniOps/src/base/` 零改动。
 
@@ -370,22 +370,49 @@ Split-KV 按物理页保存一份标量 LSE，各 head 的状态沿通道仅写�
   - [infinilm-iluvatar-minicpmv-opt.patch](platforms/iluvatar/patches/infinilm-iluvatar-minicpmv-opt.patch)（66 行）
 - **终版结果汇总**：[stage2b2-summary-iluvatar.json](platforms/iluvatar/results/stage2b2-summary-iluvatar.json)
 
+### 3.12 摩尔线程 MTT S4000 · Stage 1 原生基线与九齿摸底
+
+MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSize=128`，24 MiB L2，Samsung GDDR6 `16000 Mbps × 384-bit` = 理论峰值 **`768.0 GB/s`**），驱动 `5.2.0-server`，MUSA SDK / `mcc 5.2.0`（`clang 14.0.0`），Ubuntu 22.04.5，Python `3.10.12`，PyTorch `2.11.0.post1`（`CXX11_ABI=1`），`torch_musa 2.11.0.post1+b431668`，Triton `3.2.0`（`mtgpu` 后端），BF16 原生 `matmul` 实测可用。`InfiniLM` 与 PyTorch 均使用设备参数 `"musa"`；全部源码、环境、缓存与权重置于 50 GB 数据盘 `/root/autodl-tmp/infinitensor-moore`（剩余 35 GB）。
+
+六仓严格对齐 `CONTEXT.md` §3.2 锁定 SHA，四个权重分片及 `radar_final.png` 的 SHA-256 与昇腾、沐曦、天数智芯完全一致。容器无 `vllm` / `mate`，`InfiniOps` 以 Release 构建（`WITH_CPU=ON`、`WITH_MOORE=ON`、`WITH_NINETOOTHED/LINKED/TORCH=OFF`，`_GLIBCXX_USE_CXX11_ABI=1`）；最小原生基线补丁（206 行，`src/base/` 0 改动）仅补齐 Moore 原生 slot 0 的 `Argmax`、`LayerNorm`、`FlashAttnVarlenFunc` 头文件注册及 `Argmax` Release 错误检查。`InfiniLM` 实际运行映射、SDK 安装件与 Python 打包件 `libinfiniops.so` SHA-256 三者同为 `e6d1be8603a224e160551d1b6d572722211a7dea5bd99f05ba18785322f6c803`。[原生基线补丁](platforms/moore/patches/stage1-baseline-moore.patch) · [算子清单](platforms/moore/results/moore-ops.json)
+
+雷达图文输入 702 token，Paged KV `64×256`，单卡、关闭 `prefix_caching` 和 `enable_graph`、`ignore_eos=True`。每档 1 次预热、5 次正式测量，下表为中位数：
+
+| 输出 token | Total (ms) | Preproc (ms) | TTFT (ms) | Decode (ms) | TPOT (ms/tok) | Decode (tok/s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 10586.74 | 217.05 | 5242.30 | 5124.42 | 81.34 | 12.29 |
+| 128 | 16002.29 | 220.17 | 5218.29 | 10569.52 | 83.22 | 12.02 |
+
+同卡 PyTorch（`musa`，BF16，`repetition_penalty=1.0`）Teacher-Forcing 对照全部步 logits 100% 有限：图文 `radar_128` 的 argmax 与 sampler 均为 **`127/128`**，余弦均值 / 最低值为 **`0.999959 / 0.999163`**（自由生成与强制历史唯一分歧在零基步 61，`ref_margin=0.0` 平局）；纯文本 `text_64` 的 argmax 与 sampler 均为 **`63/64`**，余弦均值 / 最低值为 **`0.999964 / 0.999818`**（唯一分歧在步 35，`ref_margin=0.0` 平局）。[冻结基线](platforms/moore/results/minicpmv-baseline-moore.json) · [Logits 逐项对照](platforms/moore/results/minicpmv-logits-moore.json)
+
+- **九齿三路探针（`n=1027` 含尾块 BF16 加法，全部 `1027/1027` 位级精确一致）**：
+  1. **Triton JIT**：Triton `mtgpu/driver.py` 在 `main.c` 中生成 C++ 函数式强转 `MUresult(status)`，导出 `CC=g++` 后直接通过；上游 `NineToothed 0.26.0` `targets.py` 默认 `generic` 仅允许 `cuda` 张量，且仅预置 `moore-threads-mtt-s5000`（`musa-31`, `jit`），Stage 2 需新增 `moore-threads-mtt-s4000`（`musa-22`, 含 `aot`）。
+  2. **纯 C++ MUSA Driver AOT**：Triton 编译产出 `9,104 B` ELF64 DYN `.mubin`（target `musa/22`、`warp_size=128`、`4 warps = 512 threads`、`shared=0`），独立 C++ 程序通过 `muModuleLoadData → muModuleGetFunction → muLaunchKernel` 零 Python/PyTorch 依赖直接启动通过。
+  3. **CUDA Emitter → `mcc`**：SDK 自带 `musify-text` 缺失 `ahocorapy` 依赖不可用；对未修改 `.cu` 采用 4 个单行转发头（`cuda_{runtime,fp16,bf16,fp8}.h → musa_*.h`）与 `compat.hpp`（`__nv_bfloat16 → __mt_bfloat16` + 空 `namespace nvcuda`），经 `mcc -x musa --offload-arch=mp_22 -O3 -fPIC` 编译链接 `libmusart` 纯 C++ 运行通过。
+- **MUSA Kineto 逐核热点与架构瓶颈（1 Prefill + 3 Decode）**：
+  - MUSA 5.2.0 异步模式下 MUPTI 按驱动命令包合并时间戳（同包多核共享起止时间）；联合无扰异步轨迹（取真实 `wall_ms` 与同步耗时）与 `MUSA_LAUNCH_BLOCKING=1` 逐核轨迹（0 重叠核对，Prefill 核总和 `5144.52 ms`、Decode 核总和 `78.16–78.21 ms`）校准：
+  - **Prefill Top-6（覆盖 97.75%）**：`ConvKernel` `2131.12 ms`（`41.43%`）、`SoftmaxInfinilmKernel` `1234.15 ms`（`23.99%`，27 层未融合 SigLIP + 1 层 Resampler）、`AddKernel` `526.12 ms`（`10.23%`）、`CopyKernel` `487.98 ms`（`9.49%`）、`muBLAS GEMM` `360.94 ms`（`7.02%`）、`PagedAttentionPrefillWarpGlobalKernel` `288.60 ms`（`5.61%`）。
+  - **Decode 非投影 Top-6（剔除 113 次 `muBLAS GEMM/GEMV` 均值 `32.62 ms/步`）**：`PagedAttentionInfinilmDecodeWarpKernel` **`41.82 ms/步`**（占整步 GPU 时间 **`53.50%`**）、`FusedAddRmsNorm` `1.18 ms`、`RotaryEmbedding` `1.08 ms`、`ReshapeAndCacheFlash` `0.51 ms`、`Add` `0.48 ms`、`SiluAndMul` `0.41 ms`。
+  - **关键根因与带宽**：`siglip_vision.cpp` 因 `PAGED_ATTN` 走未融合 `Copy + Gemm + Softmax + Gemm + Copy`；LLM Decode 命中 Moore 原生 slot 8 `PagedAttentionInfinilmDecodeWarpKernel<<<grid, 32>>>`，**既无 Split-KV（仅 28 个 block 跑在 56 个 MP 上），又只启动 32 线程跑在 `warpSize=128` 的 MUSA 硬件 warp 上（75% 通道闲置）**。按每 token 读取 `14.138 GB` 权重计，纯 `muBLAS GEMV` 有效带宽达 **`433.43 GB/s`（峰值 `56.44%`）**，但被 `41.82 ms/步` 的 Decode Attention 拖累后端到端有效带宽仅为 **`173.81 / 169.88 GB/s`（`22.63% / 22.12%`）**。每步 `musaStreamSynchronize` 计数为 `24 / 10 / 10 / 10`（因 8 B 非锁页 D2H `musaMemcpyAsync` 先在主机侧排空流耗时 `5169.8 / 75.7–76.0 ms`，后续显式流同步仅 `0.038 / 0.010 ms`）。[Stage 1 诊断与复现命令](platforms/moore/results/stage1-moore.json) · [探测脚本](scripts/moore/)
+
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
-   - 昇腾实例已关机，终版产物已校验并归档至本地。
-   - 沐曦 Stage 2B-2B 终版三仓补丁与六份结果已校验回传，可关机停表。
-   - 天数智芯 BI-V150 Stage 2B-2 终版三仓补丁与六份结果已校验回传，**可立刻关机停表**。
+   - 昇腾、沐曦、天数智芯三平台均已完成封板归档并关机停表。
+   - 摩尔线程 MTT S4000 Stage 1 五份产物已全部通过 SHA-256 校验落盘，50 GB 数据盘剩余 35 GB，**可先关机停表等待 Stage 2 指令（注意 36 小时数据保留期）**。
 
 ---
 
 ## 5. 下一步任务（Phase 4）
 
-- [x] **沐曦已封板**：主控已复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
-- [x] **天数智芯 Stage 2B-2 全量封板（待主控最终交叉审计）**：4 处审计修复、6 处护栏放宽、全套单测与四件套权威数据已校验回传（§3.11）。
-- [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 沐曦 + 天数智芯的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
+- [x] **昇腾 910B2 已封板**：全套补丁、消融、泛化矩阵、Logits 验证与两轮审计归档（§2）。
+- [x] **沐曦 C500 已封板**：主控已复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
+- [x] **天数智芯 BI-V150 已封板**：主控最终交叉审计通过，8 个 slot-9 算子与四件套权威数据已归档（§3.11）。
+- [x] **摩尔线程 MTT S4000 Stage 1 基线冻结**：完成原生基线、同卡 PyTorch Logits 对齐、九齿三路探针与 MUSA Kineto 逐核剖析（§3.12）。
+- [ ] **摩尔线程 MTT S4000 Stage 2 九齿 Triton AOT 全链路优化**：在 `NineToothed` 新增 `moore-threads-mtt-s4000`（`musa-22`, `warp_size=128`）AOT 支持，优先攻克 Split-KV 128-lane Paged Decode（当前 `41.82 ms/步` 头号瓶颈）、Patch Conv（`2131 ms`）、SigLIP 非因果 FlashAttention（消除 `1234 ms` Softmax + 视觉搬运）、Paged Prefill（`289 ms`）与高频向量/归约核，执行严格 0-NT 消融、9 场景泛化评测与 Logits 终验。
+- [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 沐曦 + 天数智芯 + 摩尔线程的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
 
@@ -394,4 +421,5 @@ Split-KV 按物理页保存一份标量 LSE，各 head 的状态沿通道仅写�
 - **2026-12-01**：在昇腾 910B2 锁定六仓库最新上游主分支，打通 `InfiniLM` 静态/分页推理（Qwen2.5 42/42 PASS）与九齿 AscendC 官方测试（2/2 PASS）。
 - **2026-12-02**：补齐昇腾视觉 3 算子，正式锁定子题 2 `MiniCPM-V-2_6` 并冻结 Baseline；完成 `msprof` 热点剖析、九齿 AscendC 48 核向量化 + `dav-c220-vec` 纯 AIVEC 升级、8 算子零接口接入、视觉 FlashAttention + 2 MB 巨页修复、零同步分页解码与 FP16/多并发泛化加固。
 - **2026-12-03**：闭环两轮独立交叉审计（13 项修复与加固全 PASS）、补齐 `MiniCPM-V-2_6` Teacher-Forcing Logits 验证与严格 0-NT 归因消融，昇腾平台正式封板；完成本地目录规范化整理，并将上下文文档重构为 `AGENTS.md` + `CONTEXT.md` + `HANDOFF.md` 三文件架构。
-- **2026-12-07**：完成天数智芯 BI-V150 Stage 2B-2 审计修复、6 处泛化护栏放宽（双 dtype 零倒挂）及四件套全量封板（64 tok Total 1.55× / TTFT 2.56×，128 tok Total 1.41×，9 场景 8/9 胜，Logits 127/128 & 64/64 PASS），三仓补丁与六份结果均 SHA-256 校验落盘。
+- **2026-12-07**：完成天数智芯 BI-V150 Stage 2B-2 审计修复、6 处泛化护栏放宽（双 dtype 零倒挂）及四件套全量封板（64 tok Total 1.55× / TTFT 2.56×，128 tok Total 1.41×，9 场景 8/9 胜，Logits 127/128 & 64/64 PASS），通过主控最终交叉审计正式封板。
+- **2026-12-08**：完成摩尔线程 MTT S4000 Stage 1 原生基线冻结（64/128 tok Total `10586.74 / 16002.29 ms`、TTFT `5242.30 / 5218.29 ms`、TPOT `81.34 / 83.22 ms`）、同卡 PyTorch Logits 对齐（`127/128` & `63/64`）、九齿 Triton `.mubin` 纯 C++ AOT + CUDA→`mcc` 三路 1027/1027 探针及 MUSA Kineto 逐核瓶颈定位（锁定 `warpSize=128` 下未分块 32-lane Decode Attention 占解码 `53.5%` 与视觉 `Conv + Softmax` 占预填充 `65.4%`）。

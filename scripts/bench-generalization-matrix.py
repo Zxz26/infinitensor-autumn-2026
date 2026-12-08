@@ -122,13 +122,16 @@ def main():
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sq_path, wide_path, chart2_path = prepare_images()
 
-    if args.device in ("metax", "iluvatar"):
+    llm_device = "musa" if args.device in ("moore", "musa") else args.device
+    if llm_device == "musa":
+        import torch, torch_musa  # noqa: F401
+    elif args.device in ("metax", "iluvatar"):
         import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm.llm.llm import LLM
 
     model = LLM(
         model_path=MODEL_DIR,
-        device=args.device,
+        device=llm_device,
         tensor_parallel_size=1,
         cache_type="paged",
         attn_backend="paged-attn",
