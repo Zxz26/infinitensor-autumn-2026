@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-08（北京时间）
-> **当前状态**：昇腾 910B2、沐曦 C500 与天数智芯 BI-V150 **均已封板**；摩尔线程 MTT S4000 已完成 **Stage 1 原生基线冻结、同卡 PyTorch Logits 对齐、九齿三路探针与 MUSA Kineto 逐核剖析**（权威数据见 §3.12），5 份 Stage 1 产物均已 SHA-256 校验落盘，可先关机停表等待 Stage 2 审阅。
+> **当前状态**：昇腾 910B2、沐曦 C500 与天数智芯 BI-V150 **均已封板**；摩尔线程 MTT S4000 已完成 **Stage 2A（`mtgpu` Triton 3.2 动态 AOT 契约验证 + 五大金矿九齿原型微基准）**（权威数据见 §3.13，生产 `libinfiniops.so` 指纹严格保持 Stage 1 原值），结果与复现脚本均已 SHA-256 校验落盘，可先关机停表等待 Stage 2B 审阅。
 
 ---
 
@@ -12,7 +12,7 @@
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
 | **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **已封板** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套、三仓终版补丁与主控最终交叉审计通过，见 §3.11 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
-| **摩尔线程（Moore）** | `platforms/moore/` | **Stage 1 基线已冻结** | 原生基线、同卡 PyTorch Logits 对齐、九齿 Triton JIT/AOT + CUDA→mcc 探针与 MUSA Kineto 热点剖析完成，见 §3.12 |
+| **摩尔线程（Moore）** | `platforms/moore/` | **Stage 2A 原型已实测，待审阅** | 原生基线 §3.12，动态 AOT 契约与五大金矿微基准 §3.13（生产库未改动） |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
 | **英伟达（NVIDIA）** | — | 暂缓 | 独立算力审批慢，暂不阻塞国产平台推进 |
 
@@ -395,13 +395,59 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
   - **Decode 非投影 Top-6（剔除 113 次 `muBLAS GEMM/GEMV` 均值 `32.62 ms/步`）**：`PagedAttentionInfinilmDecodeWarpKernel` **`41.82 ms/步`**（占整步 GPU 时间 **`53.50%`**）、`FusedAddRmsNorm` `1.18 ms`、`RotaryEmbedding` `1.08 ms`、`ReshapeAndCacheFlash` `0.51 ms`、`Add` `0.48 ms`、`SiluAndMul` `0.41 ms`。
   - **关键根因与带宽**：`siglip_vision.cpp` 因 `PAGED_ATTN` 走未融合 `Copy + Gemm + Softmax + Gemm + Copy`；LLM Decode 命中 Moore 原生 slot 8 `PagedAttentionInfinilmDecodeWarpKernel<<<grid, 32>>>`，**既无 Split-KV（仅 28 个 block 跑在 56 个 MP 上），又只启动 32 线程跑在 `warpSize=128` 的 MUSA 硬件 warp 上（75% 通道闲置）**。按每 token 读取 `14.138 GB` 权重计，纯 `muBLAS GEMV` 有效带宽达 **`433.43 GB/s`（峰值 `56.44%`）**，但被 `41.82 ms/步` 的 Decode Attention 拖累后端到端有效带宽仅为 **`173.81 / 169.88 GB/s`（`22.63% / 22.12%`）**。每步 `musaStreamSynchronize` 计数为 `24 / 10 / 10 / 10`（因 8 B 非锁页 D2H `musaMemcpyAsync` 先在主机侧排空流耗时 `5169.8 / 75.7–76.0 ms`，后续显式流同步仅 `0.038 / 0.010 ms`）。[Stage 1 诊断与复现命令](platforms/moore/results/stage1-moore.json) · [探测脚本](scripts/moore/)
 
+### 3.13 摩尔线程 MTT S4000 · Stage 2A 动态 AOT 契约与五大金矿原型微基准
+
+**`mtgpu` Triton 3.2.0 动态 AOT 契约（`musa/22`, `warp_size=128`）**：
+- `triton.compile(ASTSource(fn, signature, constants=..., attrs=...))` 在 **`unset CC`**（无需 `CC=g++`）下直接产出 `6,720 B` ELF64 `.mubin`（`2 warps × 128 = 256 threads`, `shared=0`）。`AttrsDescriptor` 默认 `tt.divisibility=16`，设 `arg_properties["tt.divisibility"]` + `_init_slots()` 在 TTIR 精确生效（`div16=3 / 6`）；LLIR 入口为 `define mtgpu_kernel void @mt_dynamic_kernel(ptr addrspace(1) %0..%2, i64 %3..%5)`，**0 个隐藏尾部指针**。
+- 独立纯 C++ 驱动（`-lmusa`，`ldd` 零 `libpython`/`libtorch`）在两组同时存活设备地址上验证非对齐尾块（`1027/2053`）与 16 整除版（`1040/2080`）共 **8/8 逐位通过**，尾后哨兵 `0xffff` 完好。
+- **两大关键后端发现**：① `_EXP_INPUT` 在 `mtgpu` Triton 3.2.0 同样触发 `or` 编译报错（本阶段在探针进程内存内局部 shim 为 `if/elif`，不动源码）；② **`en_wmma=True`（默认 `False`）是 `mp_22` BF16 `tl.dot` 的关键加速开关**（`1152×10260×588` GEMM 从 `4.707 ms / err=0.03125` 降至 **`1.182 ms / err=0.00000`**，提速 **4.0×**，SMEM 仅 `16.6 KiB << 72 KiB`）。
+
+**五大金矿原型微基准**（MTT S4000 BF16，MUSA GPU Event，3 warmup + 9 repeats 中位数，通过 `CXX11_ABI=1` 独立 pybind11 harness 经 MUSA Driver 直接启动 `.mubin`；生产 `libinfiniops.so` 指纹与 §3.12 完全一致未改动）：
+
+| 金矿 / 算子与形状 | 原生 ms | 九齿最优 ms | PyTorch ms | 加速比 | 九齿最大绝对误差 | 最优配置摘要 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **金矿 2** Patch Conv `10×3×14×14364`（打包） | 2130.761 | **7.446** | 1.636 | **286.16×** | 0.03125 | 循环外提直连 `128×64×32, nw=4, wmma`（6D 视图 `9.899 ms`） |
+| **金矿 2** Patch Conv `10×3×448×448`（方形） | 2130.040 | **8.107** | 1.335 | **262.74×** | 0.03125 | 循环外提直连 `128×64×32, nw=4, wmma`（6D 视图 `10.537 ms`） |
+| **金矿 3** SigLIP 视觉非因果 FA（单层 / 27L） | 49.114 / 1326.1 | **13.385 / 361.4** | 2.127 / 57.4 | **3.67×** | 0.000126 | 直连指针 `128×32, nw=4, wmma`（4D 自动 tile `36.19 ms`） |
+| **金矿 3** LLM 分页因果 Prefill `[702]`（单层 / 28L） | 10.027 / 280.8 | **0.988 / 27.7** | 0.410 / 11.5 | **10.15×** | 0.00230 | 标量 `page_id`, `128×32, nw=4, ns=2, wmma` |
+| **金矿 3** LLM 分页因果 Prefill `[38,400,264]`（单层 / 28L） | 4.821 / 135.0 | **0.900 / 25.2** | 0.648 / 18.1 | **5.36×** | 0.00215 | 标量 `page_id`, `128×32, nw=4, ns=1, wmma` |
+
+**金矿 1（头号瓶颈）：标量页表 Tile-Level Split-KV Paged Decode**（对比原生 slot 8 `PagedAttentionInfinilmDecodeWarpKernel`，全部通过乱序页表与原位修改 `cache_seqlens` 双重 FP32 SDPA 校验，`err <= 0.000312`）：
+
+| Decode `B / L` | 原生 slot 8 ms/层 (28L) | 九齿 S4 / S8 / S16 ms/层 | 最优 28L 等效 ms | 加速比 |
+| --- | ---: | ---: | ---: | ---: |
+| `1 / 128` | `0.2953 (8.27)` | `0.0880 / 0.0898 / 0.1002` | **2.47** (S4) | **3.35×** |
+| `1 / 702` | `1.3564 (37.98)` | `0.1255 / 0.1026 / 0.1035` | **2.87** (S8) | **13.23×** |
+| `1 / 1024` | `1.9521 (54.66)` | `0.1472 / 0.1127 / 0.1080` | **3.02** (S16) | **18.08×** |
+| `1 / 2048` | `3.8448 (107.65)` | `0.2209 / 0.1489 / 0.1306` | **3.66** (S16) | **29.45×** |
+| `4 / 128` | `0.2942 (8.24)` | `0.0966 / 0.1056 / 0.1133` | **2.70** (S4) | **3.05×** |
+| `4 / 702` | `1.3578 (38.02)` | `0.1867 / 0.1660 / 0.1534` | **4.30** (S16) | **8.85×** |
+| `4 / 1024` | `1.9555 (54.75)` | `0.2264 / 0.1977 / 0.1887` | **5.28** (S16) | **10.36×** |
+| `4 / 2048` | `3.8568 (107.99)` | `0.3752 / 0.3106 / 0.2687` | **7.52** (S16) | **14.35×** |
+
+**金矿 4 & 5（`Add` 1D vs 2D 与高频向量/归约 A/B，BF16）**：
+
+| 算子 | 形状 | 原生 ms | 九齿最优 ms | 加速比 | 最大绝对误差 | 关键发现 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| `Add` 广播 | `10260×4304 + 4304` | 7.6040 | **2.1372** | **3.56×** | 0 | 直连行 `2048_nw1`（2.14 ms）> 1D flat `2048_nw1`（2.49 ms）> 2D tile（3.09 ms） |
+| `Add` 残差 | `10260×1152` | 0.2546 | **0.1545** | **1.65×** | 0 | 1D `4096_nw4` 追平 PyTorch `0.1557 ms`；2D tile `1.228 ms` 倒挂勿用 |
+| `Add` Decode 残差 | `1×3584` | 0.0800 | 0.0804 | 1.00× | 0 | 持平（受 ~80 µs MUSA Event 底噪主导），Stage 2B 保持原生 |
+| `SiluAndMul` | `1 / 4 / 702 × 18944` | `0.0811 / 0.0810 / 1.5579` | `0.0810 / 0.0792 / 0.5281` | `1.00× / 1.02× / 2.94×` | 0 | `702` 行直连行 `2048_nw1` 比 2D tile（4.65 ms）快 **8.8×** |
+| `Gelu (none)` | `10260×4304` | 0.7949 | **0.7144** | **1.11×** | 0 | 1D `2048_nw4` 稳定胜出 |
+| `RotaryEmbedding` | `B=1,4` packed(4608) | `0.0817–0.0831` | `0.0805–0.0819` | `1.01×–1.03×` | 0 | 3D 动态步长单核融合，V 切片零污染（模型内真实收益待 Stage 2B 消融） |
+| `FusedAddRmsNorm` | `1 / 4 / 702 × 3584` | `0.0498 / 0.0333 / 0.0985` | `0.0666 / 0.0667 / 0.3005` | `0.75× / 0.50× / 0.33×` | 0.00098 | 慢于原生，Stage 2B 保持原生 slot 0 |
+| `LayerNorm` | `10260×1152` / `64×3584` | `0.6032 / 0.0892` | `1.2943 / 0.0939` | `0.47× / 0.95×` | 0.00391 | 慢于原生，Stage 2B 保持原生 slot 0 |
+
+- **预计端到端收益（基于 Stage 1 `radar` 基线 TTFT `5242 ms` / TPOT `81.34 ms`）**：Prefill 五大项合计可省约 **`3,750 ms`**（TTFT 预计由 `5,242 ms` 降至 **`~1,490 ms`，~3.5×**）；Decode 单靠 Split-KV Paged Decode 即可每步省 **`~38.9 ms`**（TPOT 预计由 `81.34 ms` 降至 **`~42–44 ms`，~1.9×**；64 tok Total 预计由 `10.59 s` 降至 **`~4.4 s`（~2.4×）**）。
+- 实测 JSON 回传 SHA-256 为 `b9eb3a455207e9e222e2f0c9df0445210b23fec88e9648646d0f36e5d3e53e7f`。[实测数据](platforms/moore/results/stage2a-proto-moore.json) · [一键复现](scripts/moore/run-stage2a.sh)
+
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
    - 昇腾、沐曦、天数智芯三平台均已完成封板归档并关机停表。
-   - 摩尔线程 MTT S4000 Stage 1 五份产物已全部通过 SHA-256 校验落盘，50 GB 数据盘剩余 35 GB，**可先关机停表等待 Stage 2 指令（注意 36 小时数据保留期）**。
+   - 摩尔线程 MTT S4000 Stage 2A 结果 JSON 与全部 10 份原型脚本已通过 SHA-256 校验落盘（生产 `libinfiniops.so` 未改动，50 GB 数据盘剩余 35 GB），**可先关机停表等待 Stage 2B 审阅指令（注意 36 小时数据保留期）**。
 
 ---
 
@@ -410,8 +456,8 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **昇腾 910B2 已封板**：全套补丁、消融、泛化矩阵、Logits 验证与两轮审计归档（§2）。
 - [x] **沐曦 C500 已封板**：主控已复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
 - [x] **天数智芯 BI-V150 已封板**：主控最终交叉审计通过，8 个 slot-9 算子与四件套权威数据已归档（§3.11）。
-- [x] **摩尔线程 MTT S4000 Stage 1 基线冻结**：完成原生基线、同卡 PyTorch Logits 对齐、九齿三路探针与 MUSA Kineto 逐核剖析（§3.12）。
-- [ ] **摩尔线程 MTT S4000 Stage 2 九齿 Triton AOT 全链路优化**：在 `NineToothed` 新增 `moore-threads-mtt-s4000`（`musa-22`, `warp_size=128`）AOT 支持，优先攻克 Split-KV 128-lane Paged Decode（当前 `41.82 ms/步` 头号瓶颈）、Patch Conv（`2131 ms`）、SigLIP 非因果 FlashAttention（消除 `1234 ms` Softmax + 视觉搬运）、Paged Prefill（`289 ms`）与高频向量/归约核，执行严格 0-NT 消融、9 场景泛化评测与 Logits 终验。
+- [x] **摩尔线程 MTT S4000 Stage 1 & Stage 2A 完成**：原生基线冻结（§3.12），`mtgpu` Triton 3.2 动态 AOT 契约验证（`en_wmma=True` 4× 突破、纯 C++ 8/8 PASS）与五大金矿原型微基准完成（§3.13）。
+- [ ] **摩尔线程 MTT S4000 Stage 2B 三仓接入与全量封板**：在 `NineToothed` 新增 `moore-threads-mtt-s4000`（`musa-22`, `warp_size=128`, `en_wmma=True`）AOT 后端，接入 7 个胜出算子（Split-KV Paged Decode、直连循环外提 Patch Conv、直连 SigLIP 视觉 FA、标量页表 Paged Prefill、1D/直连 Add、Prefill SiluAndMul、Gelu `none`，视模型内实测评估 RoPE；`FusedAddRmsNorm`/`LayerNorm` 保持原生），执行严格 0-NT 消融、9 场景泛化评测与 Logits 终验。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 沐曦 + 天数智芯 + 摩尔线程的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
@@ -422,4 +468,4 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **2026-12-02**：补齐昇腾视觉 3 算子，正式锁定子题 2 `MiniCPM-V-2_6` 并冻结 Baseline；完成 `msprof` 热点剖析、九齿 AscendC 48 核向量化 + `dav-c220-vec` 纯 AIVEC 升级、8 算子零接口接入、视觉 FlashAttention + 2 MB 巨页修复、零同步分页解码与 FP16/多并发泛化加固。
 - **2026-12-03**：闭环两轮独立交叉审计（13 项修复与加固全 PASS）、补齐 `MiniCPM-V-2_6` Teacher-Forcing Logits 验证与严格 0-NT 归因消融，昇腾平台正式封板；完成本地目录规范化整理，并将上下文文档重构为 `AGENTS.md` + `CONTEXT.md` + `HANDOFF.md` 三文件架构。
 - **2026-12-07**：完成天数智芯 BI-V150 Stage 2B-2 审计修复、6 处泛化护栏放宽（双 dtype 零倒挂）及四件套全量封板（64 tok Total 1.55× / TTFT 2.56×，128 tok Total 1.41×，9 场景 8/9 胜，Logits 127/128 & 64/64 PASS），通过主控最终交叉审计正式封板。
-- **2026-12-08**：完成摩尔线程 MTT S4000 Stage 1 原生基线冻结（64/128 tok Total `10586.74 / 16002.29 ms`、TTFT `5242.30 / 5218.29 ms`、TPOT `81.34 / 83.22 ms`）、同卡 PyTorch Logits 对齐（`127/128` & `63/64`）、九齿 Triton `.mubin` 纯 C++ AOT + CUDA→`mcc` 三路 1027/1027 探针及 MUSA Kineto 逐核瓶颈定位（锁定 `warpSize=128` 下未分块 32-lane Decode Attention 占解码 `53.5%` 与视觉 `Conv + Softmax` 占预填充 `65.4%`）。
+- **2026-12-08**：完成摩尔线程 MTT S4000 Stage 1 原生基线冻结（64/128 tok Total `10586.74 / 16002.29 ms`、TTFT `5242.30 / 5218.29 ms`、TPOT `81.34 / 83.22 ms`）与 Stage 2A `mtgpu` Triton 3.2 动态 AOT 契约验证（`unset CC` 纯 AOT + `en_wmma=True` 4× WMMA 加速 + 纯 C++ 8/8 通过）及五大金矿微基准（Split-KV Decode `13.23×–29.45×`、Patch Conv `286×`、Vision FA `3.67×`、Paged Prefill `10.15×`、Broadcast Add `3.56×`、Prefill SiluAndMul `2.94×`）。
