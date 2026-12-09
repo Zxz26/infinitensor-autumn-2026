@@ -1,0 +1,3181 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bf0cb2f..b9196e5 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -421,8 +421,8 @@ if(_gpu_backend_count GREATER 1)
+     message(FATAL_ERROR "`WITH_NVIDIA`, `WITH_ILUVATAR`, `WITH_HYGON`, `WITH_THEAD`, `WITH_METAX`, `WITH_MARS`, `WITH_MOORE`, and `WITH_ASCEND` are mutually exclusive. Build one GPU backend at a time.")
+ endif()
+ 
+-if(WITH_NINETOOTHED AND NOT WITH_NVIDIA)
+-    message(FATAL_ERROR "`WITH_NINETOOTHED` currently requires `WITH_NVIDIA=ON` because NineToothed AOT uses `caller=\"cuda\"`.")
++if(WITH_NINETOOTHED AND NOT (WITH_NVIDIA OR WITH_MOORE))
++    message(FATAL_ERROR "`WITH_NINETOOTHED` requires `WITH_NVIDIA=ON` or `WITH_MOORE=ON`.")
+ endif()
+ 
+ if(WITH_NINETOOTHED)
+diff --git a/scripts/generate_wrappers.py b/scripts/generate_wrappers.py
+index dc9f7bb..e760e2d 100644
+--- a/scripts/generate_wrappers.py
++++ b/scripts/generate_wrappers.py
+@@ -1839,6 +1839,11 @@ def _to_include_path(path):
+ 
+ 
+ def _matches_scan_dir(impl_path, scan_dirs):
++    nt_root = _SRC_DIR / "ninetoothed"
++    if impl_path.is_relative_to(nt_root):
++        platform = "moore" if impl_path.is_relative_to(nt_root / "moore") else "nvidia"
++        return "ninetoothed" in scan_dirs and platform in scan_dirs
++
+     linked_root = _SRC_DIR / "linked"
+     try:
+         linked_path = impl_path.relative_to(linked_root)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2765ab7..e0d1f67 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -210,21 +210,36 @@ if(WITH_NINETOOTHED)
+     message(STATUS "NineToothed codegen Python: ${_ninetoothed_python}")
+ 
+     set(_ninetoothed_output_dir "${CMAKE_CURRENT_BINARY_DIR}/ninetoothed")
+-    set(_ninetoothed_generator_args
+-        "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
+-        --output-dir "${_ninetoothed_output_dir}")
++    if(WITH_MOORE)
++        set(_moore_codegen "${PROJECT_SOURCE_DIR}/src/ninetoothed/moore")
++        set(INFINI_OPS_NINETOOTHED_INCLUDE_DIRS "${_ninetoothed_output_dir}")
++        set(INFINI_OPS_NINETOOTHED_SOURCES "${_ninetoothed_output_dir}/moore_kernels.cpp")
++        add_custom_target(moore_ninetoothed_codegen
++            COMMAND "${_ninetoothed_python}" "${_moore_codegen}/generate.py"
++                    "${_ninetoothed_output_dir}"
++            BYPRODUCTS "${INFINI_OPS_NINETOOTHED_SOURCES}"
++                       "${_ninetoothed_output_dir}/moore_kernels.hpp"
++                       "${_ninetoothed_output_dir}/moore_aot.hpp"
++            VERBATIM)
++        add_dependencies(infiniops moore_ninetoothed_codegen)
++    else()
++        set(_ninetoothed_generator_args
++            "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
++            --output-dir "${_ninetoothed_output_dir}")
+ 
+-    execute_process(
+-        COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
+-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+-        RESULT_VARIABLE _ninetoothed_generation_result
+-    )
++        execute_process(
++            COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
++            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
++            RESULT_VARIABLE _ninetoothed_generation_result
++        )
+ 
+-    if(NOT _ninetoothed_generation_result EQUAL 0)
+-        message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
+-    endif()
++        if(NOT _ninetoothed_generation_result EQUAL 0)
++            message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
++        endif()
+ 
+-    include("${_ninetoothed_output_dir}/manifest.cmake")
++        include("${_ninetoothed_output_dir}/manifest.cmake")
++    endif()
++    target_compile_definitions(infiniops PRIVATE WITH_NINETOOTHED=1)
+     target_include_directories(infiniops PRIVATE
+         ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
+     target_sources(infiniops PRIVATE ${INFINI_OPS_NINETOOTHED_SOURCES})
+diff --git a/src/native/cuda/moore/ops/argmax/kernel.h b/src/native/cuda/moore/ops/argmax/kernel.h
+new file mode 100644
+index 0000000..ad85295
+--- /dev/null
++++ b/src/native/cuda/moore/ops/argmax/kernel.h
+@@ -0,0 +1,22 @@
++#ifndef INFINI_OPS_MOORE_ARGMAX_KERNEL_H_
++#define INFINI_OPS_MOORE_ARGMAX_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/moore/caster.cuh"
++#include "native/cuda/moore/polyfills.cuh"
++#include "native/cuda/moore/runtime_.h"
++#include "native/cuda/ops/argmax/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Argmax, Device::Type::kMoore>
++    : public CudaArgmax<Runtime<Device::Type::kMoore>> {
++ public:
++  using CudaArgmax<Runtime<Device::Type::kMoore>>::CudaArgmax;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/moore/ops/flash_attn_varlen_func/kernel.h b/src/native/cuda/moore/ops/flash_attn_varlen_func/kernel.h
+new file mode 100644
+index 0000000..d7802e8
+--- /dev/null
++++ b/src/native/cuda/moore/ops/flash_attn_varlen_func/kernel.h
+@@ -0,0 +1,92 @@
++#ifndef INFINI_OPS_MOORE_FLASH_ATTN_VARLEN_FUNC_KERNEL_H_
++#define INFINI_OPS_MOORE_FLASH_ATTN_VARLEN_FUNC_KERNEL_H_
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <vector>
++
++#include "base/flash_attn_varlen_func.h"
++#include "native/cuda/moore/ops/flash_attn_varlen_func/paged.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<FlashAttnVarlenFunc, Device::Type::kMoore>
++    : public FlashAttnVarlenFunc {
++ public:
++  using FlashAttnVarlenFunc::FlashAttnVarlenFunc;
++  using FlashAttnVarlenFunc::operator();
++
++  void operator()(const Tensor q, const Tensor k, const Tensor v,
++                  const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<Tensor> block_table,
++                  const int64_t max_seqlen_q, const int64_t max_seqlen_k,
++                  const double dropout_p,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool deterministic, const bool return_attn_probs,
++                  Tensor out, std::optional<Tensor> softmax_lse,
++                  std::optional<Tensor> s_dmask) const override {
++    if (!block_table.has_value() || !causal ||
++        window_size != std::vector<int64_t>({-1, -1}) || dropout_p != 0.0 ||
++        softcap != 0.0 || deterministic || return_attn_probs ||
++        softmax_lse.has_value() || s_dmask.has_value() ||
++        (alibi_slopes.has_value() && alibi_slopes_shape_.size() != 1)) {
++      throw std::invalid_argument(
++          "Moore native FlashAttnVarlenFunc supports causal paged prefill only");
++    }
++    if (q_shape_[2] != 64 && q_shape_[2] != 128) {
++      throw std::invalid_argument(
++          "Moore native FlashAttnVarlenFunc supports head sizes 64 and 128");
++    }
++    if (max_seqlen_k >
++        static_cast<int64_t>(block_table_shape_[1] * k_shape_[1])) {
++      throw std::invalid_argument(
++          "Moore native FlashAttnVarlenFunc max_seqlen_k exceeds block_table capacity");
++    }
++
++    MoorePagedFlashAttnVarlenParams params{};
++    params.out = out.data();
++    params.q = q.data();
++    params.k_cache = k.data();
++    params.v_cache = v.data();
++    params.block_table = static_cast<const int32_t*>(block_table->data());
++    params.cu_seqlens_q = static_cast<const int32_t*>(cu_seqlens_q.data());
++    params.cu_seqlens_k = static_cast<const int32_t*>(cu_seqlens_k.data());
++    params.alibi_slopes = alibi_slopes.has_value()
++                              ? static_cast<const float*>(alibi_slopes->data())
++                              : nullptr;
++    params.dtype = q_dtype_;
++    params.total_q_tokens = q_shape_[0];
++    params.num_heads = q_shape_[1];
++    params.num_kv_heads = k_shape_[2];
++    params.num_seqs = block_table_shape_[0];
++    params.head_size = q_shape_[2];
++    params.page_size = k_shape_[1];
++    params.max_num_blocks_per_seq = block_table_shape_[1];
++    params.max_seqlen_q = static_cast<std::size_t>(max_seqlen_q);
++    params.block_table_batch_stride = block_table_strides_[0];
++    params.q_stride = q_strides_[0];
++    params.q_head_stride = q_strides_[1];
++    params.k_cache_block_stride = k_strides_[0];
++    params.k_cache_slot_stride = k_strides_[1];
++    params.k_cache_head_stride = k_strides_[2];
++    params.v_cache_block_stride = v_strides_[0];
++    params.v_cache_slot_stride = v_strides_[1];
++    params.v_cache_head_stride = v_strides_[2];
++    params.out_stride = out_strides_[0];
++    params.out_head_stride = out_strides_[1];
++    params.scale = static_cast<float>(softmax_scale.value_or(
++        1.0 / std::sqrt(static_cast<double>(q_shape_[2]))));
++    params.stream = stream_;
++
++    LaunchMoorePagedFlashAttnVarlenFunc(params);
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_MOORE_FLASH_ATTN_VARLEN_FUNC_KERNEL_H_
+diff --git a/src/native/cuda/moore/ops/layer_norm/kernel.h b/src/native/cuda/moore/ops/layer_norm/kernel.h
+new file mode 100644
+index 0000000..0190cce
+--- /dev/null
++++ b/src/native/cuda/moore/ops/layer_norm/kernel.h
+@@ -0,0 +1,22 @@
++#ifndef INFINI_OPS_MOORE_LAYER_NORM_KERNEL_H_
++#define INFINI_OPS_MOORE_LAYER_NORM_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/moore/caster.cuh"
++#include "native/cuda/moore/polyfills.cuh"
++#include "native/cuda/moore/runtime_.h"
++#include "native/cuda/ops/layer_norm/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kMoore, 0>
++    : public CudaLayerNorm<Runtime<Device::Type::kMoore>> {
++ public:
++  using CudaLayerNorm<Runtime<Device::Type::kMoore>>::CudaLayerNorm;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/ops/argmax/kernel.cuh b/src/native/cuda/ops/argmax/kernel.cuh
+index b05a3a6..780ba3c 100644
+--- a/src/native/cuda/ops/argmax/kernel.cuh
++++ b/src/native/cuda/ops/argmax/kernel.cuh
+@@ -1,7 +1,7 @@
+ #ifndef INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ #define INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ 
+-#include <cassert>
++#include <stdexcept>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cub/device/device_reduce.cuh>
+@@ -19,7 +19,7 @@ std::size_t WorkspaceSize(std::size_t numel) {
+       nullptr, cub_workspace_size, static_cast<const T*>(nullptr),
+       static_cast<cub::KeyValuePair<int, T>*>(nullptr),
+       static_cast<int>(numel));
+-  assert(error == 0 && "`CudaArgmax` failed to query CUB workspace");
++  if (error != 0) throw std::runtime_error("CudaArgmax failed to query CUB workspace");
+ 
+   return Align256(sizeof(cub::KeyValuePair<int, T>)) + cub_workspace_size;
+ }
+@@ -41,7 +41,7 @@ void Launch(void* workspace, std::size_t workspace_size, const T* input,
+   auto error =
+       cub::DeviceReduce::ArgMax(cub_workspace, cub_workspace_size, input,
+                                 result, static_cast<int>(numel), stream);
+-  assert(error == 0 && "`CudaArgmax` CUB reduction failed");
++  if (error != 0) throw std::runtime_error("CudaArgmax CUB reduction failed");
+   StoreIndex<<<1, 1, 0, stream>>>(out, result);
+ }
+ 
+diff --git a/src/native/cuda/ops/argmax/kernel.h b/src/native/cuda/ops/argmax/kernel.h
+index ba7c45b..c499ff6 100644
+--- a/src/native/cuda/ops/argmax/kernel.h
++++ b/src/native/cuda/ops/argmax/kernel.h
+@@ -6,6 +6,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <optional>
++#include <stdexcept>
+ 
+ #include "base/argmax.h"
+ #include "data_type.h"
+@@ -33,7 +34,7 @@ class CudaArgmax : public Argmax {
+            "`CudaArgmax` input and output must be on the same device");
+ 
+     auto error = Backend::Malloc(&default_workspace_, workspace_size_);
+-    assert(error == 0 && "`CudaArgmax` failed to allocate workspace");
++    if (error != 0) throw std::runtime_error("CudaArgmax failed to allocate workspace");
+   }
+ 
+   ~CudaArgmax() override {
+diff --git a/src/ninetoothed/moore/add.h b/src/ninetoothed/moore/add.h
+new file mode 100644
+index 0000000..76473ef
+--- /dev/null
++++ b/src/ninetoothed/moore/add.h
+@@ -0,0 +1,62 @@
++#pragma once
++
++#include "base/add.h"
++#include "ninetoothed/moore/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Add, Device::Type::kMoore, 9> : public Add {
++ public:
++  using Add::Add;
++  using Add::operator();
++
++  static bool supports(Tensor x, Tensor y, double alpha, Tensor out) {
++    using namespace moore_nt;
++    if (alpha != 1.0 || x.ndim() == 0 || x.shape() != out.shape() ||
++        !is_compatible(x, y) || !is_compatible(x, out) || !is_aligned_16(x) ||
++        !is_aligned_16(y) || !is_aligned_16(out)) {
++      return false;
++    }
++
++    const int64_t total = count(x);
++    if (total > 2147475456) {
++      return false;
++    }
++    if (x.shape() == y.shape()) {
++      return total % 16 == 0 && total >= 524288;
++    }
++    const int64_t width = dim(x, -1);
++    return is_row_broadcast(x, y) && width % 16 == 0 && width >= 1152 &&
++           total >= 262144;
++  }
++
++  static bool supports(Tensor x, Tensor y, Tensor out) {
++    return supports(x, y, 1.0, out);
++  }
++
++  void operator()(Tensor x, Tensor y, double alpha, Tensor out) const override {
++    using namespace moore_nt;
++    using namespace ::ninetoothed::moore;
++
++    if (x.shape() == y.shape()) {
++      const int64_t total = count(x);
++      launch_by_dtype(nt_moore_add_residual_bf16, nt_moore_add_residual_fp16, x,
++                      div_up(total, 4096), stream_,
++                      {Arg{x.data(), {total}, {1}}, Arg{y.data(), {total}, {1}},
++                       Arg{out.data(), {total}, {1}}});
++      return;
++    }
++
++    const int64_t width = dim(x, -1);
++    const int64_t rows = count(x) / width;
++    const uint64_t grid = static_cast<uint64_t>(rows) * div_up(width, 2048);
++    launch_by_dtype(nt_moore_add_broadcast_bf16, nt_moore_add_broadcast_fp16, x,
++                    grid, stream_,
++                    {Arg{x.data(), {rows, width}, {0, 0}},
++                     Arg{y.data(), {rows, width}, {0, 0}}, Arg{&width},
++                     Arg{out.data(), {rows, width}, {width, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/moore/convolution.h b/src/ninetoothed/moore/convolution.h
+new file mode 100644
+index 0000000..8b51e1a
+--- /dev/null
++++ b/src/ninetoothed/moore/convolution.h
+@@ -0,0 +1,97 @@
++#pragma once
++
++#include <optional>
++#include <vector>
++
++#include "base/convolution.h"
++#include "ninetoothed/moore/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Convolution, Device::Type::kMoore, 9> : public Convolution {
++ public:
++  using Convolution::Convolution;
++  using Convolution::operator();
++
++  static bool supports(Tensor x, Tensor weight, std::optional<Tensor> bias,
++                       const std::vector<int64_t> stride,
++                       const std::vector<int64_t> pad,
++                       const std::vector<int64_t> dilation, bool transposed,
++                       const std::vector<int64_t> outpad, int64_t groups,
++                       Tensor out) {
++    using namespace moore_nt;
++    if (x.ndim() != 4 || weight.ndim() != 4 || out.ndim() != 4 ||
++        !is_compatible(x, weight) || !is_compatible(x, out) ||
++        !is_aligned_16(x) || !is_aligned_16(weight) || !is_aligned_16(out) ||
++        transposed || groups != 1 || stride.size() != 2 ||
++        pad != std::vector<int64_t>{0, 0} || outpad != pad ||
++        dilation != std::vector<int64_t>{1, 1}) {
++      return false;
++    }
++
++    const int64_t kh = dim(weight, 2);
++    const int64_t kw = dim(weight, 3);
++    if (kh <= 0 || kw <= 0 || dim(x, 0) < 1 || dim(x, 1) < 1 ||
++        dim(weight, 0) < 1 || dim(x, 2) <= 0 || dim(x, 3) <= 0) {
++      return false;
++    }
++
++    const bool shape_ok =
++        dim(x, 1) * kh * kw >= 72 && stride[0] == kh && stride[1] == kw &&
++        dim(x, 2) % kh == 0 && dim(x, 3) % kw == 0 &&
++        dim(x, 1) == dim(weight, 1) && dim(out, 0) == dim(x, 0) &&
++        dim(out, 1) == dim(weight, 0) && dim(out, 2) == dim(x, 2) / kh &&
++        dim(out, 3) == dim(x, 3) / kw;
++    if (!shape_ok) {
++      return false;
++    }
++
++    if (bias) {
++      return is_compatible(x, *bias) && is_aligned_16(*bias) &&
++             bias->ndim() == 1 && dim(*bias, 0) == dim(weight, 0);
++    }
++    return true;
++  }
++
++  void operator()(Tensor x, Tensor weight, std::optional<Tensor> bias,
++                  const std::vector<int64_t> stride,
++                  const std::vector<int64_t> pad,
++                  const std::vector<int64_t> dilation, bool transposed,
++                  const std::vector<int64_t> outpad, int64_t groups,
++                  Tensor out) const override {
++    using namespace moore_nt;
++    using namespace ::ninetoothed::moore;
++
++    const int64_t n = dim(x, 0);
++    const int64_t c = dim(x, 1);
++    const int64_t h = dim(x, 2);
++    const int64_t w = dim(x, 3);
++    const int64_t oc = dim(weight, 0);
++    const int64_t kh = dim(weight, 2);
++    const int64_t kw = dim(weight, 3);
++    const int64_t oh = h / kh;
++    const int64_t ow = w / kw;
++    const int64_t rows = n * oh * ow;
++    const int64_t inner = c * kh * kw;
++
++    const Arg patch{x.data(),
++                    {n, oh, ow, c, kh, kw},
++                    {c * h * w, kh * w, kw, h * w, w, 1}};
++    const Arg filt{weight.data(), {inner, oc}, {1, inner}};
++    const Arg dst{out.data(), {n, oh, ow, oc}, {oc * oh * ow, ow, 1, oh * ow}};
++    const uint64_t grid = div_up(rows, 64) * div_up(oc, 128);
++
++    if (bias) {
++      launch_by_dtype(nt_moore_conv_bias_bf16, nt_moore_conv_bias_fp16, x, grid,
++                      stream_,
++                      {patch, filt, Arg{bias->data(), {oc, rows}, {1, 0}},
++                       Arg{&oc}, dst});
++    } else {
++      launch_by_dtype(nt_moore_conv_plain_bf16, nt_moore_conv_plain_fp16, x,
++                      grid, stream_, {patch, filt, dst});
++    }
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/moore/flash_attn_varlen_func.h b/src/ninetoothed/moore/flash_attn_varlen_func.h
+new file mode 100644
+index 0000000..044f908
+--- /dev/null
++++ b/src/ninetoothed/moore/flash_attn_varlen_func.h
+@@ -0,0 +1,93 @@
++#pragma once
++
++#include <cmath>
++#include <optional>
++#include <vector>
++
++#include "base/flash_attn_varlen_func.h"
++#include "ninetoothed/moore/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FlashAttnVarlenFunc, Device::Type::kMoore, 9>
++    : public FlashAttnVarlenFunc {
++ public:
++  using FlashAttnVarlenFunc::FlashAttnVarlenFunc;
++  using FlashAttnVarlenFunc::operator();
++
++  static bool supports(
++      const Tensor q, const Tensor k, const Tensor v, const Tensor cu_seqlens_q,
++      const Tensor cu_seqlens_k, const std::optional<Tensor> alibi_slopes,
++      const std::optional<Tensor> block_table, const int64_t max_seqlen_q,
++      const int64_t max_seqlen_k, const double dropout_p,
++      const std::optional<double> softmax_scale, const bool causal,
++      const std::vector<int64_t> window_size, const double softcap,
++      const bool deterministic, const bool return_attn_probs, Tensor out,
++      std::optional<Tensor> softmax_lse, std::optional<Tensor> s_dmask) {
++    using namespace moore_nt;
++    if (!FlashAttnVarlenFunc::supports(
++            q, k, v, cu_seqlens_q, cu_seqlens_k, alibi_slopes, block_table,
++            max_seqlen_q, max_seqlen_k, dropout_p, softmax_scale, causal,
++            window_size, softcap, deterministic, return_attn_probs, out,
++            softmax_lse, s_dmask)) {
++      return false;
++    }
++
++    return block_table && !alibi_slopes && causal && dropout_p == 0.0 &&
++           softcap == 0.0 && !deterministic &&
++           window_size == std::vector<int64_t>{-1, -1} && !return_attn_probs &&
++           !softmax_lse && !s_dmask && is_supported_dtype(q.dtype()) &&
++           k.shape() == v.shape() && q.size(1) == 28 && q.size(2) == 128 &&
++           k.size(1) == 256 && k.size(2) == 4 && k.size(3) == 128 &&
++           q.stride(2) == 1 && q.stride(1) == 128 &&
++           (q.size(0) == 1 || q.stride(0) >= 3584) && k.IsContiguous() &&
++           v.IsContiguous() && out.IsContiguous() &&
++           cu_seqlens_q.IsContiguous() && cu_seqlens_k.IsContiguous() &&
++           block_table->IsContiguous() &&
++           cu_seqlens_q.dtype() == DataType::kInt32 &&
++           cu_seqlens_k.dtype() == DataType::kInt32 &&
++           block_table->dtype() == DataType::kInt32 &&
++           block_table->size(0) + 1 == cu_seqlens_q.size(0) &&
++           q.size(0) >= 128 && q.size(0) <= 4096 && max_seqlen_k > 0 &&
++           max_seqlen_k <= static_cast<int64_t>(block_table->size(1)) * 256 &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1.0 / std::sqrt(128.0)) < 1e-8);
++  }
++
++  void operator()(const Tensor q, const Tensor k, const Tensor v,
++                  const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<Tensor> block_table,
++                  const int64_t max_seqlen_q, const int64_t max_seqlen_k,
++                  const double dropout_p,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool deterministic, const bool return_attn_probs,
++                  Tensor out, std::optional<Tensor> softmax_lse,
++                  std::optional<Tensor> s_dmask) const override {
++    using namespace moore_nt;
++    using namespace ::ninetoothed::moore;
++
++    const int64_t total = dim(q, 0);
++    const int64_t batch = dim(*block_table, 0);
++    const int64_t pitch = dim(*block_table, 1);
++    // KV tile width is 32 tokens, giving 256 / 32 = 8 tiles per physical page.
++    const int64_t max_tiles = pitch * 8;
++    const int64_t q_pitch = q.stride(0);
++
++    auto ptr_view = [&](const Tensor& tensor) -> Arg {
++      return {tensor.data(), {28, total, 128}, {0, 0, 0}};
++    };
++
++    launch_by_dtype(nt_moore_paged_prefill_bf16, nt_moore_paged_prefill_fp16, q,
++                    28 * div_up(total, 128), stream_,
++                    {ptr_view(q), ptr_view(k), ptr_view(v),
++                     ptr_view(cu_seqlens_q), ptr_view(cu_seqlens_k),
++                     ptr_view(*block_table), Arg{&batch}, Arg{&pitch},
++                     Arg{&total}, Arg{&max_tiles}, Arg{&q_pitch},
++                     Arg{out.data(), {28, total, 128}, {128, 3584, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/moore/flash_attn_with_kvcache.h b/src/ninetoothed/moore/flash_attn_with_kvcache.h
+new file mode 100644
+index 0000000..e9a96c8
+--- /dev/null
++++ b/src/ninetoothed/moore/flash_attn_with_kvcache.h
+@@ -0,0 +1,261 @@
++#pragma once
++
++#include <cmath>
++#include <map>
++#include <optional>
++#include <stdexcept>
++#include <utility>
++#include <vector>
++
++#include "base/flash_attn_with_kvcache.h"
++#include "ninetoothed/moore/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FlashAttnWithKvcache, Device::Type::kMoore, 9>
++    : public FlashAttnWithKvcache {
++ public:
++  using FlashAttnWithKvcache::FlashAttnWithKvcache;
++
++  static bool supports(const Tensor q, Tensor k_cache, Tensor v_cache,
++                       const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const int64_t cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    return false;
++  }
++
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor> k, const std::optional<Tensor> v,
++                  const std::optional<Tensor> rotary_cos,
++                  const std::optional<Tensor> rotary_sin,
++                  const int64_t cache_seqlens,
++                  const std::optional<Tensor> cache_batch_idx,
++                  const std::optional<Tensor> cache_leftpad,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool rotary_interleaved, const int64_t num_splits,
++                  const bool return_softmax_lse, Tensor out,
++                  std::optional<Tensor> softmax_lse) const override {
++    throw std::invalid_argument(
++        "moore NineToothed FlashAttnWithKvcache does not support scalar cache_seqlens");
++  }
++
++  static bool supports(const Config& config, const Tensor q, Tensor k_cache,
++                       Tensor v_cache, const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const std::optional<Tensor> cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    using namespace moore_nt;
++    if (!FlashAttnWithKvcache::supports(
++            q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
++            cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
++            softmax_scale, causal, window_size, softcap, rotary_interleaved,
++            num_splits, return_softmax_lse, out, softmax_lse)) {
++      return false;
++    }
++
++    if (k || v || rotary_cos || rotary_sin || cache_batch_idx ||
++        cache_leftpad || alibi_slopes || softcap != 0.0 || num_splits != 0 ||
++        return_softmax_lse || softmax_lse ||
++        window_size != std::vector<int64_t>{-1, -1} ||
++        !is_supported_dtype(q.dtype())) {
++      return false;
++    }
++
++    // Path 1: Split-KV paged LLM decode (B in {1, 2, 4}, 64 <= bound <= 4096).
++    if (block_table && cache_seqlens) {
++      const int64_t bound =
++          static_cast<int64_t>(FlashAttnWithKvcacheConfig::BoundFrom(config));
++      return causal &&
++             (q.size(0) == 1 || q.size(0) == 2 || q.size(0) == 4) &&
++             q.size(1) == 1 && q.size(2) == 28 && q.size(3) == 128 &&
++             k_cache.size(1) == 256 && k_cache.size(2) == 4 &&
++             k_cache.size(3) == 128 && k_cache.shape() == v_cache.shape() &&
++             q.stride(3) == 1 && q.stride(2) == 128 &&
++             (q.size(0) == 1 || q.stride(0) >= 3584) &&
++             k_cache.IsContiguous() && v_cache.IsContiguous() &&
++             block_table->IsContiguous() && cache_seqlens->IsContiguous() &&
++             block_table->dtype() == DataType::kInt32 &&
++             cache_seqlens->dtype() == DataType::kInt32 &&
++             out.stride(3) == 1 && out.stride(2) == 128 &&
++             (out.size(0) == 1 || out.stride(0) == 3584) &&
++             bound >= 64 && bound <= 4096 &&
++             static_cast<int64_t>(block_table->size(1)) * 256 >= bound &&
++             (!softmax_scale ||
++              std::abs(*softmax_scale - 1.0 / std::sqrt(128.0)) < 1e-8);
++    }
++
++    // Path 2: SigLIP dense non-causal vision attention (B >= 1, S >= 256, 16x72).
++    if (block_table || cache_seqlens || causal) {
++      return false;
++    }
++    return q.shape() == k_cache.shape() && q.shape() == v_cache.shape() &&
++           q.shape() == out.shape() && q.size(0) >= 1 && q.size(1) >= 256 &&
++           q.size(2) == 16 && q.size(3) == 72 &&
++           q.stride(1) == 3456 && k_cache.stride(1) == 3456 &&
++           v_cache.stride(1) == 3456 &&
++           q.stride(0) == k_cache.stride(0) &&
++           q.stride(0) == v_cache.stride(0) &&
++           out.stride(1) == 1152 && out.IsContiguous() &&
++           has_vision_layout(q) && has_vision_layout(k_cache) &&
++           has_vision_layout(v_cache) && has_vision_layout(out) &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1.0 / std::sqrt(72.0)) < 1e-8);
++  }
++
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor> k, const std::optional<Tensor> v,
++                  const std::optional<Tensor> rotary_cos,
++                  const std::optional<Tensor> rotary_sin,
++                  const std::optional<Tensor> cache_seqlens,
++                  const std::optional<Tensor> cache_batch_idx,
++                  const std::optional<Tensor> cache_leftpad,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool rotary_interleaved, const int64_t num_splits,
++                  const bool return_softmax_lse, Tensor out,
++                  std::optional<Tensor> softmax_lse) const override {
++    using namespace moore_nt;
++    using namespace ::ninetoothed::moore;
++
++    if (block_table) {
++      const int64_t batch = dim(q, 0);
++      if (batch <= 0 || batch > 4) {
++        throw std::invalid_argument(
++            "moore NineToothed paged decode supports batch size 1..4");
++      }
++      const int64_t bound =
++          config_ptr_
++              ? static_cast<int64_t>(
++                    FlashAttnWithKvcacheConfig::BoundFrom(*config_ptr_))
++              : 0;
++      const bool use_s16 = (bound == 0 || bound >= 512);
++      const int64_t split_count = use_s16 ? 16 : 4;
++      const int64_t programs = batch * 4 * split_count;
++      const int64_t table_pitch = dim(*block_table, 1);
++      const int64_t q_pitch = q.stride(0);
++
++      float* partial = scratch(stream_);
++      float* stats = partial + programs * 7 * 128;
++
++      auto ptr_slot = [&](const Tensor& tensor) -> Arg {
++        return {tensor.data(), {programs, 1, 1}, {0, 0, 0}};
++      };
++
++      const KernelFn split_bf16 =
++          use_s16 ? nt_moore_decode_split_s16_bf16 : nt_moore_decode_split_s4_bf16;
++      const KernelFn split_fp16 =
++          use_s16 ? nt_moore_decode_split_s16_fp16 : nt_moore_decode_split_s4_fp16;
++      const KernelFn merge_bf16 =
++          use_s16 ? nt_moore_decode_merge_s16_bf16 : nt_moore_decode_merge_s4_bf16;
++      const KernelFn merge_fp16 =
++          use_s16 ? nt_moore_decode_merge_s16_fp16 : nt_moore_decode_merge_s4_fp16;
++
++      launch_by_dtype(split_bf16, split_fp16, q, static_cast<uint64_t>(programs),
++                      stream_,
++                      {ptr_slot(q), ptr_slot(k_cache), ptr_slot(v_cache),
++                       ptr_slot(*block_table), ptr_slot(*cache_seqlens),
++                       Arg{&table_pitch}, Arg{&q_pitch},
++                       Arg{partial, {programs, 7, 128}, {896, 128, 1}},
++                       Arg{stats, {programs, 7, 1}, {7, 1, 1}}});
++
++      launch_by_dtype(merge_bf16, merge_fp16, q,
++                      static_cast<uint64_t>(batch * 28), stream_,
++                      {Arg{partial, {batch * 28, 128}, {0, 0}},
++                       Arg{stats, {batch * 28, 128}, {0, 0}},
++                       Arg{out.data(), {batch * 28, 128}, {128, 1}}});
++      return;
++    }
++
++    const int64_t batch = dim(q, 0);
++    const int64_t seq_len = dim(q, 1);
++    const int64_t batch_stride = q.stride(0);
++    const uint64_t grid =
++        static_cast<uint64_t>(batch * 16) * div_up(seq_len, 128);
++
++    auto dense_ptr = [&](const Tensor& tensor) -> Arg {
++      return {tensor.data(), {batch, 16, seq_len, 72}, {0, 0, 0, 0}};
++    };
++
++    launch_by_dtype(
++        nt_moore_vision_dense_bf16, nt_moore_vision_dense_fp16, q, grid, stream_,
++        {dense_ptr(q), dense_ptr(k_cache), dense_ptr(v_cache), Arg{&seq_len},
++         Arg{&batch_stride},
++         Arg{out.data(),
++             {batch, 16, seq_len, 72},
++             {out.stride(0), 72, 1152, 1}}});
++  }
++
++ private:
++  static float* scratch(void* stream) {
++    using namespace ::ninetoothed::moore;
++
++    MUcontext context = nullptr;
++    check(muCtxGetCurrent(&context), "muCtxGetCurrent");
++    if (!context) {
++      check(musaFree(0), "init primary context");
++      check(muCtxGetCurrent(&context), "muCtxGetCurrent");
++    }
++
++    struct Allocation {
++      float* ptr = nullptr;
++      MUcontext ctx = nullptr;
++
++      ~Allocation() {
++        if (ptr && muCtxPushCurrent(ctx) == MUSA_SUCCESS) {
++          (void)musaFree(ptr);
++          MUcontext popped = nullptr;
++          (void)muCtxPopCurrent(&popped);
++        }
++      }
++    };
++
++    // Sized for max supported decode batch (4) x 4 KV heads x 16 splits.
++    constexpr std::size_t kScratchFloats = 4 * 4 * 16 * 7 * 129;
++    static thread_local std::map<std::pair<MUcontext, void*>, Allocation>
++        buffers;
++    auto& slot = buffers[{context, stream}];
++    if (!slot.ptr) {
++      slot.ctx = context;
++      check(musaMalloc(reinterpret_cast<void**>(&slot.ptr),
++                       kScratchFloats * sizeof(float)),
++            "paged decode workspace");
++    }
++    return slot.ptr;
++  }
++
++  static bool has_vision_layout(const Tensor& tensor) {
++    return tensor.stride(2) == 72 && tensor.stride(3) == 1 &&
++           moore_nt::is_aligned_16(tensor);
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/moore/gelu.h b/src/ninetoothed/moore/gelu.h
+new file mode 100644
+index 0000000..c4cfb3a
+--- /dev/null
++++ b/src/ninetoothed/moore/gelu.h
+@@ -0,0 +1,41 @@
++#pragma once
++
++#include <string>
++
++#include "base/gelu.h"
++#include "ninetoothed/moore/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Gelu, Device::Type::kMoore, 9> : public Gelu {
++ public:
++  using Gelu::Gelu;
++  using Gelu::operator();
++
++  static bool supports(const Tensor input, const std::string approximate,
++                       Tensor out) {
++    using namespace moore_nt;
++    if (approximate != "none" || input.ndim() == 0 ||
++        input.shape() != out.shape() || !is_compatible(input, out) ||
++        !is_aligned_16(input) || !is_aligned_16(out)) {
++      return false;
++    }
++    const int64_t total = count(input);
++    return total % 16 == 0 && total >= 524288 && total <= 2147475456;
++  }
++
++  void operator()(const Tensor input, const std::string,
++                  Tensor out) const override {
++    using namespace moore_nt;
++    using namespace ::ninetoothed::moore;
++
++    const int64_t total = count(input);
++    launch_by_dtype(
++        nt_moore_gelu_none_bf16, nt_moore_gelu_none_fp16, input,
++        div_up(total, 2048), stream_,
++        {Arg{input.data(), {total}, {1}}, Arg{out.data(), {total}, {1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/moore/generate.py b/src/ninetoothed/moore/generate.py
+new file mode 100644
+index 0000000..4d1dfb4
+--- /dev/null
++++ b/src/ninetoothed/moore/generate.py
+@@ -0,0 +1,161 @@
++"""Generate the single-TU NineToothed MUSA kernel library with SHA-256 caching."""
++
++import hashlib
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++
++SCRIPT_DIR = Path(__file__).resolve().parent
++if str(SCRIPT_DIR) not in sys.path:
++    sys.path.insert(0, str(SCRIPT_DIR))
++
++import ninetoothed as nt
++from ninetoothed.backends.emitters import ssa as nt_ssa
++from ninetoothed.backends.emitters import triton as nt_triton
++from ninetoothed.backends.materializers import moore_aot
++import triton
++
++from recipes import attention, convolution, elementwise, rotary_embedding
++
++DTYPES = (
++    (nt.bfloat16, "bf16"),
++    (nt.float16, "fp16"),
++)
++
++
++def _toolchain_version() -> dict:
++    musa_root = (
++        os.environ.get("MUSA_ROOT")
++        or os.environ.get("MUSA_HOME")
++        or os.environ.get("MUSA_PATH")
++        or "/usr/local/musa"
++    )
++    mcc_path = Path(musa_root) / "bin" / "mcc"
++    mcc_ver = ""
++    if mcc_path.exists():
++        try:
++            mcc_ver = subprocess.check_output(
++                [str(mcc_path), "--version"], text=True, stderr=subprocess.STDOUT
++            ).strip()
++        except OSError:
++            mcc_ver = "unknown"
++    target = triton.runtime.driver.active.get_current_target()
++    return {
++        "ninetoothed": getattr(nt, "__version__", "unknown"),
++        "triton": getattr(triton, "__version__", "unknown"),
++        "target": f"{target.backend}/{target.arch}/w{target.warp_size}",
++        "mcc": mcc_ver,
++    }
++
++
++def _compute_fingerprint() -> str:
++    digest = hashlib.sha256()
++    digest.update(json.dumps(_toolchain_version(), sort_keys=True).encode("utf-8"))
++
++    watched_files = sorted(SCRIPT_DIR.glob("*.py")) + sorted(
++        (SCRIPT_DIR / "recipes").glob("*.py")
++    )
++    watched_files.extend(
++        [
++            Path(moore_aot.__file__),
++            Path(moore_aot.__file__).with_suffix(".hpp"),
++            Path(nt_triton.__file__),
++            Path(nt_ssa.__file__),
++        ]
++    )
++    for file_path in watched_files:
++        digest.update(str(file_path.name).encode("utf-8"))
++        digest.update(b"\0")
++        digest.update(file_path.read_bytes())
++        digest.update(b"\0")
++    return digest.hexdigest()
++
++
++def _write_if_changed(path: Path, content: str) -> None:
++    if path.exists() and path.read_text() == content:
++        return
++    path.write_text(content)
++
++
++def main() -> None:
++    if len(sys.argv) != 2:
++        raise SystemExit("usage: generate.py <output_dir>")
++
++    out_dir = Path(sys.argv[1]).resolve()
++    out_dir.mkdir(parents=True, exist_ok=True)
++
++    fingerprint = _compute_fingerprint()
++    stamp_path = out_dir / "stamp.json"
++    header_path = out_dir / "moore_kernels.hpp"
++    source_path = out_dir / "moore_kernels.cpp"
++    runtime_header = out_dir / "moore_aot.hpp"
++
++    if (
++        stamp_path.exists()
++        and header_path.exists()
++        and source_path.exists()
++        and runtime_header.exists()
++    ):
++        try:
++            cached = json.loads(stamp_path.read_text())
++        except json.JSONDecodeError:
++            cached = {}
++        if cached.get("fingerprint") == fingerprint:
++            print(
++                f"[moore-nt] cache hit ({fingerprint[:12]}), skipping codegen",
++                flush=True,
++            )
++            return
++
++    shutil.copy2(Path(moore_aot.__file__).with_suffix(".hpp"), runtime_header)
++
++    kernel_names = []
++    kernel_names.extend(convolution.emit(out_dir, DTYPES))
++    kernel_names.extend(attention.emit(out_dir, DTYPES))
++    kernel_names.extend(elementwise.emit(out_dir, DTYPES))
++    kernel_names.extend(rotary_embedding.emit(out_dir, DTYPES))
++
++    declarations = "\n".join(
++        f"void {name}(const View* views, uint64_t grid, void* stream);"
++        for name in kernel_names
++    )
++    header_content = (
++        "#pragma once\n\n"
++        '#include "moore_aot.hpp"\n\n'
++        "namespace ninetoothed::moore {\n\n"
++        f"{declarations}\n\n"
++        "}  // namespace ninetoothed::moore\n"
++    )
++
++    includes = "\n".join(f'#include "{name}.inc"' for name in kernel_names)
++    source_content = (
++        '#include "moore_kernels.hpp"\n\n'
++        "namespace ninetoothed::moore {\n\n"
++        f"{includes}\n\n"
++        "}  // namespace ninetoothed::moore\n"
++    )
++
++    _write_if_changed(header_path, header_content)
++    _write_if_changed(source_path, source_content)
++    stamp_path.write_text(
++        json.dumps(
++            {
++                "fingerprint": fingerprint,
++                "toolchain": _toolchain_version(),
++                "kernels": kernel_names,
++            },
++            indent=2,
++        )
++        + "\n"
++    )
++    print(
++        f"[moore-nt] generated {len(kernel_names)} kernels ({fingerprint[:12]})",
++        flush=True,
++    )
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/ninetoothed/moore/recipes/__init__.py b/src/ninetoothed/moore/recipes/__init__.py
+new file mode 100644
+index 0000000..eddd689
+--- /dev/null
++++ b/src/ninetoothed/moore/recipes/__init__.py
+@@ -0,0 +1 @@
++"""NineToothed operator recipes targeting Moore Threads MTT S4000 (musa-22)."""
+diff --git a/src/ninetoothed/moore/recipes/_factory.py b/src/ninetoothed/moore/recipes/_factory.py
+new file mode 100644
+index 0000000..9549b86
+--- /dev/null
++++ b/src/ninetoothed/moore/recipes/_factory.py
+@@ -0,0 +1,25 @@
++"""Materialize parameterized NineToothed recipe modules into the build tree."""
++
++import importlib.util
++from pathlib import Path
++import textwrap
++
++
++def materialize_recipe(out_dir: Path, module_name: str, source: str):
++    """Write a generated recipe module under `out_dir/_recipes` and import it.
++
++    NineToothed's Python frontend inspects AST source via `inspect.getsource`,
++    so parameterizing dtype or split count from a single source template avoids
++    duplicating kernel bodies while remaining fully lowerable.
++    """
++    recipe_dir = Path(out_dir) / "_recipes"
++    recipe_dir.mkdir(parents=True, exist_ok=True)
++    module_path = recipe_dir / f"{module_name}.py"
++    module_path.write_text(textwrap.dedent(source).lstrip())
++
++    spec = importlib.util.spec_from_file_location(module_name, module_path)
++    if spec is None or spec.loader is None:
++        raise RuntimeError(f"failed to load generated recipe module {module_name}")
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
+diff --git a/src/ninetoothed/moore/recipes/attention.py b/src/ninetoothed/moore/recipes/attention.py
+new file mode 100644
+index 0000000..15b17e7
+--- /dev/null
++++ b/src/ninetoothed/moore/recipes/attention.py
+@@ -0,0 +1,512 @@
++"""Single-template attention recipes (Decode Split-KV, Vision FA, Paged Prefill)."""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import moore_aot
++from ninetoothed.compiler import lower
++
++from recipes._factory import materialize_recipe
++
++_DECODE_SPLIT_TEMPLATE = """
++import ninetoothed.language as ntl
++
++
++def split_layout(query, k_cache, v_cache, block_table, cache_seqlens,
++                 table_pitch, query_pitch, partial_out, lse_out):
++    def tile_slot(tensor):
++        tiled = tensor.tile((1, 16, 128))
++        tiled.dtype = tiled.dtype.squeeze(0)
++        return tiled
++
++    return (
++        tile_slot(query),
++        tile_slot(k_cache),
++        tile_slot(v_cache),
++        tile_slot(block_table),
++        tile_slot(cache_seqlens),
++        table_pitch,
++        query_pitch,
++        tile_slot(partial_out),
++        tile_slot(lse_out),
++    )
++
++
++def split_decode(query, k_cache, v_cache, block_table, cache_seqlens,
++                 table_pitch, query_pitch, partial_out, lse_out):
++    pid = ntl.program_id(0)
++    batch_idx = pid // {programs_per_batch}
++    kv_head = (pid // {num_splits}) % 4
++    split_idx = pid % {num_splits}
++
++    q_rows = ntl.arange(0, 16)
++    head_dims = ntl.arange(0, 128)
++    kv_cols = ntl.arange(0, 32)
++
++    seq_len = ntl.load(cache_seqlens.source.data_ptr() + batch_idx)
++    q_head_idx = kv_head * 7 + ntl.minimum(q_rows, 6)
++    q_offset = batch_idx * query_pitch + q_head_idx[:, None] * 128 + head_dims[None, :]
++    q_tile = ntl.load(query.source.data_ptr() + q_offset)
++
++    running_max = ntl.full((16,), -1e20, dtype=ntl.float32)
++    running_sum = ntl.zeros((16,), dtype=ntl.float32)
++    acc = ntl.zeros((16, 128), dtype=ntl.float32)
++
++    total_tiles = (seq_len + 31) // 32
++    num_steps = ntl.maximum(0, (total_tiles + {num_splits_minus_1} - split_idx) // {num_splits})
++    for step in range(0, num_steps):
++        tile_idx = split_idx + step * {num_splits}
++        token_pos = tile_idx * 32
++        page_id = ntl.load(
++            block_table.source.data_ptr() + batch_idx * table_pitch + token_pos // 256
++        )
++        page_head_base = (page_id * 256 * 4 + kv_head) * 128
++        in_page_offsets = (token_pos % 256) + kv_cols
++
++        k_tile_t = ntl.load(
++            k_cache.source.data_ptr()
++            + page_head_base
++            + head_dims[:, None]
++            + in_page_offsets[None, :] * 512
++        )
++        v_tile = ntl.load(
++            v_cache.source.data_ptr()
++            + page_head_base
++            + in_page_offsets[:, None] * 512
++            + head_dims[None, :]
++        )
++
++        scores = ntl.dot(q_tile, k_tile_t) * 0.08838834764831845
++        valid = (token_pos + kv_cols[None, :]) < seq_len
++        scores = ntl.where(valid, scores, -1e20)
++
++        new_max = ntl.maximum(running_max, ntl.max(scores, 1))
++        probs = ntl.where(
++            valid,
++            ntl.exp2((scores - new_max[:, None]) * 1.44269504089),
++            0.0,
++        )
++        rescale = ntl.exp2((running_max - new_max) * 1.44269504089)
++        acc = acc * rescale[:, None] + ntl.dot(probs.to(ntl.{ntl_dtype}), v_tile)
++        running_sum = running_sum * rescale + ntl.sum(probs, 1)
++        running_max = new_max
++
++    safe_sum = ntl.maximum(running_sum, 1e-20)
++    partial_out = ntl.where(running_sum[:, None] > 0.0, acc / safe_sum[:, None], 0.0)
++    lse_vec = ntl.where(
++        running_sum > 0.0,
++        running_max + ntl.log2(safe_sum) * 0.6931471805599453,
++        -1e20,
++    )
++    lse_out = lse_vec[:, None] + ntl.zeros((16, 128), dtype=ntl.float32)
++"""
++
++_DECODE_MERGE_TEMPLATE = """
++import ninetoothed.language as ntl
++
++
++def merge_layout(partial_in, lse_in, out):
++    def tile_row(tensor):
++        tiled = tensor.tile((1, 128))
++        tiled.dtype = tiled.dtype.squeeze(0)
++        return tiled
++
++    return tile_row(partial_in), tile_row(lse_in), tile_row(out)
++
++
++def merge_splits(partial_in, lse_in, out):
++    program_head = ntl.program_id(0)
++    kv_group = program_head // 7
++    head_in_group = program_head % 7
++    head_dims = ntl.arange(0, 128)
++
++    running_max = ntl.full((), -1e20, dtype=ntl.float32)
++    running_sum = ntl.full((), 0.0, dtype=ntl.float32)
++    acc = ntl.zeros((128,), dtype=ntl.float32)
++
++    for split_idx in range(0, {num_splits}):
++        row_idx = (kv_group * {num_splits} + split_idx) * 7 + head_in_group
++        split_lse = ntl.load(lse_in.source.data_ptr() + row_idx)
++        split_val = ntl.load(partial_in.source.data_ptr() + row_idx * 128 + head_dims)
++        new_max = ntl.maximum(running_max, split_lse)
++        weight_old = ntl.where(
++            running_sum > 0.0,
++            ntl.exp2((running_max - new_max) * 1.44269504089),
++            0.0,
++        )
++        weight_new = ntl.where(
++            split_lse > -1e19,
++            ntl.exp2((split_lse - new_max) * 1.44269504089),
++            0.0,
++        )
++        acc = acc * weight_old + split_val * weight_new
++        running_sum = running_sum * weight_old + weight_new
++        running_max = new_max
++
++    out = acc / ntl.maximum(running_sum, 1e-20)
++"""
++
++_VISION_DENSE_TEMPLATE = """
++import ninetoothed.language as ntl
++
++
++def vision_layout(query, key, value, seq_len, batch_stride, out):
++    def tile_block(tensor):
++        tiled = tensor.tile((1, 1, 128, 128))
++        tiled.dtype = tiled.dtype.squeeze((0, 1))
++        return tiled
++
++    return (
++        tile_block(query),
++        tile_block(key),
++        tile_block(value),
++        seq_len,
++        batch_stride,
++        tile_block(out),
++    )
++
++
++def vision_dense_attn(query, key, value, seq_len, batch_stride, out):
++    pid = ntl.program_id(0)
++    num_q_blocks = (seq_len + 127) // 128
++    q_block = pid % num_q_blocks
++    batch_head = pid // num_q_blocks
++    batch_idx = batch_head // 16
++    head_idx = batch_head % 16
++
++    q_rows = q_block * 128 + ntl.arange(0, 128)
++    safe_q_rows = ntl.minimum(q_rows, seq_len - 1)
++    dim_idx = ntl.arange(0, 128)
++    dim_valid = dim_idx < 72
++    safe_dim = ntl.minimum(dim_idx, 71)
++
++    base_offset = batch_idx * batch_stride + head_idx * 72
++    q_base = query.source.data_ptr() + base_offset
++    k_base = key.source.data_ptr() + base_offset
++    v_base = value.source.data_ptr() + base_offset
++
++    q_tile = ntl.where(
++        dim_valid[None, :],
++        ntl.load(q_base + safe_q_rows[:, None] * 3456 + safe_dim[None, :]),
++        0.0,
++    ).to(ntl.{ntl_dtype})
++
++    acc = ntl.zeros((128, 128), dtype=ntl.float32)
++    running_sum = ntl.full((128,), 0.0, dtype=ntl.float32)
++    running_max = ntl.full((128,), -1e20, dtype=ntl.float32)
++
++    kv_offsets = ntl.arange(0, 32)
++    num_kv_blocks = (seq_len + 31) // 32
++    for kv_block in range(0, num_kv_blocks):
++        kv_cols = kv_block * 32 + kv_offsets
++        col_valid = kv_cols < seq_len
++        safe_kv_cols = ntl.minimum(kv_cols, seq_len - 1)
++
++        k_tile_t = ntl.where(
++            dim_valid[:, None],
++            ntl.load(k_base + safe_kv_cols[None, :] * 3456 + safe_dim[:, None]),
++            0.0,
++        ).to(ntl.{ntl_dtype})
++
++        scores = ntl.dot(q_tile, k_tile_t) * 0.11785113019775792
++        scores = ntl.where(col_valid[None, :], scores, -1e20)
++
++        new_max = ntl.maximum(running_max, ntl.max(scores, 1))
++        probs = ntl.where(
++            col_valid[None, :],
++            ntl.exp2((scores - new_max[:, None]) * 1.44269504089),
++            0.0,
++        )
++        rescale = ntl.exp2((running_max - new_max) * 1.44269504089)
++
++        v_tile = ntl.where(
++            dim_valid[None, :],
++            ntl.load(v_base + safe_kv_cols[:, None] * 3456 + safe_dim[None, :]),
++            0.0,
++        ).to(ntl.{ntl_dtype})
++
++        acc = acc * rescale[:, None] + ntl.dot(probs.to(ntl.{ntl_dtype}), v_tile)
++        running_sum = running_sum * rescale + ntl.sum(probs, 1)
++        running_max = new_max
++
++    out = acc / running_sum[:, None]
++"""
++
++_PAGED_PREFILL_TEMPLATE = """
++import ninetoothed.language as ntl
++
++
++def prefill_layout(query, k_cache, v_cache, cu_seqlens_q, cu_seqlens_k,
++                   block_table, batch_size, table_pitch, total_tokens,
++                   max_tiles, query_pitch, out):
++    def tile_head(tensor):
++        tiled = tensor.tile((1, 128, 128))
++        tiled.dtype = tiled.dtype.squeeze(0)
++        return tiled
++
++    return (
++        tile_head(query),
++        tile_head(k_cache),
++        tile_head(v_cache),
++        tile_head(cu_seqlens_q),
++        tile_head(cu_seqlens_k),
++        tile_head(block_table),
++        batch_size,
++        table_pitch,
++        total_tokens,
++        max_tiles,
++        query_pitch,
++        tile_head(out),
++    )
++
++
++def paged_prefill(query, k_cache, v_cache, cu_seqlens_q, cu_seqlens_k,
++                  block_table, batch_size, table_pitch, total_tokens,
++                  max_tiles, query_pitch, out):
++    pid = ntl.program_id(0)
++    num_q_chunks = (total_tokens + 127) // 128
++    q_start = (pid % num_q_chunks) * 128
++    head_idx = pid // num_q_chunks
++    q_end_row = ntl.minimum(q_start + 127, total_tokens - 1)
++
++    first_req = 0
++    last_req = 0
++    for req_idx in range(1, batch_size):
++        boundary = ntl.load(cu_seqlens_q.source.data_ptr() + req_idx)
++        first_req = first_req + (q_start >= boundary).to(ntl.int32)
++        last_req = last_req + (q_end_row >= boundary).to(ntl.int32)
++
++    last_k_len = (
++        ntl.load(cu_seqlens_k.source.data_ptr() + last_req + 1)
++        - ntl.load(cu_seqlens_k.source.data_ptr() + last_req)
++    )
++    last_q_end = ntl.load(cu_seqlens_q.source.data_ptr() + last_req + 1)
++    causal_k_limit = ntl.maximum(0, last_k_len + q_end_row - last_q_end + 1)
++
++    head_dims = ntl.arange(0, 128)
++    q_rows = q_start + ntl.arange(0, 128)
++    kv_cols = ntl.arange(0, 32)
++    safe_q_rows = ntl.minimum(q_rows, total_tokens - 1)
++    q_tile = ntl.load(
++        query.source.data_ptr()
++        + (safe_q_rows * query_pitch + head_idx * 128)[:, None]
++        + head_dims[None, :]
++    )
++
++    running_max = ntl.full((128,), -1e20, dtype=ntl.float32)
++    running_sum = ntl.zeros((128,), dtype=ntl.float32)
++    acc = ntl.zeros((128, 128), dtype=ntl.float32)
++
++    start_step = first_req * max_tiles
++    end_step = last_req * max_tiles + (causal_k_limit + 31) // 32
++    for step in range(start_step, end_step):
++        req_idx = step // max_tiles
++        kv_pos = (step % max_tiles) * 32
++        req_q_start = ntl.load(cu_seqlens_q.source.data_ptr() + req_idx)
++        req_q_end = ntl.load(cu_seqlens_q.source.data_ptr() + req_idx + 1)
++        req_k_len = (
++            ntl.load(cu_seqlens_k.source.data_ptr() + req_idx + 1)
++            - ntl.load(cu_seqlens_k.source.data_ptr() + req_idx)
++        )
++        max_page = ntl.maximum(0, (req_k_len - 1) // 256)
++        page_id = ntl.load(
++            block_table.source.data_ptr()
++            + req_idx * table_pitch
++            + ntl.minimum(kv_pos // 256, max_page)
++        )
++        kv_base = ((page_id * 256 + kv_pos % 256) * 4 + head_idx // 7) * 128
++
++        k_tile_t = ntl.load(
++            k_cache.source.data_ptr()
++            + kv_base
++            + head_dims[:, None]
++            + kv_cols[None, :] * 512
++        )
++        v_tile = ntl.load(
++            v_cache.source.data_ptr()
++            + kv_base
++            + kv_cols[:, None] * 512
++            + head_dims[None, :]
++        )
++
++        valid = (
++            (q_rows[:, None] >= req_q_start)
++            & (q_rows[:, None] < req_q_end)
++            & (kv_pos + kv_cols[None, :] < req_k_len)
++            & (kv_pos + kv_cols[None, :] <= req_k_len + q_rows[:, None] - req_q_end)
++        )
++        scores = ntl.where(valid, ntl.dot(q_tile, k_tile_t) * 0.08838834764831845, -1e20)
++
++        new_max = ntl.maximum(running_max, ntl.max(scores, 1))
++        probs = ntl.where(
++            valid,
++            ntl.exp2((scores - new_max[:, None]) * 1.44269504089),
++            0.0,
++        )
++        rescale = ntl.exp2((running_max - new_max) * 1.44269504089)
++        acc = acc * rescale[:, None] + ntl.dot(probs.to(ntl.{ntl_dtype}), v_tile)
++        running_sum = running_sum * rescale + ntl.sum(probs, 1)
++        running_max = new_max
++
++    out = acc / ntl.maximum(running_sum, 1e-20)[:, None]
++"""
++
++
++def _make_tensor(shape, dtype):
++    return nt.Tensor(shape=shape, dtype=dtype, other=0)
++
++
++def emit(out_dir, dtypes):
++    """Export Split-KV Decode (S=4/S=16), Vision Dense FA, and Paged Prefill."""
++    exported = []
++    shared_dim = nt.Tensor(1).shape[0]
++
++    for num_splits in (4, 16):
++        merge_mod = materialize_recipe(
++            out_dir,
++            f"decode_merge_s{num_splits}",
++            _DECODE_MERGE_TEMPLATE.format(num_splits=num_splits),
++        )
++        for nt_dtype, suffix in dtypes:
++            ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++            split_mod = materialize_recipe(
++                out_dir,
++                f"decode_split_s{num_splits}_{suffix}",
++                _DECODE_SPLIT_TEMPLATE.format(
++                    num_splits=num_splits,
++                    programs_per_batch=4 * num_splits,
++                    num_splits_minus_1=num_splits - 1,
++                    ntl_dtype=ntl_dtype,
++                ),
++            )
++            split_name = f"nt_moore_decode_split_s{num_splits}_{suffix}"
++            split_specs = (
++                [_make_tensor((shared_dim, 1, 1), dt) for dt in (nt_dtype,) * 3 + (nt.int32,) * 2]
++                + [
++                    _make_tensor((), nt.int64),
++                    _make_tensor((), nt.int64),
++                    _make_tensor((shared_dim, 7, 128), nt.float32),
++                    _make_tensor((shared_dim, 7, 1), nt.float32),
++                ]
++            )
++            split_const_strides = {(i, axis): 0 for i in range(5) for axis in range(3)}
++            split_const_strides.update({(7, 2): 1, (8, 1): 1, (8, 2): 1})
++            split_artifact = lower(
++                split_mod.split_layout,
++                split_mod.split_decode,
++                split_specs,
++                backend="triton",
++                kernel_name=split_name,
++                max_num_configs=1,
++            )
++            moore_aot.export_moore(
++                split_artifact,
++                out_dir,
++                num_warps=1,
++                num_stages=1,
++                const_strides=split_const_strides,
++                en_wmma=True,
++            )
++            exported.append(split_name)
++
++            merge_name = f"nt_moore_decode_merge_s{num_splits}_{suffix}"
++            merge_specs = [
++                _make_tensor((shared_dim, 128), dt)
++                for dt in (nt.float32, nt.float32, nt_dtype)
++            ]
++            merge_artifact = lower(
++                merge_mod.merge_layout,
++                merge_mod.merge_splits,
++                merge_specs,
++                backend="triton",
++                kernel_name=merge_name,
++                max_num_configs=1,
++            )
++            moore_aot.export_moore(
++                merge_artifact,
++                out_dir,
++                block=128,
++                num_warps=1,
++                num_stages=1,
++                const_strides={(0, 0): 0, (0, 1): 0, (1, 0): 0, (1, 1): 0, (2, 1): 1},
++                en_wmma=False,
++            )
++            exported.append(merge_name)
++
++    batch_sym = nt.Tensor(1).shape[0]
++    seq_sym = nt.Tensor(1).shape[0]
++    for nt_dtype, suffix in dtypes:
++        ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++        vision_mod = materialize_recipe(
++            out_dir,
++            f"vision_dense_{suffix}",
++            _VISION_DENSE_TEMPLATE.format(ntl_dtype=ntl_dtype),
++        )
++        vision_name = f"nt_moore_vision_dense_{suffix}"
++        tensor_4d = lambda dt=nt_dtype: _make_tensor((batch_sym, 16, seq_sym, 72), dt)
++        vision_specs = [
++            tensor_4d(),
++            tensor_4d(),
++            tensor_4d(),
++            _make_tensor((), nt.int64),
++            _make_tensor((), nt.int64),
++            tensor_4d(),
++        ]
++        vision_const_strides = {(i, axis): 0 for i in range(3) for axis in range(4)}
++        vision_const_strides[(5, 3)] = 1
++        vision_artifact = lower(
++            vision_mod.vision_layout,
++            vision_mod.vision_dense_attn,
++            vision_specs,
++            backend="triton",
++            kernel_name=vision_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            vision_artifact,
++            out_dir,
++            num_warps=4,
++            num_stages=1,
++            const_strides=vision_const_strides,
++            aligned_inputs=(0, 1, 2, 5),
++            constexpr_params={(5, "strides", 1): 72, (5, "strides", 2): 1152},
++            en_wmma=True,
++        )
++        exported.append(vision_name)
++
++    for nt_dtype, suffix in dtypes:
++        ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++        prefill_mod = materialize_recipe(
++            out_dir,
++            f"paged_prefill_{suffix}",
++            _PAGED_PREFILL_TEMPLATE.format(ntl_dtype=ntl_dtype),
++        )
++        prefill_name = f"nt_moore_paged_prefill_{suffix}"
++        prefill_specs = (
++            [
++                _make_tensor((28, shared_dim, 128), dt)
++                for dt in (nt_dtype, nt_dtype, nt_dtype, nt.int32, nt.int32, nt.int32)
++            ]
++            + [_make_tensor((), nt.int64) for _ in range(5)]
++            + [_make_tensor((28, shared_dim, 128), nt_dtype)]
++        )
++        prefill_const_strides = {(i, axis): 0 for i in range(6) for axis in range(3)}
++        prefill_const_strides[(11, 2)] = 1
++        prefill_artifact = lower(
++            prefill_mod.prefill_layout,
++            prefill_mod.paged_prefill,
++            prefill_specs,
++            backend="triton",
++            kernel_name=prefill_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            prefill_artifact,
++            out_dir,
++            num_warps=4,
++            num_stages=2,
++            const_strides=prefill_const_strides,
++            constexpr_params={(11, "strides", 0): 128, (11, "strides", 1): 3584},
++            en_wmma=True,
++        )
++        exported.append(prefill_name)
++
++    return exported
+diff --git a/src/ninetoothed/moore/recipes/convolution.py b/src/ninetoothed/moore/recipes/convolution.py
+new file mode 100644
+index 0000000..becc8fd
+--- /dev/null
++++ b/src/ninetoothed/moore/recipes/convolution.py
+@@ -0,0 +1,115 @@
++"""Declarative 6D zero-copy patch convolution recipes for MTT S4000."""
++
++import ninetoothed as nt
++import ninetoothed.language as ntl
++from ninetoothed.backends.materializers import moore_aot
++from ninetoothed.compiler import lower
++
++BLOCK_M = 128
++BLOCK_N = 64
++BLOCK_K = 32
++
++
++def _make_patch_tiles(patch_input, weight, out):
++    result = out.flatten(end_dim=3).permute((1, 0)).tile((BLOCK_M, BLOCK_N))
++    patches = patch_input.flatten(end_dim=3).flatten(start_dim=1).permute((1, 0))
++
++    weight_tiles = (
++        weight.permute((1, 0))
++        .tile((BLOCK_M, BLOCK_K))
++        .tile((1, -1))
++        .expand((-1, result.shape[1]))
++    )
++    weight_tiles.dtype = weight_tiles.dtype.squeeze(0)
++
++    patch_tiles = (
++        patches.tile((BLOCK_K, BLOCK_N))
++        .tile((-1, 1))
++        .expand((result.shape[0], -1))
++    )
++    patch_tiles.dtype = patch_tiles.dtype.squeeze(1)
++    return patch_tiles, weight_tiles, result
++
++
++def patch_layout_bias(patch_input, weight, bias, out_channels, out):
++    patch_tiles, weight_tiles, result = _make_patch_tiles(patch_input, weight, out)
++    return patch_tiles, weight_tiles, bias.tile((BLOCK_M, BLOCK_N)), out_channels, result
++
++
++def patch_conv_bias(patch_tiles, weight_tiles, bias, out_channels, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight_tiles.shape[0]):
++        acc += ntl.dot(weight_tiles[k_idx], patch_tiles[k_idx])
++    # Clamp 1D bias offsets so arbitrary out_channels (including non-multiples
++    # of BLOCK_M) never read past the bias buffer.
++    safe_channel = ntl.minimum(bias.offsets(0), out_channels - 1)
++    bias_vec = ntl.load(bias.source.data_ptr() + safe_channel).to(ntl.float32)
++    out = acc + bias_vec[:, None]
++
++
++def patch_layout_plain(patch_input, weight, out):
++    return _make_patch_tiles(patch_input, weight, out)
++
++
++def patch_conv_plain(patch_tiles, weight_tiles, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight_tiles.shape[0]):
++        acc += ntl.dot(weight_tiles[k_idx], patch_tiles[k_idx])
++    out = acc
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 bias and plain 6D patch convolution kernels."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        tensor_spec = lambda ndim, dt=nt_dtype: nt.Tensor(ndim, dtype=dt, other=0)
++
++        bias_name = f"nt_moore_conv_bias_{suffix}"
++        bias_specs = [
++            tensor_spec(6),
++            tensor_spec(2),
++            tensor_spec(2),
++            nt.Tensor(0, dtype=nt.int64),
++            tensor_spec(4),
++        ]
++        bias_artifact = lower(
++            patch_layout_bias,
++            patch_conv_bias,
++            bias_specs,
++            backend="triton",
++            kernel_name=bias_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            bias_artifact,
++            out_dir,
++            num_warps=4,
++            num_stages=2,
++            const_strides={(0, 5): 1, (1, 0): 1, (2, 0): 1, (2, 1): 0, (4, 2): 1},
++            aligned_inputs=(0, 1, 2, 4),
++            en_wmma=True,
++        )
++        exported.append(bias_name)
++
++        plain_name = f"nt_moore_conv_plain_{suffix}"
++        plain_specs = [tensor_spec(6), tensor_spec(2), tensor_spec(4)]
++        plain_artifact = lower(
++            patch_layout_plain,
++            patch_conv_plain,
++            plain_specs,
++            backend="triton",
++            kernel_name=plain_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            plain_artifact,
++            out_dir,
++            num_warps=4,
++            num_stages=2,
++            const_strides={(0, 5): 1, (1, 0): 1, (2, 2): 1},
++            aligned_inputs=(0, 1, 2),
++            en_wmma=True,
++        )
++        exported.append(plain_name)
++
++    return exported
+diff --git a/src/ninetoothed/moore/recipes/elementwise.py b/src/ninetoothed/moore/recipes/elementwise.py
+new file mode 100644
+index 0000000..75660f2
+--- /dev/null
++++ b/src/ninetoothed/moore/recipes/elementwise.py
+@@ -0,0 +1,148 @@
++"""Elementwise recipes for MTT S4000 (Broadcast Add, Residual Add, SiluAndMul, Gelu)."""
++
++import ninetoothed as nt
++import ninetoothed.language as ntl
++from ninetoothed.backends.materializers import moore_aot
++from ninetoothed.compiler import lower
++
++
++def broadcast_add_layout(lhs, rhs, num_cols, out):
++    return lhs.tile((1, 2048)), rhs.tile((1, 2048)), num_cols, out.tile((1, 2048))
++
++
++def broadcast_add_app(lhs, rhs, num_cols, out):
++    pid = ntl.program_id(0)
++    tiles_per_row = (num_cols + 2047) // 2048
++    row = pid // tiles_per_row
++    col = (pid % tiles_per_row) * 2048 + ntl.arange(0, 2048)
++    safe_col = ntl.minimum(col, num_cols - 1)
++    lhs_val = ntl.load(lhs.source.data_ptr() + row * num_cols + safe_col)
++    rhs_val = ntl.load(rhs.source.data_ptr() + safe_col)
++    out = (lhs_val + rhs_val)[None, :]
++
++
++def residual_add_layout(lhs, rhs, out):
++    return lhs.tile((4096,)), rhs.tile((4096,)), out.tile((4096,))
++
++
++def residual_add_app(lhs, rhs, out):
++    out = lhs + rhs
++
++
++def silu_and_mul_layout(src, half_width, out):
++    return src.tile((1, 2048)), half_width, out.tile((1, 2048))
++
++
++def silu_and_mul_app(src, half_width, out):
++    pid = ntl.program_id(0)
++    tiles_per_row = (half_width + 2047) // 2048
++    row = pid // tiles_per_row
++    col = (pid % tiles_per_row) * 2048 + ntl.arange(0, 2048)
++    safe_col = ntl.minimum(col, half_width - 1)
++    row_base = src.source.data_ptr() + row * (2 * half_width)
++    gate = ntl.load(row_base + safe_col).to(ntl.float32)
++    up = ntl.load(row_base + half_width + safe_col).to(ntl.float32)
++    out = ((gate / (1.0 + ntl.exp(-gate))) * up)[None, :]
++
++
++def gelu_none_layout(src, out):
++    return src.tile((2048,)), out.tile((2048,))
++
++
++def gelu_none_app(src, out):
++    val = src.to(ntl.float32)
++    out = (val * 0.5) * (1.0 + ntl.erf(val * 0.7071067811865475))
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 Broadcast Add, Residual Add, SiluAndMul, and Gelu kernels."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        t1 = lambda dt=nt_dtype: nt.Tensor(1, dtype=dt, other=0)
++        t2 = lambda dt=nt_dtype: nt.Tensor(2, dtype=dt, other=0)
++
++        bc_name = f"nt_moore_add_broadcast_{suffix}"
++        bc_artifact = lower(
++            broadcast_add_layout,
++            broadcast_add_app,
++            [t2(), t2(), nt.Tensor(0, dtype=nt.int64), t2()],
++            backend="triton",
++            kernel_name=bc_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            bc_artifact,
++            out_dir,
++            block=2048,
++            num_warps=1,
++            num_stages=1,
++            const_strides={(0, 0): 0, (0, 1): 0, (1, 0): 0, (1, 1): 0, (3, 1): 1},
++            aligned_inputs=(0, 1, 3),
++            divisible_by={(3, "sizes", 1): 16, (3, "strides", 0): 16},
++        )
++        exported.append(bc_name)
++
++        res_name = f"nt_moore_add_residual_{suffix}"
++        res_artifact = lower(
++            residual_add_layout,
++            residual_add_app,
++            [t1(), t1(), t1()],
++            backend="triton",
++            kernel_name=res_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            res_artifact,
++            out_dir,
++            block=4096,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 0): 1, (1, 0): 1, (2, 0): 1},
++            aligned_inputs=(0, 1, 2),
++            divisible_by={(0, "sizes", 0): 16, (1, "sizes", 0): 16, (2, "sizes", 0): 16},
++        )
++        exported.append(res_name)
++
++        silu_name = f"nt_moore_silu_and_mul_{suffix}"
++        silu_artifact = lower(
++            silu_and_mul_layout,
++            silu_and_mul_app,
++            [t2(), nt.Tensor(0, dtype=nt.int64), t2()],
++            backend="triton",
++            kernel_name=silu_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            silu_artifact,
++            out_dir,
++            block=2048,
++            num_warps=1,
++            num_stages=1,
++            const_strides={(0, 0): 0, (0, 1): 0, (2, 1): 1},
++            aligned_inputs=(0, 2),
++            divisible_by={(2, "sizes", 1): 16, (2, "strides", 0): 16},
++        )
++        exported.append(silu_name)
++
++        gelu_name = f"nt_moore_gelu_none_{suffix}"
++        gelu_artifact = lower(
++            gelu_none_layout,
++            gelu_none_app,
++            [t1(), t1()],
++            backend="triton",
++            kernel_name=gelu_name,
++            max_num_configs=1,
++        )
++        moore_aot.export_moore(
++            gelu_artifact,
++            out_dir,
++            block=2048,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 0): 1, (1, 0): 1},
++            aligned_inputs=(0, 1),
++            divisible_by={(0, "sizes", 0): 16, (1, "sizes", 0): 16},
++        )
++        exported.append(gelu_name)
++
++    return exported
+diff --git a/src/ninetoothed/moore/recipes/rotary_embedding.py b/src/ninetoothed/moore/recipes/rotary_embedding.py
+new file mode 100644
+index 0000000..fe75662
+--- /dev/null
++++ b/src/ninetoothed/moore/recipes/rotary_embedding.py
+@@ -0,0 +1,86 @@
++"""3D dynamic-stride single-launch NeoX RotaryEmbedding recipe for MTT S4000."""
++
++import ninetoothed as nt
++import ninetoothed.language as ntl
++from ninetoothed.backends.materializers import moore_aot
++from ninetoothed.compiler import lower
++
++
++def rope_layout(first_half, second_half, cos_sin_cache, positions,
++                num_heads, out_first, out_second):
++    def tile_head(tensor):
++        tiled = tensor.tile((1, 1, 64))
++        tiled.dtype = tiled.dtype.squeeze((0, 1))
++        return tiled
++
++    return (
++        tile_head(first_half),
++        tile_head(second_half),
++        tile_head(cos_sin_cache),
++        tile_head(positions),
++        num_heads,
++        tile_head(out_first),
++        tile_head(out_second),
++    )
++
++
++def rope_app(first_half, second_half, cos_sin_cache, positions,
++             num_heads, out_first, out_second):
++    token_idx = ntl.program_id(0) // num_heads
++    position = ntl.load(positions.source.data_ptr() + token_idx)
++    half_idx = ntl.arange(0, 64)
++    cos_val = ntl.load(cos_sin_cache.source.data_ptr() + position * 128 + half_idx).to(
++        ntl.float32
++    )
++    sin_val = ntl.load(
++        cos_sin_cache.source.data_ptr() + position * 128 + half_idx + 64
++    ).to(ntl.float32)
++    x_first = first_half.to(ntl.float32)
++    x_second = second_half.to(ntl.float32)
++    out_first = x_first * cos_val - x_second * sin_val
++    out_second = x_second * cos_val + x_first * sin_val
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 3D dynamic-stride NeoX RoPE kernels."""
++    exported = []
++    tokens_sym = nt.Tensor(1).shape[0]
++    heads_sym = nt.Tensor(1).shape[0]
++
++    for nt_dtype, suffix in dtypes:
++        tensor_3d = lambda dt: nt.Tensor(
++            shape=(tokens_sym, heads_sym, 64), dtype=dt, other=0
++        )
++        specs = [
++            tensor_3d(nt_dtype),
++            tensor_3d(nt_dtype),
++            tensor_3d(nt_dtype),
++            tensor_3d(nt.int64),
++            nt.Tensor(0, dtype=nt.int64),
++            tensor_3d(nt_dtype),
++            tensor_3d(nt_dtype),
++        ]
++        kernel_name = f"nt_moore_rope_neox128_{suffix}"
++        artifact = lower(
++            rope_layout,
++            rope_app,
++            specs,
++            backend="triton",
++            kernel_name=kernel_name,
++            max_num_configs=1,
++        )
++        const_strides = {(i, 2): 1 for i in (0, 1, 5, 6)}
++        const_strides.update({(i, axis): 0 for i in (2, 3) for axis in range(3)})
++        moore_aot.export_moore(
++            artifact,
++            out_dir,
++            block=64,
++            num_warps=1,
++            num_stages=1,
++            const_strides=const_strides,
++            aligned_inputs=(0, 1, 2, 5, 6),
++            constexpr_params={(i, "strides", 1): 128 for i in (0, 1, 5, 6)},
++        )
++        exported.append(kernel_name)
++
++    return exported
+diff --git a/src/ninetoothed/moore/rotary_embedding.h b/src/ninetoothed/moore/rotary_embedding.h
+new file mode 100644
+index 0000000..396db67
+--- /dev/null
++++ b/src/ninetoothed/moore/rotary_embedding.h
+@@ -0,0 +1,104 @@
++#pragma once
++
++#include <optional>
++#include <stdexcept>
++
++#include "base/rotary_embedding.h"
++#include "ninetoothed/moore/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<RotaryEmbedding, Device::Type::kMoore, 9>
++    : public RotaryEmbedding {
++ public:
++  using RotaryEmbedding::RotaryEmbedding;
++  using RotaryEmbedding::operator();
++
++  static bool supports(const Tensor positions, Tensor query,
++                       std::optional<Tensor> key, const Tensor cos_sin_cache,
++                       const int64_t head_size, const bool is_neox,
++                       const int64_t offset = 0, const bool inverse = false) {
++    using namespace moore_nt;
++    if (!is_neox || inverse || offset != 0 || head_size != 128 ||
++        positions.ndim() != 1 || positions.dtype() != DataType::kInt64 ||
++        !positions.IsContiguous() ||
++        positions.device().type() != Device::Type::kMoore ||
++        positions.device() != query.device()) {
++      return false;
++    }
++
++    const int64_t tokens = dim(positions, 0);
++    if (tokens < 1 || tokens > 4 || !is_supported_dtype(query.dtype()) ||
++        cos_sin_cache.device() != query.device() ||
++        cos_sin_cache.dtype() != query.dtype() || cos_sin_cache.ndim() != 2 ||
++        cos_sin_cache.size(1) != 128 || !cos_sin_cache.IsContiguous() ||
++        !is_aligned_16(query) || !is_aligned_16(cos_sin_cache)) {
++      return false;
++    }
++
++    if (query.ndim() != 3 || dim(query, 0) != tokens || query.size(1) < 1 ||
++        query.size(2) != 128 || query.stride(1) != 128 ||
++        query.stride(2) != 1) {
++      return false;
++    }
++
++    if (!key) {
++      return tokens == 1 || query.stride(0) >= dim(query, 1) * 128;
++    }
++
++    if (key->device() != query.device() || key->dtype() != query.dtype() ||
++        key->ndim() != 3 || dim(*key, 0) != tokens || key->size(1) < 1 ||
++        key->size(2) != 128 || key->stride(1) != 128 || key->stride(2) != 1) {
++      return false;
++    }
++
++    // Require Q and K to be adjacent in a packed QKV buffer so both rotate in
++    // one single launch without overlap across tokens.
++    const int64_t q_heads = dim(query, 1);
++    const int64_t total_heads = q_heads + dim(*key, 1);
++    const bool adjacent =
++        static_cast<const char*>(key->data()) ==
++        static_cast<const char*>(query.data()) + q_heads * 128 * 2;
++    const bool stride_ok =
++        tokens == 1 || (key->stride(0) == query.stride(0) &&
++                        query.stride(0) >= total_heads * 128);
++    return adjacent && stride_ok;
++  }
++
++  void operator()(const Tensor positions, Tensor query,
++                  std::optional<Tensor> key, const Tensor cos_sin_cache,
++                  const int64_t, const bool, const int64_t,
++                  const bool) const override {
++    using namespace moore_nt;
++    using namespace ::ninetoothed::moore;
++
++    const int64_t tokens = dim(query, 0);
++    const int64_t q_heads = dim(query, 1);
++    int64_t total_heads = q_heads;
++    if (key) {
++      const bool adjacent =
++          static_cast<const char*>(key->data()) ==
++          static_cast<const char*>(query.data()) + q_heads * 128 * 2;
++      if (!adjacent || (tokens > 1 && key->stride(0) != query.stride(0))) {
++        throw std::invalid_argument(
++            "moore NineToothed RotaryEmbedding requires adjacent packed Q and K");
++      }
++      total_heads += dim(*key, 1);
++    }
++
++    const int64_t pitch = query.stride(0);
++    const Arg first_half{query.data(), {tokens, total_heads, 64}, {pitch, 128, 1}};
++    const Arg second_half{static_cast<const char*>(query.data()) + 64 * 2,
++                          {tokens, total_heads, 64},
++                          {pitch, 128, 1}};
++    launch_by_dtype(nt_moore_rope_neox128_bf16, nt_moore_rope_neox128_fp16,
++                    query, static_cast<uint64_t>(tokens * total_heads), stream_,
++                    {first_half, second_half,
++                     Arg{cos_sin_cache.data(), {tokens, total_heads, 64}, {0, 0, 0}},
++                     Arg{positions.data(), {tokens, total_heads, 64}, {0, 0, 0}},
++                     Arg{&total_heads}, first_half, second_half});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/moore/silu_and_mul.h b/src/ninetoothed/moore/silu_and_mul.h
+new file mode 100644
+index 0000000..f139a34
+--- /dev/null
++++ b/src/ninetoothed/moore/silu_and_mul.h
+@@ -0,0 +1,52 @@
++#pragma once
++
++#include "base/silu_and_mul.h"
++#include "ninetoothed/moore/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<SiluAndMul, Device::Type::kMoore, 9> : public SiluAndMul {
++ public:
++  using SiluAndMul::SiluAndMul;
++  using SiluAndMul::operator();
++
++  static bool supports(const Tensor input, Tensor out) {
++    using namespace moore_nt;
++    if (input.ndim() < 2 || input.ndim() != out.ndim() ||
++        !is_compatible(input, out) || !is_aligned_16(input) ||
++        !is_aligned_16(out)) {
++      return false;
++    }
++    for (std::size_t axis = 0; axis + 1 < input.ndim(); ++axis) {
++      if (input.size(axis) != out.size(axis)) {
++        return false;
++      }
++    }
++
++    const int64_t half_width = dim(out, -1);
++    if (half_width < 1024 || half_width % 16 != 0 ||
++        dim(input, -1) != 2 * half_width) {
++      return false;
++    }
++    const int64_t rows = count(out) / half_width;
++    return rows >= 32 && count(input) <= 2147475456;
++  }
++
++  void operator()(const Tensor input, Tensor out) const override {
++    using namespace moore_nt;
++    using namespace ::ninetoothed::moore;
++
++    const int64_t half_width = dim(out, -1);
++    const int64_t rows = count(out) / half_width;
++    const uint64_t grid =
++        static_cast<uint64_t>(rows) * div_up(half_width, 2048);
++    launch_by_dtype(nt_moore_silu_and_mul_bf16, nt_moore_silu_and_mul_fp16,
++                    input, grid, stream_,
++                    {Arg{input.data(), {rows, half_width}, {0, 0}},
++                     Arg{&half_width},
++                     Arg{out.data(), {rows, half_width}, {half_width, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/moore/views.hpp b/src/ninetoothed/moore/views.hpp
+new file mode 100644
+index 0000000..9b00c98
+--- /dev/null
++++ b/src/ninetoothed/moore/views.hpp
+@@ -0,0 +1,95 @@
++#pragma once
++
++#include <cstdint>
++#include <initializer_list>
++#include <stdexcept>
++#include <vector>
++
++#include "data_type.h"
++#include "device.h"
++#include "moore_kernels.hpp"
++#include "tensor.h"
++
++namespace infini::ops::moore_nt {
++
++using KernelFn = void (*)(const ::ninetoothed::moore::View*, uint64_t, void*);
++
++struct Arg {
++  const void* data = nullptr;
++  std::vector<int64_t> sizes;
++  std::vector<int64_t> strides;
++
++  Arg(const void* ptr, std::initializer_list<int64_t> s = {},
++      std::initializer_list<int64_t> st = {})
++      : data(ptr), sizes(s), strides(st) {}
++
++  ::ninetoothed::moore::View view() const {
++    return {data, sizes.empty() ? nullptr : sizes.data(),
++            strides.empty() ? nullptr : strides.data()};
++  }
++};
++
++inline bool is_supported_dtype(DataType dtype) {
++  return dtype == DataType::kBFloat16 || dtype == DataType::kFloat16;
++}
++
++inline bool is_aligned_16(const Tensor& tensor) {
++  return reinterpret_cast<uintptr_t>(tensor.data()) % 16 == 0;
++}
++
++inline bool is_compatible(const Tensor& lhs, const Tensor& rhs) {
++  return lhs.device().type() == Device::Type::kMoore &&
++         lhs.device() == rhs.device() && lhs.dtype() == rhs.dtype() &&
++         is_supported_dtype(lhs.dtype()) && lhs.IsContiguous() &&
++         rhs.IsContiguous();
++}
++
++inline int64_t dim(const Tensor& tensor, int axis) {
++  const int resolved =
++      axis < 0 ? static_cast<int>(tensor.ndim()) + axis : axis;
++  return static_cast<int64_t>(tensor.size(resolved));
++}
++
++inline int64_t count(const Tensor& tensor) {
++  return static_cast<int64_t>(tensor.numel());
++}
++
++inline uint64_t div_up(int64_t total, int64_t tile) {
++  return static_cast<uint64_t>((total + tile - 1) / tile);
++}
++
++inline bool is_row_broadcast(const Tensor& lhs, const Tensor& rhs) {
++  if (rhs.ndim() == 0 || rhs.ndim() > lhs.ndim()) {
++    return false;
++  }
++  const int64_t width = dim(lhs, -1);
++  if (dim(rhs, -1) != width) {
++    return false;
++  }
++  for (std::size_t axis = 0; axis + 1 < rhs.ndim(); ++axis) {
++    if (rhs.size(axis) != 1) {
++      return false;
++    }
++  }
++  return true;
++}
++
++inline void launch_by_dtype(KernelFn bf16_kernel, KernelFn fp16_kernel,
++                            const Tensor& reference, uint64_t grid,
++                            void* stream, std::initializer_list<Arg> args) {
++  std::vector<::ninetoothed::moore::View> views;
++  views.reserve(args.size());
++  for (const auto& arg : args) {
++    views.push_back(arg.view());
++  }
++  if (reference.dtype() == DataType::kBFloat16) {
++    bf16_kernel(views.data(), grid, stream);
++  } else if (reference.dtype() == DataType::kFloat16) {
++    fp16_kernel(views.data(), grid, stream);
++  } else {
++    throw std::invalid_argument(
++        "moore NineToothed kernels require BF16 or FP16 tensors");
++  }
++}
++
++}  // namespace infini::ops::moore_nt
+diff --git a/src/operator.h b/src/operator.h
+index 4b19415..5cd9b0b 100644
+--- a/src/operator.h
++++ b/src/operator.h
+@@ -87,7 +87,26 @@ struct CacheKey {
+   }
+ 
+  private:
++  void AbsorbAlignment(const Tensor& t) {
++#if defined(WITH_MOORE) && defined(WITH_NINETOOTHED)
++    if (t.device().type() == Device::Type::kMoore) {
++      const bool aligned = reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
++      HashCombine(hash, aligned);
++      HashCombine(scalar_hash, aligned);
++    }
++#endif
++  }
++
++  void Absorb(const std::optional<Tensor>& t) {
++    HashCombine(hash, t);
++    HashCombine(scalar_hash, t);
++    if (t) {
++      AbsorbAlignment(*t);
++    }
++  }
++
+   void Absorb(const Tensor& t) {
++    AbsorbAlignment(t);
+     HashCombine(hash, t);
+     tensors.push_back(t);
+   }
+@@ -95,8 +114,7 @@ struct CacheKey {
+   void Absorb(const std::vector<Tensor>& ts) {
+     HashCombine(hash, ts.size());
+     for (const auto& t : ts) {
+-      HashCombine(hash, t);
+-      tensors.push_back(t);
++      Absorb(t);
+     }
+   }
+ 
+@@ -123,7 +141,7 @@ std::vector<std::size_t> ListToVector(List<values...>) {
+ }
+ 
+ template <typename ValueType, auto... values>
+-bool ListContains(ValueType value, List<values...>) {
++constexpr bool ListContains(ValueType value, List<values...>) {
+   return ((value == static_cast<ValueType>(values)) || ...);
+ }
+ 
+@@ -196,6 +214,11 @@ class HasMakeReturnValue
+     : public HasMakeReturnValueImpl<Key, std::decay_t<TensorLike>,
+                                     std::tuple<Args...>> {};
+ 
++inline bool DisableMooreNineToothed() {
++  const char* value = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++  return value && std::string_view(value) == "1";
++}
++
+ inline bool TraceOperatorCallsEnabled() {
+   static const bool enabled = [] {
+     const char* value = std::getenv("INFINI_OPS_TRACE_CALLS");
+@@ -476,6 +499,17 @@ class Operator : public OperatorBase {
+         cache;
+     static thread_local std::size_t generation{0};
+ 
++    if constexpr (detail::ListContains(
++                      std::size_t{9},
++                      typename ActiveImplementations<Key, Device::Type::kMoore>::type{})) {
++      static thread_local bool previous_disabled = false;
++      const bool disabled = detail::DisableMooreNineToothed();
++      if (disabled != previous_disabled) {
++        cache.clear();
++        previous_disabled = disabled;
++      }
++    }
++
+     const auto cache_generation =
+         cache_generation_.load(std::memory_order_relaxed);
+     if (generation != cache_generation) {
+@@ -576,6 +610,13 @@ class Operator : public OperatorBase {
+ 
+   static Config DefaultConfig(Device::Type dev_type) {
+     const auto default_index = DefaultImplementationIndex(dev_type);
++    if constexpr (detail::ListContains(
++                      std::size_t{9},
++                      typename ActiveImplementations<Key, Device::Type::kMoore>::type{})) {
++      if (dev_type == Device::Type::kMoore) {
++        return Config::Automatic();
++      }
++    }
+     if constexpr (detail::AutomaticDefault<Key>::value) {
+       return Config::Automatic();
+     }
+@@ -714,7 +755,12 @@ class Operator : public OperatorBase {
+           constexpr Device::Type kDev = decltype(device_tag)::value;
+           using Implementations =
+               typename ActiveImplementations<Key, kDev>::type;
++          const bool disable_nt =
++              kDev == Device::Type::kMoore &&
++              detail::ListContains(std::size_t{9}, Implementations{}) &&
++              detail::DisableMooreNineToothed();
+           const bool automatic =
++              (disable_nt && config.implementation_index() == 9) ||
+               config.implementation_index() == Config::kAutomaticImplementation;
+           const auto construct = [&](auto implementation_tag) {
+             constexpr std::size_t kImplementationIndex =
+@@ -757,7 +803,19 @@ class Operator : public OperatorBase {
+           if (automatic) {
+             // Selection has no kernel side effects. A constructor failure is
+             // propagated, never treated as permission to try another provider.
++            if constexpr (kDev == Device::Type::kMoore &&
++                          detail::ListContains(std::size_t{9}, Implementations{})) {
++              if (!disable_nt) {
++                construct(ValueTag<std::size_t{9}>{});
++              }
++              if (matched) {
++                return;
++              }
++            }
+             for (const auto index : detail::ListToVector(Implementations{})) {
++              if (kDev == Device::Type::kMoore && index == 9) {
++                continue;
++              }
+               detail::DispatchImplementation(index, construct,
+                                              "Operator::Make(automatic)",
+                                              Implementations{});
+diff --git a/tests/moore/harness.cpp b/tests/moore/harness.cpp
+new file mode 100644
+index 0000000..f525d03
+--- /dev/null
++++ b/tests/moore/harness.cpp
+@@ -0,0 +1,155 @@
++#include <musa_runtime.h>
++#include <pybind11/pybind11.h>
++#include <pybind11/stl.h>
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <typeinfo>
++#include <vector>
++
++#include "base/add.h"
++#include "base/convolution.h"
++#include "base/flash_attn_varlen_func.h"
++#include "base/flash_attn_with_kvcache.h"
++#include "base/gelu.h"
++#include "base/gemm.h"
++#include "base/rotary_embedding.h"
++#include "base/silu_and_mul.h"
++#include "base/softmax.h"
++#include "infini/ops.h"
++#include "operator.h"
++
++namespace py = pybind11;
++using namespace infini::ops;
++
++namespace {
++
++DataType parse_dtype(const std::string& name) {
++  if (name == "torch.bfloat16") return DataType::kBFloat16;
++  if (name == "torch.float16") return DataType::kFloat16;
++  if (name == "torch.float32") return DataType::kFloat32;
++  if (name == "torch.int32") return DataType::kInt32;
++  if (name == "torch.int64") return DataType::kInt64;
++  throw std::invalid_argument("unsupported dtype: " + name);
++}
++
++Tensor wrap_tensor(py::object obj) {
++  const auto data_ptr = obj.attr("data_ptr")().cast<uintptr_t>();
++  const auto shape = obj.attr("shape").cast<std::vector<std::size_t>>();
++  const auto strides = obj.attr("stride")().cast<std::vector<std::ptrdiff_t>>();
++  const auto dtype = parse_dtype(py::str(obj.attr("dtype")).cast<std::string>());
++  const Device device(Device::Type::kMoore, 0);
++  return Tensor(reinterpret_cast<void*>(data_ptr), shape, dtype, device, strides);
++}
++
++py::object bind_op(const std::string& op, const std::vector<py::object>& objs,
++                   int slot, bool inspect, const std::string& mode, bool has_bias) {
++  std::vector<Tensor> tensors;
++  tensors.reserve(objs.size());
++  for (const auto& obj : objs) {
++    tensors.push_back(wrap_tensor(obj));
++  }
++
++  const Handle handle;
++  Config base_config;
++  if (slot >= 0) {
++    base_config.set_implementation_index(static_cast<std::size_t>(slot));
++  }
++
++  return py::cpp_function([=]() -> std::string {
++    (void)objs;
++    auto invoke = [&](auto* tag, const auto&... args) -> std::string {
++      using OpType = std::remove_pointer_t<decltype(tag)>;
++      Config resolved =
++          slot >= 0 ? base_config : OpType::DefaultConfig(Device::Type::kMoore);
++      FlashAttnWithKvcacheConfig attn_config(
++          op == "decode" ? std::stoull(mode) : 0ULL);
++      attn_config.set_implementation_index(resolved.implementation_index());
++      const Config& cfg =
++          op == "decode" ? static_cast<const Config&>(attn_config) : resolved;
++      if (inspect) {
++        return typeid(*OpType::Make(cfg, args...)).name();
++      }
++      OpType::Call(handle, cfg, args...);
++      return {};
++    };
++
++    const std::optional<Tensor> none;
++    if (op == "vision") {
++      return invoke(static_cast<FlashAttnWithKvcache*>(nullptr), tensors[0],
++                    tensors[1], tensors[2], none, none, none, none, none, none,
++                    none, none, none, std::optional<double>{1.0 / std::sqrt(72.0)},
++                    false, std::vector<int64_t>{-1, -1}, 0.0, true, int64_t{0},
++                    false, tensors[3], none);
++    }
++    if (op == "decode") {
++      return invoke(static_cast<FlashAttnWithKvcache*>(nullptr), tensors[0],
++                    tensors[1], tensors[2], none, none, none, none,
++                    std::optional<Tensor>{tensors[3]}, none, none,
++                    std::optional<Tensor>{tensors[4]}, none,
++                    std::optional<double>{1.0 / std::sqrt(128.0)}, true,
++                    std::vector<int64_t>{-1, -1}, 0.0, true, int64_t{0}, false,
++                    tensors[5], none);
++    }
++    if (op == "prefill") {
++      return invoke(static_cast<FlashAttnVarlenFunc*>(nullptr), tensors[0],
++                    tensors[1], tensors[2], tensors[3], tensors[4], none,
++                    std::optional<Tensor>{tensors[5]},
++                    static_cast<int64_t>(tensors[0].size(0)),
++                    static_cast<int64_t>(tensors[5].size(1) * 256), 0.0,
++                    std::optional<double>{1.0 / std::sqrt(128.0)}, true,
++                    std::vector<int64_t>{-1, -1}, 0.0, false, false, tensors[6],
++                    none, none);
++    }
++    if (op == "conv") {
++      const std::vector<int64_t> step{static_cast<int64_t>(tensors[1].size(2)),
++                                      static_cast<int64_t>(tensors[1].size(3))};
++      const std::vector<int64_t> zero{0, 0};
++      const std::vector<int64_t> one{1, 1};
++      return invoke(static_cast<Convolution*>(nullptr), tensors[0], tensors[1],
++                    has_bias ? std::optional<Tensor>{tensors[2]} : none, step,
++                    zero, one, false, zero, int64_t{1}, tensors.back());
++    }
++    if (op == "add") {
++      return invoke(static_cast<Add*>(nullptr), tensors[0], tensors[1], 1.0,
++                    tensors[2]);
++    }
++    if (op == "silu") {
++      return invoke(static_cast<SiluAndMul*>(nullptr), tensors[0], tensors[1]);
++    }
++    if (op == "gelu") {
++      return invoke(static_cast<Gelu*>(nullptr), tensors[0], mode, tensors[1]);
++    }
++    if (op == "rope") {
++      const std::optional<Tensor> key =
++          tensors.size() == 4 ? std::optional<Tensor>{tensors[2]} : none;
++      const Tensor& cache = tensors.back();
++      return invoke(static_cast<RotaryEmbedding*>(nullptr), tensors[0],
++                    tensors[1], key, cache, int64_t{128}, true, int64_t{0},
++                    false);
++    }
++    if (op == "gemm") {
++      return invoke(static_cast<Gemm*>(nullptr), tensors[0], tensors[1], none,
++                    std::optional<float>{
++                        mode == "scaled" ? float(1.0 / std::sqrt(72.0)) : 1.0f},
++                    std::optional<float>{0.0f}, std::optional<int>{},
++                    std::optional<int>{}, tensors[2]);
++    }
++    if (op == "softmax") {
++      return invoke(static_cast<Softmax*>(nullptr), tensors[0], int64_t{-1},
++                    std::optional<DataType>{}, tensors[0]);
++    }
++    throw std::invalid_argument("unknown operator: " + op);
++  });
++}
++
++}  // namespace
++
++PYBIND11_MODULE(moore_ops_harness, m) {
++  m.def("bind", &bind_op, py::arg("op"), py::arg("tensors"),
++        py::arg("slot") = -1, py::arg("inspect") = false,
++        py::arg("mode") = "none", py::arg("has_bias") = false);
++}
+diff --git a/tests/moore/run.sh b/tests/moore/run.sh
+new file mode 100644
+index 0000000..31fe103
+--- /dev/null
++++ b/tests/moore/run.sh
+@@ -0,0 +1,28 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
++BUILD_DIR="${MOORE_TEST_BUILD_DIR:-/tmp/infiniops-moore-tests}"
++INFINI_ROOT="${INFINI_ROOT:-${ROOT_DIR}/../../install}"
++MUSA_ROOT="${MUSA_ROOT:-${MUSA_HOME:-/usr/local/musa}}"
++PYTHON_BIN="${PYTHON_BIN:-python}"
++
++mkdir -p "${BUILD_DIR}"
++
++PY_INC="$("${PYTHON_BIN}" -c 'import sysconfig, pybind11; print("-I" + sysconfig.get_path("include") + " -I" + pybind11.get_include())')"
++EXT_SUFFIX="$("${PYTHON_BIN}" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')"
++
++g++ -std=c++17 -O2 -shared -fPIC -DNDEBUG -D_GLIBCXX_USE_CXX11_ABI=1 \
++  ${PY_INC} \
++  -I"${INFINI_ROOT}/include" \
++  -I"${ROOT_DIR}/include" \
++  -I"${ROOT_DIR}/src" \
++  -I"${MUSA_ROOT}/include" \
++  "${SCRIPT_DIR}/harness.cpp" \
++  -L"${INFINI_ROOT}/lib" -L"${MUSA_ROOT}/lib" \
++  -Wl,-rpath,"${INFINI_ROOT}/lib:${MUSA_ROOT}/lib" \
++  -linfiniops -linfinirt -lmusart \
++  -o "${BUILD_DIR}/moore_ops_harness${EXT_SUFFIX}"
++
++PYTHONPATH="${BUILD_DIR}:${PYTHONPATH:-}" "${PYTHON_BIN}" "${SCRIPT_DIR}/test_moore_ops.py" "$@"
+diff --git a/tests/moore/test_moore_ops.py b/tests/moore/test_moore_ops.py
+new file mode 100644
+index 0000000..e322427
+--- /dev/null
++++ b/tests/moore/test_moore_ops.py
+@@ -0,0 +1,620 @@
++"""Regression and zero-inversion A/B suite for Moore Threads NineToothed ops."""
++
++import argparse
++import itertools
++import json
++import os
++from pathlib import Path
++import statistics
++
++import torch
++import torch.nn.functional as F
++
++import moore_ops_harness as harness
++
++DTYPES = (
++    ("bf16", torch.bfloat16),
++    ("fp16", torch.float16),
++)
++
++
++def is_slot9(rtti_name: str) -> bool:
++    return "ELm9E" in rtti_name
++
++
++def rejected_by_slot9(inspect_fn) -> bool:
++    """Return True if slot 9 declines (either falls back to native or no provider matches)."""
++    try:
++        return not is_slot9(inspect_fn())
++    except ValueError:
++        return True
++
++
++def measure_us(fn, *, iters: int = 1, warmup: int = 3, repeats: int = 7, reset=None) -> float:
++    for _ in range(warmup):
++        if reset is not None:
++            reset()
++        fn()
++    torch.musa.synchronize()
++    samples = []
++    for _ in range(repeats):
++        if reset is not None:
++            reset()
++            torch.musa.synchronize()
++        start = torch.musa.Event(enable_timing=True)
++        end = torch.musa.Event(enable_timing=True)
++        start.record()
++        for _ in range(iters):
++            fn()
++        end.record()
++        torch.musa.synchronize()
++        samples.append(start.elapsed_time(end) * 1000.0 / iters)
++    return statistics.median(samples)
++
++
++def unaligned_view(shape, dtype, seed=0):
++    """Allocate a contiguous tensor shifted by 2 bytes so ptr % 16 != 0."""
++    torch.manual_seed(seed)
++    numel = 1
++    for dim_size in shape:
++        numel *= dim_size
++    backing = torch.randn(numel + 8, device="musa", dtype=dtype) * 0.25
++    view = backing[1 : 1 + numel].view(shape)
++    assert view.data_ptr() % 16 != 0
++    return backing, view
++
++
++def test_conv(summary):
++    print("=== [1/8] Convolution ===", flush=True)
++    cases = [
++        ("packed_10x14x14364_bias", (10, 3, 14, 14364, 1152, 14, 14, True)),
++        ("square_10x448x448_bias", (10, 3, 448, 448, 1152, 14, 14, True)),
++        ("n1_square_448_bias", (1, 3, 448, 448, 1152, 14, 14, True)),
++        ("n2_square_448_plain", (2, 3, 448, 448, 1152, 14, 14, False)),
++        ("n11_oc70_non64_bias", (11, 3, 112, 112, 70, 14, 14, True)),
++    ]
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for label, (n, c, h, w, oc, kh, kw, has_bias) in cases:
++            # Verify on two simultaneously live allocations.
++            live_sets = []
++            for addr_idx in range(2):
++                torch.manual_seed(10 + addr_idx)
++                x = torch.randn((n, c, h, w), device="musa", dtype=dtype) * 0.25
++                filt = torch.randn((oc, c, kh, kw), device="musa", dtype=dtype) * 0.25
++                bias = torch.randn((oc,), device="musa", dtype=dtype) * 0.25 if has_bias else None
++                out = torch.full((n, oc, h // kh, w // kw), float("nan"), device="musa", dtype=dtype)
++                args = [x, filt, bias, out] if has_bias else [x, filt, out]
++                ref = F.conv2d(x, filt, bias, stride=(kh, kw))
++                live_sets.append((args, out, ref))
++
++            for addr_idx, (args, out, ref) in enumerate(live_sets):
++                rtti = harness.bind("conv", args, slot=-1, inspect=True, has_bias=has_bias)()
++                assert is_slot9(rtti), (label, dt_name, rtti)
++                harness.bind("conv", args, slot=-1, has_bias=has_bias)()
++                torch.musa.synchronize()
++                err = (out.float() - ref.float()).abs().max().item()
++                assert err <= 0.0625, (label, dt_name, addr_idx, err)
++
++            # Timing A/B on primary allocation.
++            args0, out0, _ = live_sets[0]
++            nt_us = measure_us(harness.bind("conv", args0, slot=-1, has_bias=has_bias), warmup=2, repeats=5)
++            nat_us = measure_us(harness.bind("conv", args0, slot=0, has_bias=has_bias), warmup=1, repeats=3)
++            sp = nat_us / nt_us
++            assert sp > 1.0, (label, dt_name, nat_us, nt_us)
++            rows.append(dict(case=label, dtype=dt_name, nat_ms=nat_us / 1000, nt_ms=nt_us / 1000, speedup=sp))
++            print(f"  conv {dt_name} {label:26s}: nat={nat_us/1000:8.3f}ms nt={nt_us/1000:6.3f}ms ({sp:6.2f}x)", flush=True)
++    summary["conv"] = rows
++
++
++def test_add(summary):
++    print("=== [2/8] Add (Broadcast & Residual) ===", flush=True)
++    accepted = [
++        ("bc_256x1152", 256, 1152, True, 30),
++        ("bc_1024x1152", 1024, 1152, True, 20),
++        ("bc_10260x4304", 10260, 4304, True, 5),
++        ("res_512x1152", 512, 1152, False, 30),
++        ("res_702x3584", 702, 3584, False, 20),
++        ("res_10260x1152", 10260, 1152, False, 10),
++    ]
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for label, m, n, is_bc, iters in accepted:
++            live_sets = []
++            for addr_idx in range(2):
++                torch.manual_seed(20 + addr_idx)
++                x = torch.randn((m, n), device="musa", dtype=dtype) * 0.25
++                y = (torch.randn((n,), device="musa", dtype=dtype) if is_bc else torch.randn((m, n), device="musa", dtype=dtype)) * 0.25
++                out = torch.full_like(x, float("nan"))
++                live_sets.append(([x, y, out], out, x + y))
++
++            for args, out, ref in live_sets:
++                rtti = harness.bind("add", args, slot=-1, inspect=True)()
++                assert is_slot9(rtti), (label, dt_name, rtti)
++                harness.bind("add", args, slot=-1)()
++                torch.musa.synchronize()
++                err = (out.float() - ref.float()).abs().max().item()
++                assert err == 0.0, (label, dt_name, err)
++
++            args0 = live_sets[0][0]
++            nt_us = measure_us(harness.bind("add", args0, slot=-1), iters=iters)
++            nat_us = measure_us(harness.bind("add", args0, slot=0), iters=iters)
++            sp = nat_us / nt_us
++            assert sp > 1.0, (label, dt_name, nat_us, nt_us)
++            rows.append(dict(case=label, dtype=dt_name, nat_us=nat_us, nt_us=nt_us, speedup=sp))
++            print(f"  add  {dt_name} {label:16s}: nat={nat_us:7.1f}us nt={nt_us:7.1f}us ({sp:5.2f}x)", flush=True)
++
++        # Small shapes must fall back to native slot 0.
++        for m, n, is_bc in [(128, 1152, True), (128, 1152, False), (1, 3584, False)]:
++            x = torch.randn((m, n), device="musa", dtype=dtype)
++            y = torch.randn((n,) if is_bc else (m, n), device="musa", dtype=dtype)
++            out = torch.empty_like(x)
++            rtti = harness.bind("add", [x, y, out], slot=-1, inspect=True)()
++            assert not is_slot9(rtti), ("small add should fallback", m, n, is_bc, rtti)
++    summary["add"] = rows
++
++
++def test_silu(summary):
++    print("=== [3/8] SiluAndMul ===", flush=True)
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for m, iters in [(32, 40), (64, 30), (702, 10)]:
++            n = 18944
++            live_sets = []
++            for addr_idx in range(2):
++                torch.manual_seed(30 + addr_idx)
++                x = torch.randn((1, m, 2 * n), device="musa", dtype=dtype) * 0.25
++                a, b = x.float().chunk(2, -1)
++                ref = (F.silu(a) * b).to(dtype)
++                out = torch.full((1, m, n), float("nan"), device="musa", dtype=dtype)
++                live_sets.append(([x, out], out, ref))
++
++            for args, out, ref in live_sets:
++                rtti = harness.bind("silu", args, slot=-1, inspect=True)()
++                assert is_slot9(rtti), (m, dt_name, rtti)
++                harness.bind("silu", args, slot=-1)()
++                torch.musa.synchronize()
++                err = (out.float() - ref.float()).abs().max().item()
++                assert err <= 0.008, (m, dt_name, err)
++
++            args0 = live_sets[0][0]
++            nt_us = measure_us(harness.bind("silu", args0, slot=-1), iters=iters)
++            nat_us = measure_us(harness.bind("silu", args0, slot=0), iters=iters)
++            sp = nat_us / nt_us
++            assert sp > 1.0, (m, dt_name, nat_us, nt_us)
++            rows.append(dict(m=m, dtype=dt_name, nat_us=nat_us, nt_us=nt_us, speedup=sp))
++            print(f"  silu {dt_name} m={m:3d}: nat={nat_us:7.1f}us nt={nt_us:7.1f}us ({sp:5.2f}x)", flush=True)
++
++        # Decode small rows (m=1, 4, 16) must stay native.
++        for m in (1, 4, 16):
++            x = torch.randn((1, m, 37888), device="musa", dtype=dtype)
++            out = torch.empty((1, m, 18944), device="musa", dtype=dtype)
++            rtti = harness.bind("silu", [x, out], slot=-1, inspect=True)()
++            assert not is_slot9(rtti), ("decode silu should fallback", m, rtti)
++    summary["silu_and_mul"] = rows
++
++
++def test_gelu(summary):
++    print("=== [4/8] Gelu ===", flush=True)
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for m, iters in [(128, 30), (1026, 20), (10260, 10)]:
++            n = 4304
++            live_sets = []
++            for addr_idx in range(2):
++                torch.manual_seed(40 + addr_idx)
++                x = torch.randn((m, n), device="musa", dtype=dtype) * 0.25
++                ref = F.gelu(x.float(), approximate="none").to(dtype)
++                out = torch.full_like(x, float("nan"))
++                live_sets.append(([x, out], out, ref))
++
++            for args, out, ref in live_sets:
++                rtti = harness.bind("gelu", args, slot=-1, inspect=True, mode="none")()
++                assert is_slot9(rtti), (m, dt_name, rtti)
++                harness.bind("gelu", args, slot=-1, mode="none")()
++                torch.musa.synchronize()
++                err = (out.float() - ref.float()).abs().max().item()
++                assert err <= 0.008, (m, dt_name, err)
++
++            args0 = live_sets[0][0]
++            nt_us = measure_us(harness.bind("gelu", args0, slot=-1, mode="none"), iters=iters)
++            nat_us = measure_us(harness.bind("gelu", args0, slot=0, mode="none"), iters=iters)
++            sp = nat_us / nt_us
++            assert sp > 1.0, (m, dt_name, nat_us, nt_us)
++            rows.append(dict(m=m, dtype=dt_name, nat_us=nat_us, nt_us=nt_us, speedup=sp))
++            print(f"  gelu {dt_name} m={m:5d}: nat={nat_us:7.1f}us nt={nt_us:7.1f}us ({sp:5.2f}x)", flush=True)
++
++        # tanh mode & small tensor must fall back.
++        x_big = torch.randn((1026, 4304), device="musa", dtype=dtype)
++        out_big = torch.empty_like(x_big)
++        assert not is_slot9(harness.bind("gelu", [x_big, out_big], slot=-1, inspect=True, mode="tanh")())
++        x_small = torch.randn((32, 4304), device="musa", dtype=dtype)
++        out_small = torch.empty_like(x_small)
++        assert not is_slot9(harness.bind("gelu", [x_small, out_small], slot=-1, inspect=True, mode="none")())
++    summary["gelu"] = rows
++
++
++def test_rope(summary):
++    print("=== [5/8] RotaryEmbedding (3D Packed QKV) ===", flush=True)
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for batch in (1, 2, 4):
++            for mode in ("packed_28p4", "packed_32"):
++                live_sets = []
++                for addr_idx in range(2):
++                    torch.manual_seed(50 + batch * 10 + addr_idx)
++                    pos = torch.randperm(batch + 11, device="musa", dtype=torch.int64)[:batch].contiguous()
++                    cache = torch.randn((batch + 11, 128), device="musa", dtype=dtype) * 0.25
++                    qkv0 = torch.randn((batch, 36, 128), device="musa", dtype=dtype) * 0.25
++                    qkv = qkv0.clone()
++                    v_orig = qkv0[:, 32:, :].clone()
++                    cos_v, sin_v = cache[pos].float().unsqueeze(1).chunk(2, -1)
++                    x1, x2 = qkv0[:, :32, :].float().chunk(2, -1)
++                    ref_qk = torch.cat([x1 * cos_v - x2 * sin_v, x2 * cos_v + x1 * sin_v], -1).to(dtype)
++                    args = (
++                        [pos, qkv[:, :32, :], cache]
++                        if mode == "packed_32"
++                        else [pos, qkv[:, :28, :], qkv[:, 28:32, :], cache]
++                    )
++                    live_sets.append((args, qkv, qkv0, v_orig, ref_qk))
++
++                for args, qkv, qkv0, v_orig, ref_qk in live_sets:
++                    rtti = harness.bind("rope", args, slot=-1, inspect=True)()
++                    assert is_slot9(rtti), (dt_name, batch, mode, rtti)
++                    qkv.copy_(qkv0)
++                    harness.bind("rope", args, slot=-1)()
++                    torch.musa.synchronize()
++                    err = (qkv[:, :32, :].float() - ref_qk.float()).abs().max().item()
++                    assert err <= 0.008, (dt_name, batch, mode, err)
++                    assert torch.equal(qkv[:, 32:, :], v_orig), "V slice corrupted!"
++
++                args0, qkv, qkv0, _, _ = live_sets[0]
++                nt_us = measure_us(harness.bind("rope", args0, slot=-1), iters=50, reset=lambda: qkv.copy_(qkv0))
++                nat_us = measure_us(harness.bind("rope", args0, slot=0), iters=50, reset=lambda: qkv.copy_(qkv0))
++                sp = nat_us / nt_us
++                assert sp > 1.0, (dt_name, batch, mode, nat_us, nt_us)
++                rows.append(dict(dtype=dt_name, batch=batch, mode=mode, nat_us=nat_us, nt_us=nt_us, speedup=sp))
++                print(f"  rope {dt_name} B={batch} {mode:11s}: nat={nat_us:5.1f}us nt={nt_us:5.1f}us ({sp:5.2f}x)", flush=True)
++
++        # Negative guards: B=5, non-adjacent K, overlapping stride must fall back.
++        pos5 = torch.arange(5, device="musa", dtype=torch.int64)
++        cache5 = torch.randn((16, 128), device="musa", dtype=dtype)
++        qkv5 = torch.randn((5, 36, 128), device="musa", dtype=dtype)
++        assert not is_slot9(harness.bind("rope", [pos5, qkv5[:, :28, :], qkv5[:, 28:32, :], cache5], slot=-1, inspect=True)())
++
++        pos2 = torch.arange(2, device="musa", dtype=torch.int64)
++        q_sep = torch.randn((2, 28, 128), device="musa", dtype=dtype)
++        k_sep = torch.randn((2, 4, 128), device="musa", dtype=dtype)
++        assert not is_slot9(harness.bind("rope", [pos2, q_sep, k_sep, cache5], slot=-1, inspect=True)())
++    summary["rope"] = rows
++
++
++def test_vision(summary):
++    print("=== [6/8] SigLIP Vision Dense FA ===", flush=True)
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for batch, seq_len in [(1, 256), (2, 512), (10, 1026)]:
++            live_sets = []
++            for addr_idx in range(2):
++                torch.manual_seed(60 + batch * 10 + addr_idx)
++                packed = torch.randn((batch, seq_len, 3, 16, 72), device="musa", dtype=dtype) * 0.25
++                q, k, v = packed.unbind(2)
++                out = torch.full_like(q, float("nan"))
++                ref = torch.cat([
++                    F.scaled_dot_product_attention(
++                        *(t[b : b + 1].transpose(1, 2).cpu().float() for t in (q, k, v))
++                    ).transpose(1, 2)
++                    for b in range(batch)
++                ]).musa()
++                live_sets.append(([q, k, v, out], out, ref))
++
++            for args, out, ref in live_sets:
++                rtti = harness.bind("vision", args, slot=-1, inspect=True)()
++                assert is_slot9(rtti), (dt_name, batch, seq_len, rtti)
++                harness.bind("vision", args, slot=-1)()
++                torch.musa.synchronize()
++                err = (out.float() - ref).abs().max().item()
++                assert err < 0.002, (dt_name, batch, seq_len, err)
++
++            # Compare against unfused native Gemm + Softmax + Gemm path.
++            q, k, v, _ = live_sets[0][0]
++            qt, kt, vt = [t.transpose(1, 2).contiguous().view(batch * 16, seq_len, 72) for t in (q, k, v)]
++            logits = torch.empty((batch * 16, seq_len, seq_len), device="musa", dtype=dtype)
++            res_buf = torch.empty_like(qt)
++            nat_out = torch.empty(q.shape, device="musa", dtype=dtype)
++            f_qk = harness.bind("gemm", [qt, kt.transpose(-1, -2), logits], slot=0, mode="scaled")
++            f_sm = harness.bind("softmax", [logits], slot=0)
++            f_pv = harness.bind("gemm", [logits, vt, res_buf], slot=0)
++
++            def unfused():
++                for src, dst in zip((q, k, v), (qt, kt, vt)):
++                    dst.view(batch, 16, seq_len, 72).copy_(src.transpose(1, 2))
++                f_qk()
++                f_sm()
++                f_pv()
++                nat_out.copy_(res_buf.view(batch, 16, seq_len, 72).transpose(1, 2))
++
++            nt_us = measure_us(harness.bind("vision", live_sets[0][0], slot=-1), warmup=2, repeats=5)
++            nat_us = measure_us(unfused, warmup=2, repeats=5)
++            sp = nat_us / nt_us
++            assert sp > 1.0, (dt_name, batch, seq_len, nat_us, nt_us)
++            rows.append(dict(dtype=dt_name, batch=batch, seq_len=seq_len, nat_ms=nat_us / 1000, nt_ms=nt_us / 1000, speedup=sp))
++            print(f"  vision {dt_name} B={batch:2d} S={seq_len:4d}: nat={nat_us/1000:6.3f}ms nt={nt_us/1000:6.3f}ms ({sp:5.2f}x)", flush=True)
++    summary["vision_fa"] = rows
++
++
++def test_prefill(summary):
++    print("=== [7/8] Paged Causal Prefill FA ===", flush=True)
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for lengths in ([128], [702], [38, 400, 264], [1400]):
++            total = sum(lengths)
++            batch = len(lengths)
++            pages = (max(lengths) + 255) // 256
++            live_sets = []
++            for addr_idx in range(2):
++                torch.manual_seed(70 + total + addr_idx)
++                q = (torch.randn((total, 36, 128), device="musa", dtype=dtype) * 0.25)[:, :28, :]
++                k = torch.randn((batch * pages, 256, 4, 128), device="musa", dtype=dtype) * 0.25
++                v = torch.randn((batch * pages, 256, 4, 128), device="musa", dtype=dtype) * 0.25
++                tab = torch.randperm(batch * pages, device="musa", dtype=torch.int32).view(batch, pages).contiguous()
++                cu = torch.tensor([0] + list(itertools.accumulate(lengths)), device="musa", dtype=torch.int32)
++                out = torch.full((total, 28, 128), float("nan"), device="musa", dtype=dtype)
++                ref_parts = []
++                offset = 0
++                for req_idx, seq_len in enumerate(lengths):
++                    kt = k[tab[req_idx].long()].reshape(-1, 4, 128)[:seq_len].repeat_interleave(7, 1).transpose(0, 1).cpu().float()
++                    vt = v[tab[req_idx].long()].reshape(-1, 4, 128)[:seq_len].repeat_interleave(7, 1).transpose(0, 1).cpu().float()
++                    ref_parts.append(
++                        F.scaled_dot_product_attention(
++                            q[offset : offset + seq_len].transpose(0, 1).cpu().float(),
++                            kt,
++                            vt,
++                            is_causal=True,
++                        ).transpose(0, 1)
++                    )
++                    offset += seq_len
++                ref = torch.cat(ref_parts).musa()
++                live_sets.append(([q, k, v, cu, cu, tab, out], out, ref))
++
++            for args, out, ref in live_sets:
++                rtti = harness.bind("prefill", args, slot=-1, inspect=True)()
++                assert is_slot9(rtti), (dt_name, lengths, rtti)
++                harness.bind("prefill", args, slot=-1)()
++                torch.musa.synchronize()
++                err = (out.float() - ref).abs().max().item()
++                assert err < 0.006, (dt_name, lengths, err)
++
++            args0 = live_sets[0][0]
++            iters = 10 if total <= 702 else 5
++            nt_us = measure_us(harness.bind("prefill", args0, slot=-1), iters=iters)
++            nat_us = measure_us(harness.bind("prefill", args0, slot=0), iters=iters)
++            sp = nat_us / nt_us
++            assert sp > 1.0, (dt_name, lengths, nat_us, nt_us)
++            rows.append(dict(dtype=dt_name, lengths=lengths, nat_ms=nat_us / 1000, nt_ms=nt_us / 1000, speedup=sp))
++            print(f"  prefill {dt_name} {str(lengths):16s}: nat={nat_us/1000:6.3f}ms nt={nt_us/1000:6.3f}ms ({sp:5.2f}x)", flush=True)
++
++        # Short prefill (total < 128) must fall back to native slot 0.
++        q64 = torch.randn((64, 28, 128), device="musa", dtype=dtype)
++        k1 = torch.randn((1, 256, 4, 128), device="musa", dtype=dtype)
++        v1 = torch.randn((1, 256, 4, 128), device="musa", dtype=dtype)
++        cu64 = torch.tensor([0, 64], device="musa", dtype=torch.int32)
++        tab1 = torch.tensor([[0]], device="musa", dtype=torch.int32)
++        o64 = torch.empty_like(q64)
++        assert not is_slot9(harness.bind("prefill", [q64, k1, v1, cu64, cu64, tab1, o64], slot=-1, inspect=True)())
++
++        # Non-contiguous cu_seqlens / block_table must fall back to native.
++        q = torch.randn((128, 28, 128), device="musa", dtype=dtype)
++        k = torch.randn((2, 256, 4, 128), device="musa", dtype=dtype)
++        v = torch.randn((2, 256, 4, 128), device="musa", dtype=dtype)
++        cu_nc = torch.tensor([0, 999, 128, 999], device="musa", dtype=torch.int32)[::2]
++        cu_ok = torch.tensor([0, 128], device="musa", dtype=torch.int32)
++        tab_ok = torch.tensor([[0, 1]], device="musa", dtype=torch.int32)
++        tab_nc = torch.tensor([[0, 9, 1, 9]], device="musa", dtype=torch.int32)[:, ::2]
++        assert not tab_nc.is_contiguous()
++        out = torch.empty_like(q)
++        assert rejected_by_slot9(harness.bind("prefill", [q, k, v, cu_nc, cu_ok, tab_ok, out], slot=-1, inspect=True))
++        assert rejected_by_slot9(harness.bind("prefill", [q, k, v, cu_ok, cu_nc, tab_ok, out], slot=-1, inspect=True))
++        assert rejected_by_slot9(harness.bind("prefill", [q, k, v, cu_ok, cu_ok, tab_nc, out], slot=-1, inspect=True))
++    summary["paged_prefill"] = rows
++
++
++def test_decode(summary):
++    print("=== [8/8] Split-KV Paged Decode FA (S=4 & S=16) ===", flush=True)
++    rows = []
++    for dt_name, dtype in DTYPES:
++        for batch, length in [(1, 64), (1, 256), (1, 702), (1, 2048), (2, 128), (4, 64), (4, 512), (4, 1024)]:
++            pages = (length + 255) // 256
++            live_sets = []
++            for addr_idx in range(2):
++                torch.manual_seed(80 + batch * 100 + length + addr_idx)
++                q = (torch.randn((batch, 1, 36, 128), device="musa", dtype=dtype) * 0.25)[:, :, :28, :]
++                k = torch.randn((batch * pages, 256, 4, 128), device="musa", dtype=dtype) * 0.25
++                v = torch.randn((batch * pages, 256, 4, 128), device="musa", dtype=dtype) * 0.25
++                tab = torch.randperm(batch * pages, device="musa", dtype=torch.int32).view(batch, pages).contiguous()
++                lens = torch.tensor([max(1, length - 17 * b) for b in range(batch)], device="musa", dtype=torch.int32)
++                out = torch.full((batch, 1, 28, 128), float("nan"), device="musa", dtype=dtype)
++                live_sets.append(([q, k, v, lens, tab, out], out))
++
++            def ref_for(args):
++                q_t, k_t, v_t, lens_t, tab_t, _ = args
++                outs = []
++                for b in range(batch):
++                    lv = int(lens_t[b])
++                    kt = k_t[tab_t[b].long()].reshape(-1, 4, 128)[:lv].repeat_interleave(7, 1).transpose(0, 1).cpu().float()
++                    vt = v_t[tab_t[b].long()].reshape(-1, 4, 128)[:lv].repeat_interleave(7, 1).transpose(0, 1).cpu().float()
++                    outs.append(F.scaled_dot_product_attention(q_t[b].transpose(0, 1).cpu().float(), kt, vt).transpose(0, 1))
++                return torch.stack(outs).musa()
++
++            for args, out in live_sets:
++                rtti = harness.bind("decode", args, slot=-1, inspect=True, mode=str(length))()
++                assert is_slot9(rtti), (dt_name, batch, length, rtti)
++                fn = harness.bind("decode", args, slot=-1, mode=str(length))
++                fn()
++                torch.musa.synchronize()
++                err = (out.float() - ref_for(args)).abs().max().item()
++                assert err < 0.005, (dt_name, batch, length, err)
++
++                # In-place cache_seqlens mutation check.
++                lens_t = args[3]
++                saved = lens_t.clone()
++                lens_t.copy_((lens_t - 13).clamp_min(1))
++                out.fill_(float("nan"))
++                fn()
++                torch.musa.synchronize()
++                err_mut = (out.float() - ref_for(args)).abs().max().item()
++                lens_t.copy_(saved)
++                assert err_mut < 0.005, ("in-place mutation failed", dt_name, batch, length, err_mut)
++
++            args0 = live_sets[0][0]
++            nt_us = measure_us(harness.bind("decode", args0, slot=-1, mode=str(length)), iters=20)
++            nat_us = measure_us(harness.bind("decode", args0, slot=8, mode=str(length)), iters=20)
++            sp = nat_us / nt_us
++            assert sp > 1.0, (dt_name, batch, length, nat_us, nt_us)
++            rows.append(dict(dtype=dt_name, batch=batch, length=length, nat_us=nat_us, nt_us=nt_us, speedup=sp))
++            print(f"  decode {dt_name} B={batch} L={length:4d}: nat={nat_us:7.1f}us nt={nt_us:6.1f}us ({sp:5.2f}x)", flush=True)
++    summary["paged_decode"] = rows
++
++
++def test_guards_and_ablation():
++    print("=== [Guards] Alignment Cache, Non-Contiguous, B=5 Throw, 0-NT Toggle ===", flush=True)
++    dtype = torch.bfloat16
++
++    # 1. Pre-warm aligned slot-9 cache, then call same-shape unaligned tensor (CacheKey::AbsorbAlignment).
++    # Add
++    x_a = torch.randn((512, 1152), device="musa", dtype=dtype) * 0.25
++    y_a = torch.randn((512, 1152), device="musa", dtype=dtype) * 0.25
++    o_a = torch.empty_like(x_a)
++    assert is_slot9(harness.bind("add", [x_a, y_a, o_a], slot=-1, inspect=True)())
++    harness.bind("add", [x_a, y_a, o_a], slot=-1)()
++    _bx, x_u = unaligned_view((512, 1152), dtype, 1)
++    _by, y_u = unaligned_view((512, 1152), dtype, 2)
++    _bo, o_u = unaligned_view((512, 1152), dtype, 3)
++    assert not is_slot9(harness.bind("add", [x_u, y_u, o_u], slot=-1, inspect=True)())
++    harness.bind("add", [x_u, y_u, o_u], slot=-1)()
++    torch.musa.synchronize()
++    assert torch.equal(o_u, x_u + y_u)
++
++    # SiluAndMul
++    sx_a = torch.randn((1, 32, 37888), device="musa", dtype=dtype) * 0.25
++    so_a = torch.empty((1, 32, 18944), device="musa", dtype=dtype)
++    assert is_slot9(harness.bind("silu", [sx_a, so_a], slot=-1, inspect=True)())
++    harness.bind("silu", [sx_a, so_a], slot=-1)()
++    _bsx, sx_u = unaligned_view((1, 32, 37888), dtype, 4)
++    _bso, so_u = unaligned_view((1, 32, 18944), dtype, 5)
++    assert not is_slot9(harness.bind("silu", [sx_u, so_u], slot=-1, inspect=True)())
++    harness.bind("silu", [sx_u, so_u], slot=-1)()
++
++    # Gelu
++    gx_a = torch.randn((128, 4304), device="musa", dtype=dtype) * 0.25
++    go_a = torch.empty_like(gx_a)
++    assert is_slot9(harness.bind("gelu", [gx_a, go_a], slot=-1, inspect=True, mode="none")())
++    harness.bind("gelu", [gx_a, go_a], slot=-1, mode="none")()
++    _bgx, gx_u = unaligned_view((128, 4304), dtype, 6)
++    _bgo, go_u = unaligned_view((128, 4304), dtype, 7)
++    assert not is_slot9(harness.bind("gelu", [gx_u, go_u], slot=-1, inspect=True, mode="none")())
++    harness.bind("gelu", [gx_u, go_u], slot=-1, mode="none")()
++
++    # Conv
++    cx_a = torch.randn((1, 3, 112, 112), device="musa", dtype=dtype) * 0.25
++    cw_a = torch.randn((64, 3, 14, 14), device="musa", dtype=dtype) * 0.25
++    co_a = torch.empty((1, 64, 8, 8), device="musa", dtype=dtype)
++    assert is_slot9(harness.bind("conv", [cx_a, cw_a, co_a], slot=-1, inspect=True)())
++    harness.bind("conv", [cx_a, cw_a, co_a], slot=-1)()
++    _bcx, cx_u = unaligned_view((1, 3, 112, 112), dtype, 8)
++    _bco, co_u = unaligned_view((1, 64, 8, 8), dtype, 9)
++    assert not is_slot9(harness.bind("conv", [cx_u, cw_a, co_u], slot=-1, inspect=True)())
++    harness.bind("conv", [cx_u, cw_a, co_u], slot=-1)()
++
++    # RoPE
++    rpos = torch.tensor([3], device="musa", dtype=torch.int64)
++    rcache = torch.randn((16, 128), device="musa", dtype=dtype) * 0.25
++    rqkv = torch.randn((1, 36, 128), device="musa", dtype=dtype) * 0.25
++    assert is_slot9(harness.bind("rope", [rpos, rqkv[:, :28, :], rqkv[:, 28:32, :], rcache], slot=-1, inspect=True)())
++    harness.bind("rope", [rpos, rqkv[:, :28, :], rqkv[:, 28:32, :], rcache], slot=-1)()
++    _br, rcache_u = unaligned_view((16, 128), dtype, 10)
++    assert not is_slot9(harness.bind("rope", [rpos, rqkv[:, :28, :], rqkv[:, 28:32, :], rcache_u], slot=-1, inspect=True)())
++    harness.bind("rope", [rpos, rqkv[:, :28, :], rqkv[:, 28:32, :], rcache_u], slot=-1)()
++
++    # Vision FA unaligned fallback (after pre-warming aligned cache)
++    vpack = torch.randn((1, 256, 3, 16, 72), device="musa", dtype=dtype) * 0.25
++    vq, vk, vv = vpack.unbind(2)
++    vo = torch.empty_like(vq)
++    assert is_slot9(harness.bind("vision", [vq, vk, vv, vo], slot=-1, inspect=True)())
++    harness.bind("vision", [vq, vk, vv, vo], slot=-1)()
++    _bvo, vo_u = unaligned_view(vq.shape, dtype, 11)
++    assert rejected_by_slot9(harness.bind("vision", [vq, vk, vv, vo_u], slot=-1, inspect=True))
++
++    # 2. Decode non-contiguous metadata rejection & B=5 explicit slot-9 throw.
++    q2 = torch.randn((2, 1, 28, 128), device="musa", dtype=dtype)
++    k2 = torch.randn((4, 256, 4, 128), device="musa", dtype=dtype)
++    v2 = torch.randn((4, 256, 4, 128), device="musa", dtype=dtype)
++    lens_ok = torch.tensor([128, 128], device="musa", dtype=torch.int32)
++    lens_nc = torch.tensor([128, 0, 128, 0], device="musa", dtype=torch.int32)[::2]
++    tab_ok = torch.tensor([[0, 2], [1, 3]], device="musa", dtype=torch.int32)
++    tab_nc = torch.tensor([[0, 9, 2, 9], [1, 9, 3, 9]], device="musa", dtype=torch.int32)[:, ::2]
++    assert not tab_nc.is_contiguous()
++    o2 = torch.empty_like(q2)
++    assert rejected_by_slot9(harness.bind("decode", [q2, k2, v2, lens_nc, tab_ok, o2], slot=-1, inspect=True, mode="128"))
++    assert rejected_by_slot9(harness.bind("decode", [q2, k2, v2, lens_ok, tab_nc, o2], slot=-1, inspect=True, mode="128"))
++
++    q5 = torch.randn((5, 1, 28, 128), device="musa", dtype=dtype)
++    k5 = torch.randn((5, 256, 4, 128), device="musa", dtype=dtype)
++    v5 = torch.randn((5, 256, 4, 128), device="musa", dtype=dtype)
++    lens5 = torch.full((5,), 128, device="musa", dtype=torch.int32)
++    tab5 = torch.arange(5, device="musa", dtype=torch.int32).view(5, 1).contiguous()
++    o5 = torch.empty_like(q5)
++    assert not is_slot9(harness.bind("decode", [q5, k5, v5, lens5, tab5, o5], slot=-1, inspect=True, mode="128")())
++    threw = False
++    try:
++        harness.bind("decode", [q5, k5, v5, lens5, tab5, o5], slot=9, mode="128")()
++    except ValueError:
++        threw = True
++    assert threw, "direct slot-9 decode with B=5 must throw std::invalid_argument"
++
++    # 3. Same-process INFINI_OPS_DISABLE_NINETOOTHED=1 toggle (auto & explicit slot=9).
++    try:
++        os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "1"
++        assert not is_slot9(harness.bind("add", [x_a, y_a, o_a], slot=-1, inspect=True)())
++        assert not is_slot9(harness.bind("add", [x_a, y_a, o_a], slot=9, inspect=True)())
++        assert not is_slot9(harness.bind("conv", [cx_a, cw_a, co_a], slot=-1, inspect=True)())
++        assert not is_slot9(harness.bind("silu", [sx_a, so_a], slot=-1, inspect=True)())
++        assert not is_slot9(harness.bind("gelu", [gx_a, go_a], slot=-1, inspect=True, mode="none")())
++        assert not is_slot9(harness.bind("rope", [rpos, rqkv[:, :28, :], rqkv[:, 28:32, :], rcache], slot=-1, inspect=True)())
++        assert not is_slot9(harness.bind("decode", [q2, k2, v2, lens_ok, tab_ok, o2], slot=-1, inspect=True, mode="128")())
++        harness.bind("add", [x_a, y_a, o_a], slot=-1)()
++        torch.musa.synchronize()
++    finally:
++        os.environ.pop("INFINI_OPS_DISABLE_NINETOOTHED", None)
++
++    # Confirm slot 9 reactivates cleanly after unsetting.
++    assert is_slot9(harness.bind("add", [x_a, y_a, o_a], slot=-1, inspect=True)())
++    assert is_slot9(harness.bind("decode", [q2, k2, v2, lens_ok, tab_ok, o2], slot=-1, inspect=True, mode="128")())
++    print("  ALL GUARDS & SAME-PROCESS 0-NT TOGGLE PASSED!", flush=True)
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--out", type=Path, default=None)
++    args = parser.parse_args()
++
++    summary = {}
++    with torch.inference_mode():
++        test_conv(summary)
++        test_add(summary)
++        test_silu(summary)
++        test_gelu(summary)
++        test_rope(summary)
++        test_vision(summary)
++        test_prefill(summary)
++        test_decode(summary)
++        test_guards_and_ablation()
++
++    if args.out is not None:
++        args.out.parent.mkdir(parents=True, exist_ok=True)
++        args.out.write_text(json.dumps(summary, indent=2) + "\n")
++    print("ALL MOORE INFINIOPS TESTS PASSED 100%!", flush=True)
++
++
++if __name__ == "__main__":
++    main()

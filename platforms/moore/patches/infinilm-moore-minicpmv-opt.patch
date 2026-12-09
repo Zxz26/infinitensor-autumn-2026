@@ -1,0 +1,81 @@
+diff --git a/csrc/engine/infer_engine.cpp b/csrc/engine/infer_engine.cpp
+index b2243ef..8839eb2 100644
+--- a/csrc/engine/infer_engine.cpp
++++ b/csrc/engine/infer_engine.cpp
+@@ -414,6 +414,21 @@ InferEngine::Input::to_model_input(
+                          && total_sequence_lengths.has_value()
+                          && input_ids.value()->numel()
+                                 != total_sequence_lengths.value()->numel();
++    if (!is_prefill && !logical_kv_upper_bound &&
++        device.type() == infinilm::runtime::Device::Type::kMoore &&
++        total_sequence_lengths && *total_sequence_lengths) {
++        const auto &lengths = *total_sequence_lengths;
++        if (lengths->device().type() == infinilm::runtime::Device::Type::kCpu &&
++            lengths->dtype() == infinilm::runtime::DataType::kInt32 &&
++            lengths->ndim() == 1 && lengths->size(0) > 0 &&
++            lengths->strides()[0] == 1) {
++            const auto *values = reinterpret_cast<const int32_t *>(lengths->data());
++            const auto maximum = *std::max_element(values, values + lengths->size(0));
++            if (maximum > 0) {
++                logical_kv_upper_bound = static_cast<size_t>(maximum);
++            }
++        }
++    }
+     const size_t max_query_length = is_prefill ? max_length_from_offsets(input_offsets, "input_offsets") : 0;
+     const size_t max_sequence_length = is_prefill ? max_length_from_offsets(cu_seqlens, "cu_seqlens") : 0;
+ 
+diff --git a/csrc/models/minicpmv/siglip_vision.cpp b/csrc/models/minicpmv/siglip_vision.cpp
+index 97b66f8..b7d835d 100644
+--- a/csrc/models/minicpmv/siglip_vision.cpp
++++ b/csrc/models/minicpmv/siglip_vision.cpp
+@@ -11,7 +11,11 @@
+ #include <exception>
+ #include <memory>
+ 
++#include <algorithm>
+ #include <cmath>
++#include <cstdint>
++#include <cstdlib>
++#include <string_view>
+ #include <cstring>
+ #include <limits>
+ #include <stdexcept>
+@@ -217,7 +221,37 @@ infinilm::runtime::Tensor SiglipAttention::forward(infinilm::runtime::Runtime &r
+     auto k = qkv->narrow({{2, num_heads_, num_heads_}});
+     auto v = qkv->narrow({{2, num_heads_ * 2, num_heads_}});
+ 
+-    if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++    const auto device_type = runtime.device().type();
++    const bool is_moore = device_type == infini::ops::Device::Type::kMoore;
++    const auto use_moore_dense = [&] {
++        if (!is_moore || attention_mask || batch_size < 1 || seq_len < 256 ||
++            num_heads_ != 16 || head_dim_ != 72) {
++            return false;
++        }
++        const char *disabled = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++        if (disabled && std::string_view(disabled) == "1") {
++            return false;
++        }
++        if (q->dtype() != infini::ops::DataType::kBFloat16 &&
++            q->dtype() != infini::ops::DataType::kFloat16) {
++            return false;
++        }
++        if (reinterpret_cast<uintptr_t>(q->data()) % 16 != 0 ||
++            reinterpret_cast<uintptr_t>(k->data()) % 16 != 0 ||
++            reinterpret_cast<uintptr_t>(v->data()) % 16 != 0) {
++            return false;
++        }
++        static const bool has_moore_nt_fa = [] {
++            const auto indices =
++                infini::ops::FlashAttnWithKvcache::active_implementation_indices(
++                    infini::ops::Device::Type::kMoore);
++            return std::find(indices.begin(), indices.end(), 9) != indices.end();
++        }();
++        return has_moore_nt_fa;
++    };
++    if ((!is_moore &&
++         attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) ||
++        use_moore_dense()) {
+         const infinilm::runtime::Tensor mha_query = q;
+         const infinilm::runtime::Tensor mha_key = k;
+         const infinilm::runtime::Tensor mha_value = v;

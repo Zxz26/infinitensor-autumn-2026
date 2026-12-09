@@ -1,0 +1,956 @@
+diff --git a/src/ninetoothed/backends/emitters/ssa.py b/src/ninetoothed/backends/emitters/ssa.py
+index 416ab37..7b9d2a4 100644
+--- a/src/ninetoothed/backends/emitters/ssa.py
++++ b/src/ninetoothed/backends/emitters/ssa.py
+@@ -2232,6 +2232,17 @@ def _render_unchecked_scalar_expr(
+     name = opcode.split(".", 1)[1]
+ 
+     if opcode.startswith(("math.", "call.")):
++        if name in {"arange", "program_id"}:
++            # Triton requires literal/constexpr endpoints even when the SSA
++            # value has already been named in the surrounding block.
++            resolved_args = []
++            for operand, arg in zip(op.operands, args):
++                producer = ctx.operations.get(operand)
++                if producer is not None and producer.opcode == "arith.constant":
++                    resolved_args.append(target.literal(producer.attrs["value"]))
++                else:
++                    resolved_args.append(arg)
++            args = tuple(resolved_args)
+         if target.vector_value_semantics and "libdevice." in str(
+             op.attrs.get("callee", "")
+         ):
+diff --git a/src/ninetoothed/backends/emitters/triton.py b/src/ninetoothed/backends/emitters/triton.py
+index 5998619..76ad5c5 100644
+--- a/src/ninetoothed/backends/emitters/triton.py
++++ b/src/ninetoothed/backends/emitters/triton.py
+@@ -92,6 +92,8 @@ class TritonTarget(EmitterTarget):
+             else f"tl.{common.normalize_dtype(dtype)}"
+         )
+ 
++        if shape == "()":
++            return f"tl.cast({value}, {dtype_expr})"
+         return f"tl.full({shape}, {value}, {dtype_expr})"
+ 
+     def loop_initializer(self, shape: str, value: str, dtype: str) -> str:
+@@ -106,6 +108,8 @@ class TritonTarget(EmitterTarget):
+             else f"tl.{common.normalize_dtype(dtype)}"
+         )
+ 
++        if shape == "()":
++            return f"tl.cast({value}, {dtype_expr})"
+         return f"tl.broadcast_to(tl.cast({value}, {dtype_expr}), {shape})"
+ 
+     def literal(self, value: Any) -> str:
+@@ -258,6 +262,8 @@ class TritonTarget(EmitterTarget):
+             "ceil": "tl.ceil",
+             "cos": "tl.cos",
+             "cosh": "tl.cosh",
++            "arange": "tl.arange",
++            "program_id": "tl.program_id",
+             "erf": "tl.erf",
+             "exp": "tl.exp",
+             "exp2": "tl.exp2",
+@@ -779,7 +785,9 @@ _EXP_INPUT = """
+ @triton.jit
+ def _nt_exp_input(value):
+     tensor_value = _nt_cast_like(value, value)
+-    if tensor_value.dtype == tl.float16 or tensor_value.dtype == tl.bfloat16:
++    if tensor_value.dtype == tl.float16:
++        return tensor_value.to(tl.float32)
++    elif tensor_value.dtype == tl.bfloat16:
+         return tensor_value.to(tl.float32)
+     else:
+         return tensor_value
+diff --git a/src/ninetoothed/backends/materializers/moore_aot.hpp b/src/ninetoothed/backends/materializers/moore_aot.hpp
+new file mode 100644
+index 0000000..b00807e
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/moore_aot.hpp
+@@ -0,0 +1,95 @@
++#pragma once
++
++#include <musa.h>
++#include <musa_runtime.h>
++
++#include <cstdint>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <stdexcept>
++#include <string>
++#include <utility>
++
++namespace ninetoothed::moore {
++
++struct View {
++  const void* data;
++  const int64_t* sizes;
++  const int64_t* strides;
++};
++
++inline void check(musaError_t status, const char* op) {
++  if (status != musaSuccess) {
++    throw std::runtime_error(std::string(op) + ": " +
++                             musaGetErrorString(status));
++  }
++}
++
++inline void check(MUresult status, const char* op) {
++  if (status == MUSA_SUCCESS) {
++    return;
++  }
++  const char* message = nullptr;
++  muGetErrorString(status, &message);
++  throw std::runtime_error(std::string(op) + ": " +
++                           (message ? message : std::to_string(status)));
++}
++
++// One instance per generated kernel. Module lifetime follows the active MUSA
++// device context.
++class ModuleCache {
++ public:
++  void launch(const void* image, const char* symbol, uint64_t grid,
++              unsigned threads, unsigned shared, void* stream, void** args) {
++    if (grid == 0) {
++      return;
++    }
++    if (grid > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
++      throw std::overflow_error("grid exceeds MUSA launch limit");
++    }
++
++    MUcontext context = nullptr;
++    check(muCtxGetCurrent(&context), "muCtxGetCurrent");
++    if (!context) {
++      check(musaFree(0), "init primary context");
++      check(muCtxGetCurrent(&context), "muCtxGetCurrent");
++    }
++
++    int device = 0;
++    check(muCtxGetDevice(&device), "muCtxGetDevice");
++
++    Entry* entry = nullptr;
++    {
++      std::lock_guard<std::mutex> guard(mutex_);
++      entry = &devices_[{device, context}];
++    }
++
++    std::call_once(entry->once, [&] {
++      check(muModuleLoadData(&entry->module, image), "muModuleLoadData");
++      const MUresult status =
++          muModuleGetFunction(&entry->function, entry->module, symbol);
++      if (status != MUSA_SUCCESS) {
++        (void)muModuleUnload(entry->module);
++        check(status, "muModuleGetFunction");
++      }
++    });
++
++    check(muLaunchKernel(entry->function, static_cast<unsigned>(grid), 1, 1,
++                         threads, 1, 1, shared, static_cast<MUstream>(stream),
++                         args, nullptr),
++          symbol);
++  }
++
++ private:
++  struct Entry {
++    std::once_flag once;
++    MUmodule module{};
++    MUfunction function{};
++  };
++
++  std::mutex mutex_;
++  std::map<std::pair<int, MUcontext>, Entry> devices_;
++};
++
++}  // namespace ninetoothed::moore
+diff --git a/src/ninetoothed/backends/materializers/moore_aot.py b/src/ninetoothed/backends/materializers/moore_aot.py
+new file mode 100644
+index 0000000..7f6eb83
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/moore_aot.py
+@@ -0,0 +1,248 @@
++"""Export a lowered NineToothed Triton kernel for a native MUSA caller."""
++
++import os
++from pathlib import Path
++import re
++
++from ninetoothed.compiler.runtime import import_python_module
++
++
++def _count_llir_parameters(llir: str, entry_name: str) -> tuple[str, int]:
++    """Return the LLIR entry line and its top-level parameter count."""
++    marker = f"@{entry_name}("
++    entry_line = next(
++        (
++            line
++            for line in llir.splitlines()
++            if line.startswith("define ") and marker in line
++        ),
++        None,
++    )
++    if entry_line is None:
++        raise ValueError(f"MUSA kernel entry @{entry_name} not found in LLIR")
++
++    tail = entry_line.split(marker, 1)[1]
++    depth = 1
++    closing_index = -1
++    for idx, ch in enumerate(tail):
++        if ch == "(":
++            depth += 1
++        elif ch == ")":
++            depth -= 1
++            if depth == 0:
++                closing_index = idx
++                break
++    if closing_index < 0:
++        raise ValueError(f"malformed MUSA LLIR signature: {entry_line}")
++
++    param_list = tail[:closing_index].strip()
++    if not param_list:
++        return entry_line, 0
++    return entry_line, len(param_list.split(","))
++
++
++def export_moore(
++    artifact,
++    directory,
++    *,
++    block=256,
++    num_warps=4,
++    num_stages=2,
++    const_strides=None,
++    aligned_inputs=(),
++    divisible_by=None,
++    constexpr_params=None,
++    en_wmma=False,
++):
++    """Compile a lowered NineToothed Triton artifact to an embedded MUSA `.inc`.
++
++    Views follow the order of the SSA inputs. Rank-zero scalars pass a pointer
++    to host scalar storage.
++
++    Args:
++        artifact: Lowered NineToothed Triton artifact.
++        directory: Output directory for the `.py` source and `.inc` C++ wrapper.
++        block: Value for `BLOCK` constexpr parameter if present.
++        num_warps: Warps per block (MTT S4000 uses 128 threads per warp).
++        num_stages: Software pipelining stages.
++        const_strides: Mapping `(input_idx, axis) -> 0 | 1` compiled as constexpr.
++        aligned_inputs: Input indices guaranteed 16-byte aligned.
++        divisible_by: Mapping `(input_idx, "sizes" | "strides", axis) -> 16`.
++        constexpr_params: Mapping `(input_idx, "sizes" | "strides", axis) -> int`.
++        en_wmma: Enable hardware WMMA matrix units on `mp_22` (disabled by
++            default in MUSA Triton 3.2; set `True` for `tl.dot` kernels).
++    """
++    import triton
++    from triton.backends.compiler import AttrsDescriptor
++    from triton.compiler import ASTSource
++
++    out_dir = Path(directory)
++    out_dir.mkdir(parents=True, exist_ok=True)
++    kernel_name = artifact.kernel_name
++    if not re.fullmatch(r"[A-Za-z_]\w*", kernel_name):
++        raise ValueError("kernel name must be a valid C identifier")
++
++    source_path = out_dir / f"{kernel_name}.py"
++    source_path.write_text(artifact.primary_source)
++    kernel_fn = getattr(import_python_module(source_path), f"{kernel_name}_kernel")
++
++    meta = artifact.metadata
++    multiples = dict(divisible_by or {})
++    declared_strides = dict(const_strides or {})
++    fixed_layout = dict(constexpr_params or {})
++    aligned_set = set(aligned_inputs)
++
++    constants = {}
++    checks = []
++    divisible_args = []
++    bindings = {}
++
++    for input_idx, value in enumerate(meta["ssa"]["inputs"]):
++        attrs = value["type"]["attrs"]
++        dtype = attrs["source_dtype"]
++        param_name = value["name"]
++
++        if attrs["source_ndim"]:
++            if input_idx in aligned_set:
++                aligned_set.remove(input_idx)
++                divisible_args.append(kernel_fn.arg_names.index(param_name))
++                checks.append(
++                    f"  if (reinterpret_cast<uintptr_t>(views[{input_idx}].data) % 16 != 0) {{\n"
++                    f'    throw std::invalid_argument("unaligned input {input_idx}");\n'
++                    f"  }}"
++                )
++            bindings[param_name] = ("*" + dtype, f"&views[{input_idx}].data")
++        else:
++            bindings[param_name] = (dtype, f"views[{input_idx}].data")
++
++        layout_fields = (
++            ("sizes", attrs["source_shape"]),
++            ("strides", attrs["source_strides"]),
++        )
++        for field_name, symbol_names in layout_fields:
++            for axis, symbol in enumerate(symbol_names):
++                bindings[symbol] = ("i64", f"&views[{input_idx}].{field_name}[{axis}]")
++                key = (input_idx, field_name, axis)
++
++                if key in fixed_layout:
++                    expected = fixed_layout.pop(key)
++                    if type(expected) is not int or expected < 0:
++                        raise ValueError("expected a nonnegative integer layout constant")
++                    if symbol in kernel_fn.arg_names:
++                        constants[symbol] = expected
++                    checks.append(
++                        f"  if (views[{input_idx}].{field_name}[{axis}] != {expected}) {{\n"
++                        f'    throw std::invalid_argument("layout mismatch");\n'
++                        f"  }}"
++                    )
++
++                if key in multiples:
++                    factor = multiples.pop(key)
++                    if type(factor) is not int or factor != 16:
++                        raise ValueError("divisibility factor must be 16")
++                    if symbol in kernel_fn.arg_names:
++                        divisible_args.append(kernel_fn.arg_names.index(symbol))
++                    checks.append(
++                        f"  if (views[{input_idx}].{field_name}[{axis}] % {factor} != 0) {{\n"
++                        f'    throw std::invalid_argument("divisibility mismatch");\n'
++                        f"  }}"
++                    )
++
++                if field_name == "strides" and (input_idx, axis) in declared_strides:
++                    stride = declared_strides.pop((input_idx, axis))
++                    if type(stride) is not int or stride not in (0, 1):
++                        raise ValueError("constant stride must be 0 or 1")
++                    if symbol in kernel_fn.arg_names:
++                        constants[symbol] = stride
++                    checks.append(
++                        f"  if (views[{input_idx}].strides[{axis}] != {stride}) {{\n"
++                        f'    throw std::invalid_argument("stride mismatch at input '
++                        f'{input_idx}, axis {axis}");\n'
++                        f"  }}"
++                    )
++
++    if declared_strides or aligned_set or multiples or fixed_layout:
++        raise ValueError("unknown input index or layout axis in AOT hints")
++
++    if "BLOCK" in kernel_fn.arg_names:
++        constants["BLOCK"] = block
++
++    signature = {
++        arg: bindings[arg][0]
++        for arg in kernel_fn.arg_names
++        if arg not in constants
++    }
++
++    attrs_desc = AttrsDescriptor()
++    attrs_desc.property_values["tt.divisibility"] = 16
++    attrs_desc.arg_properties["tt.divisibility"] = divisible_args
++    attrs_desc._init_slots()
++
++    compile_options = {
++        "num_warps": num_warps,
++        "num_stages": num_stages,
++        "en_wmma": bool(en_wmma),
++    }
++
++    # Pure AOT compilation does not build a JIT C launcher; remove CC so a
++    # host `CC=g++` setting cannot interfere with MUSA compiler probes.
++    saved_cc = os.environ.pop("CC", None)
++    try:
++        compiled = triton.compile(
++            ASTSource(kernel_fn, signature, constants=constants, attrs=attrs_desc),
++            options=compile_options,
++        )
++    finally:
++        if saved_cc is not None:
++            os.environ["CC"] = saved_cc
++
++    info = compiled.metadata
++    llir = compiled.asm.get("llir", "")
++    if info.target.backend != "musa" or "mtgpu_kernel" not in llir:
++        raise ValueError(f"expected MUSA mtgpu target, got {info.target}")
++
++    entry_line, llir_param_count = _count_llir_parameters(llir, info.name)
++    if llir_param_count != len(signature):
++        raise ValueError(
++            f"unexpected MUSA kernel ABI ({llir_param_count} != {len(signature)}): "
++            f"{entry_line}"
++        )
++
++    image = compiled.asm["mubin"]
++    if not image.startswith(b"\x7fELF\x02"):
++        raise ValueError("expected an ELF64 MUSA .mubin image")
++
++    arg_ptrs = [
++        f"const_cast<void*>(static_cast<const void*>({bindings[arg][1]}))"
++        for arg in kernel_fn.arg_names
++        if arg not in constants
++    ]
++    checks_block = ("\n".join(checks) + "\n") if checks else ""
++    args_joined = ",\n      ".join(arg_ptrs)
++    image_bytes = ",".join(str(byte) for byte in image)
++    threads = num_warps * info.target.warp_size
++
++    inc_source = (
++        f"\nvoid {kernel_name}(const View* views, uint64_t grid, void* stream) {{\n"
++        f"  alignas(16) static const unsigned char image[] = {{{image_bytes}}};\n"
++        f"{checks_block}"
++        f"  static ModuleCache cache;\n"
++        f"  void* args[] = {{\n"
++        f"      {args_joined},\n"
++        f"  }};\n"
++        f'  cache.launch(image, "{info.name}", grid, {threads}, '
++        f"{info.shared}, stream, args);\n"
++        f"}}\n"
++    )
++    (out_dir / f"{kernel_name}.inc").write_text(inc_source)
++
++    return {
++        "entry": info.name,
++        "bytes": len(image),
++        "signature": signature,
++        "constants": constants,
++        "warps": num_warps,
++        "warp_size": info.target.warp_size,
++        "shared": info.shared,
++        "en_wmma": bool(en_wmma),
++    }
+diff --git a/src/ninetoothed/frontend/python.py b/src/ninetoothed/frontend/python.py
+index 80c3f03..8a1217b 100644
+--- a/src/ninetoothed/frontend/python.py
++++ b/src/ninetoothed/frontend/python.py
+@@ -1176,6 +1176,38 @@ class _ApplicationSSABuilder:
+ 
+         name = _call_leaf_name(node.func)
+ 
++        if (
++            name == "arange"
++            and len(node.args) == 2
++            and all(
++                isinstance(arg, ast.Constant) and type(arg.value) is int
++                for arg in node.args
++            )
++        ):
++            operands = tuple(
++                self._lower_expr(arg, operations, env).name for arg in node.args
++            )
++            extent = node.args[1].value - node.args[0].value
++            return self._emit(
++                operations,
++                "call.arange",
++                operands=operands,
++                attrs={"callee": _unparse(node.func), "extent": extent},
++                result_type=ssa.Type(
++                    kind="tensor", shape=(str(extent),), dtype="int32"
++                ),
++            )
++
++        if name == "program_id" and len(node.args) == 1:
++            axis = self._lower_expr(node.args[0], operations, env)
++            return self._emit(
++                operations,
++                "call.program_id",
++                operands=(axis.name,),
++                attrs={"callee": _unparse(node.func)},
++                result_type=ssa.Type(kind="scalar", dtype="int32"),
++            )
++
+         if name == "cast":
+             if len(node.args) != 2 or node.keywords:
+                 raise _lowering_error(
+diff --git a/src/ninetoothed/ir/operations.py b/src/ninetoothed/ir/operations.py
+index 1bc99c9..9ddfdcb 100644
+--- a/src/ninetoothed/ir/operations.py
++++ b/src/ninetoothed/ir/operations.py
+@@ -148,7 +148,15 @@ def verify_operation_types(
+     }
+     expected = None
+ 
+-    if code == "dtype.constant":
++    if code == "call.arange" and "extent" in operation.attrs:
++        expected = ssa.Type(
++            kind="tensor",
++            shape=(str(operation.attrs["extent"]),),
++            dtype="int32",
++        )
++    elif code == "call.program_id":
++        expected = ssa.Type(kind="scalar", dtype="int32")
++    elif code == "dtype.constant":
+         from ninetoothed.dtype import normalize_dtype
+ 
+         value = operation.attrs.get("value")
+diff --git a/src/ninetoothed/targets.py b/src/ninetoothed/targets.py
+index 2c511a3..06fa798 100644
+--- a/src/ninetoothed/targets.py
++++ b/src/ninetoothed/targets.py
+@@ -605,6 +605,15 @@ def create_default_platform_registry() -> PlatformRegistry:
+             device_types=("cuda",),
+             backend_modes={},
+         ),
++        PlatformProfile(
++            name="moore-threads-mtt-s4000",
++            accelerator_vendor="moore-threads",
++            accelerator_name="mtt-s4000",
++            compute_arch="musa-22",
++            device_types=("musa",),
++            backend_modes=_backend_modes((Target.TRITON,), modes=("jit", "aot")),
++            metadata={"warp_size": 128},
++        ),
+         PlatformProfile(
+             name="moore-threads-mtt-s5000",
+             accelerator_vendor="moore-threads",
+diff --git a/tests/test_moore_aot.py b/tests/test_moore_aot.py
+new file mode 100644
+index 0000000..6838ea5
+--- /dev/null
++++ b/tests/test_moore_aot.py
+@@ -0,0 +1,447 @@
++"""Exercise the Moore Threads MUSA dynamic AOT ABI without a Python runtime."""
++
++import os
++from pathlib import Path
++import subprocess
++
++import pytest
++
++import ninetoothed as nt
++import ninetoothed.language as ntl
++from ninetoothed.targets import default_platform_registry
++
++
++def _add_layout(lhs, rhs, out):
++    return tuple(tensor.tile((256,)) for tensor in (lhs, rhs, out))
++
++
++def _add_app(lhs, rhs, out):
++    out = lhs + rhs
++
++
++def _dot_layout(lhs, rhs, out):
++    return lhs.tile((16, 16)), rhs.tile((16, 16)), out.tile((16, 16))
++
++
++def _dot_app(lhs, rhs, out):
++    out = ntl.dot(lhs, rhs)
++
++
++def _require_moore_musa():
++    musa_root = (
++        os.environ.get("MUSA_ROOT")
++        or os.environ.get("MUSA_HOME")
++        or os.environ.get("MUSA_PATH")
++        or "/usr/local/musa"
++    )
++    if not Path(musa_root, "include", "musa.h").exists():
++        pytest.skip("MUSA SDK headers required")
++    import triton
++
++    target = triton.runtime.driver.active.get_current_target()
++    if target.backend != "musa":
++        pytest.skip("MUSA device required")
++    return musa_root
++
++
++def _compile_cpp(source_path, executable_path, musa_root, extra_flags=()):
++    from ninetoothed.backends.materializers import moore_aot
++
++    cmd = [
++        "c++",
++        "-std=c++17",
++        "-O2",
++        "-DNDEBUG",
++        "-pthread",
++        *extra_flags,
++        f"-I{Path(moore_aot.__file__).parent}",
++        f"-I{musa_root}/include",
++        str(source_path),
++        f"-L{musa_root}/lib",
++        f"-Wl,-rpath,{musa_root}/lib",
++        "-lmusa",
++        "-lmusart",
++        "-o",
++        str(executable_path),
++    ]
++    subprocess.run(cmd, check=True)
++
++
++def test_moore_s4000_platform_profile():
++    profile = default_platform_registry().get("moore-threads-mtt-s4000")
++    assert profile.compute_arch == "musa-22"
++    assert profile.device_types == ("musa",)
++    assert "aot" in profile.backend_modes["triton"]
++    assert "jit" in profile.backend_modes["triton"]
++    assert profile.metadata.get("warp_size") == 128
++
++
++@pytest.mark.parametrize("rhs_stride", [None, 0, 1])
++def test_moore_dynamic_aot(tmp_path, rhs_stride):
++    musa_root = _require_moore_musa()
++    from ninetoothed.backends.materializers import moore_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="dynamic_add",
++        max_num_configs=1,
++    )
++    specialized = rhs_stride is not None
++    info = moore_aot.export_moore(
++        artifact,
++        tmp_path,
++        num_warps=2,
++        num_stages=1,
++        const_strides={(1, 0): rhs_stride} if specialized else {},
++        aligned_inputs=(0,) if specialized else (),
++    )
++    assert all(
++        arg_type == "i64"
++        for arg_name, arg_type in info["signature"].items()
++        if "_size_" in arg_name
++    )
++    assert len(info["constants"]) == 1 + int(specialized)
++
++    source = tmp_path / "main.cpp"
++    source.write_text(
++        r"""
++#include "moore_aot.hpp"
++
++#include <future>
++#include <vector>
++
++namespace ninetoothed::moore {
++#include "dynamic_add.inc"
++}
++
++using namespace ninetoothed::moore;
++
++void run_trial(int64_t length, int64_t stride) {
++  check(musaSetDevice(0), "musaSetDevice");
++  musaStream_t stream = nullptr;
++  check(musaStreamCreate(&stream), "musaStreamCreate");
++
++  const size_t total = static_cast<size_t>(length * stride);
++  std::vector<uint16_t> host_in(total, 0x3f80);
++  std::vector<uint16_t> host_out(total, 0);
++  const size_t bytes = total * sizeof(uint16_t);
++
++  void* dev_in = nullptr;
++  void* dev_out = nullptr;
++  check(musaMalloc(&dev_in, bytes), "musaMalloc in");
++  check(musaMalloc(&dev_out, bytes), "musaMalloc out");
++  if (SPECIALIZED) {
++    host_in[0] = 0x4000;
++  }
++  check(musaMemcpy(dev_in, host_in.data(), bytes, musaMemcpyHostToDevice),
++        "upload");
++  check(musaMemset(dev_out, 0, bytes), "clear");
++
++  const int64_t rhs_stride = SPECIALIZED ? RHS_STRIDE : stride;
++  const View views[] = {
++      {dev_in, &length, &stride},
++      {dev_in, &length, &rhs_stride},
++      {dev_out, &length, &stride},
++  };
++  dynamic_add(views, static_cast<uint64_t>((length + 255) / 256), stream);
++  check(musaStreamSynchronize(stream), "sync");
++  check(musaMemcpy(host_out.data(), dev_out, bytes, musaMemcpyDeviceToHost),
++        "download");
++
++  for (size_t i = 0; i < host_out.size(); ++i) {
++    uint16_t expected = 0;
++    if (i % static_cast<size_t>(stride) == 0) {
++      if (SPECIALIZED) {
++        expected = (i == 0) ? 0x4080 : (RHS_STRIDE == 0 ? 0x4040 : 0x4000);
++      } else {
++        expected = 0x4000;
++      }
++    }
++    if (host_out[i] != expected) {
++      throw std::runtime_error("value or padding mismatch");
++    }
++  }
++
++  check(musaFree(dev_in), "musaFree in");
++  check(musaFree(dev_out), "musaFree out");
++  check(musaStreamDestroy(stream), "musaStreamDestroy");
++}
++
++int main() {
++  auto worker = std::async(std::launch::async, run_trial, 1027, 2);
++  run_trial(257, 1);
++  worker.get();
++  run_trial(1027, 2);
++  return 0;
++}
++"""
++    )
++
++    executable = tmp_path / "test_dynamic_aot"
++    _compile_cpp(
++        source,
++        executable,
++        musa_root,
++        extra_flags=(
++            f"-DSPECIALIZED={int(specialized)}",
++            f"-DRHS_STRIDE={rhs_stride or 0}",
++        ),
++    )
++    deps = subprocess.check_output(["ldd", str(executable)], text=True).lower()
++    assert "python" not in deps and "libtorch" not in deps
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_moore_launch_contracts(tmp_path):
++    musa_root = _require_moore_musa()
++    from ninetoothed.backends.materializers import moore_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="checked_add",
++        max_num_configs=1,
++    )
++    moore_aot.export_moore(
++        artifact,
++        tmp_path,
++        num_warps=2,
++        num_stages=1,
++        const_strides={(1, 0): 0},
++        aligned_inputs=(0,),
++        divisible_by={(2, "sizes", 0): 16},
++        constexpr_params={(0, "strides", 0): 1},
++    )
++
++    source = tmp_path / "contracts.cpp"
++    source.write_text(
++        r"""
++#include "moore_aot.hpp"
++
++namespace ninetoothed::moore {
++#include "checked_add.inc"
++}
++
++int main() {
++  using namespace ninetoothed::moore;
++  alignas(16) unsigned char storage[32]{};
++  int64_t length = 16;
++  int64_t unit_stride = 1;
++  int64_t zero_stride = 0;
++  View views[] = {
++      {storage, &length, &unit_stride},
++      {storage, &length, &zero_stride},
++      {storage, &length, &unit_stride},
++  };
++
++  auto rejected = [&]() {
++    try {
++      checked_add(views, 0, nullptr);
++    } catch (const std::invalid_argument&) {
++      return true;
++    }
++    return false;
++  };
++
++  // Valid contract with zero grid succeeds without touching device memory.
++  checked_add(views, 0, nullptr);
++
++  // Unaligned input 0 must be rejected.
++  views[0].data = storage + 2;
++  if (!rejected()) return 1;
++  views[0].data = storage;
++
++  // Non-zero constant stride on input 1 must be rejected.
++  zero_stride = 1;
++  if (!rejected()) return 2;
++  zero_stride = 0;
++
++  // Non-divisible size on output must be rejected.
++  length = 17;
++  if (!rejected()) return 3;
++  length = 16;
++
++  // Mismatched constexpr stride on input 0 must be rejected.
++  unit_stride = 2;
++  return rejected() ? 0 : 4;
++}
++"""
++    )
++
++    executable = tmp_path / "contracts"
++    _compile_cpp(source, executable, musa_root)
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_moore_null_context_launch(tmp_path):
++    musa_root = _require_moore_musa()
++    from ninetoothed.backends.materializers import moore_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="null_ctx_add",
++        max_num_configs=1,
++    )
++    moore_aot.export_moore(artifact, tmp_path, num_warps=2, num_stages=1)
++
++    source = tmp_path / "null_ctx.cpp"
++    source.write_text(
++        r"""
++#include "moore_aot.hpp"
++
++#include <future>
++#include <vector>
++
++namespace ninetoothed::moore {
++#include "null_ctx_add.inc"
++}
++
++int main() {
++  using namespace ninetoothed::moore;
++  check(musaSetDevice(0), "musaSetDevice");
++  const int64_t length = 256;
++  const int64_t stride = 1;
++  const size_t bytes = static_cast<size_t>(length) * sizeof(uint16_t);
++  std::vector<uint16_t> host_in(length, 0x3f80);
++  std::vector<uint16_t> host_out(length, 0);
++
++  void* dev_in = nullptr;
++  void* dev_out = nullptr;
++  check(musaMalloc(&dev_in, bytes), "musaMalloc in");
++  check(musaMalloc(&dev_out, bytes), "musaMalloc out");
++  check(musaMemcpy(dev_in, host_in.data(), bytes, musaMemcpyHostToDevice),
++        "upload");
++  check(musaMemset(dev_out, 0, bytes), "clear");
++
++  // Launch from a fresh worker thread with no bound MUSA context.
++  auto worker = std::async(std::launch::async, [&] {
++    const View views[] = {
++        {dev_in, &length, &stride},
++        {dev_in, &length, &stride},
++        {dev_out, &length, &stride},
++    };
++    null_ctx_add(views, 1, nullptr);
++    check(musaDeviceSynchronize(), "sync");
++  });
++  worker.get();
++
++  check(musaMemcpy(host_out.data(), dev_out, bytes, musaMemcpyDeviceToHost),
++        "download");
++  for (uint16_t val : host_out) {
++    if (val != 0x4000) return 1;
++  }
++
++  check(musaFree(dev_in), "musaFree in");
++  check(musaFree(dev_out), "musaFree out");
++  return 0;
++}
++"""
++    )
++
++    executable = tmp_path / "null_ctx"
++    _compile_cpp(source, executable, musa_root)
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_moore_en_wmma_dot(tmp_path):
++    musa_root = _require_moore_musa()
++    from ninetoothed.backends.materializers import moore_aot
++    from ninetoothed.compiler import lower
++
++    specs = (
++        nt.Tensor(2, dtype=nt.bfloat16, other=0),
++        nt.Tensor(2, dtype=nt.bfloat16, other=0),
++        nt.Tensor(2, dtype=nt.float32, other=0),
++    )
++    artifact = lower(
++        _dot_layout,
++        _dot_app,
++        specs,
++        backend="triton",
++        kernel_name="wmma_dot",
++        max_num_configs=1,
++    )
++    info = moore_aot.export_moore(
++        artifact,
++        tmp_path,
++        num_warps=2,
++        num_stages=1,
++        const_strides={(0, 1): 1, (1, 1): 1, (2, 1): 1},
++        en_wmma=True,
++    )
++    assert info["en_wmma"] is True
++
++    source = tmp_path / "wmma_dot.cpp"
++    source.write_text(
++        r"""
++#include "moore_aot.hpp"
++
++#include <cmath>
++#include <vector>
++
++namespace ninetoothed::moore {
++#include "wmma_dot.inc"
++}
++
++int main() {
++  using namespace ninetoothed::moore;
++  check(musaSetDevice(0), "musaSetDevice");
++  const int64_t sizes[2] = {16, 16};
++  const int64_t strides[2] = {16, 1};
++  std::vector<uint16_t> ones(256, 0x3f80);
++  std::vector<float> out_host(256, 0.0f);
++
++  void* dev_a = nullptr;
++  void* dev_b = nullptr;
++  void* dev_c = nullptr;
++  check(musaMalloc(&dev_a, 256 * sizeof(uint16_t)), "malloc a");
++  check(musaMalloc(&dev_b, 256 * sizeof(uint16_t)), "malloc b");
++  check(musaMalloc(&dev_c, 256 * sizeof(float)), "malloc c");
++  check(musaMemcpy(dev_a, ones.data(), 256 * sizeof(uint16_t),
++                   musaMemcpyHostToDevice),
++        "copy a");
++  check(musaMemcpy(dev_b, ones.data(), 256 * sizeof(uint16_t),
++                   musaMemcpyHostToDevice),
++        "copy b");
++  check(musaMemset(dev_c, 0, 256 * sizeof(float)), "clear c");
++
++  const View views[] = {
++      {dev_a, sizes, strides},
++      {dev_b, sizes, strides},
++      {dev_c, sizes, strides},
++  };
++  wmma_dot(views, 1, nullptr);
++  check(musaDeviceSynchronize(), "sync");
++  check(musaMemcpy(out_host.data(), dev_c, 256 * sizeof(float),
++                   musaMemcpyDeviceToHost),
++        "download");
++
++  for (float value : out_host) {
++    if (std::fabs(value - 16.0f) > 1e-3f) return 1;
++  }
++
++  check(musaFree(dev_a), "free a");
++  check(musaFree(dev_b), "free b");
++  check(musaFree(dev_c), "free c");
++  return 0;
++}
++"""
++    )
++
++    executable = tmp_path / "wmma_dot"
++    _compile_cpp(source, executable, musa_root)
++    subprocess.run([str(executable)], check=True, timeout=60)
