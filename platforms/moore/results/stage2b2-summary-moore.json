@@ -1,0 +1,1276 @@
+{
+  "stage": "Stage 2B-2 (Moore Threads MTT S4000 full sealing, pending final cross-audit)",
+  "device": "Moore Threads MTT S4000 (1x48 GiB, mp_22, 56 MP, warp_size=128)",
+  "toolchain": {
+    "ninetoothed": "0.26.0",
+    "triton": "3.2.0",
+    "target": "musa/22/w128",
+    "mcc": "clang version 14.0.0 (git@sh-code.mthreads.com:sw/mtcc.git 8a8cb2971e3084fc442baeacb7447e3d73263dc8)\nmcc version 5.2.0\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /usr/local/musa/bin"
+  },
+  "codegen_fingerprint": "9d43a50e1202d71ee4a80efc685c4a13c59f900ed4282e182ace1301281d2195",
+  "generated_kernels": [
+    "nt_moore_conv_bias_bf16",
+    "nt_moore_conv_plain_bf16",
+    "nt_moore_conv_bias_fp16",
+    "nt_moore_conv_plain_fp16",
+    "nt_moore_decode_split_s4_bf16",
+    "nt_moore_decode_merge_s4_bf16",
+    "nt_moore_decode_split_s4_fp16",
+    "nt_moore_decode_merge_s4_fp16",
+    "nt_moore_decode_split_s16_bf16",
+    "nt_moore_decode_merge_s16_bf16",
+    "nt_moore_decode_split_s16_fp16",
+    "nt_moore_decode_merge_s16_fp16",
+    "nt_moore_vision_dense_bf16",
+    "nt_moore_vision_dense_fp16",
+    "nt_moore_paged_prefill_bf16",
+    "nt_moore_paged_prefill_fp16",
+    "nt_moore_add_broadcast_bf16",
+    "nt_moore_add_residual_bf16",
+    "nt_moore_silu_and_mul_bf16",
+    "nt_moore_gelu_none_bf16",
+    "nt_moore_add_broadcast_fp16",
+    "nt_moore_add_residual_fp16",
+    "nt_moore_silu_and_mul_fp16",
+    "nt_moore_gelu_none_fp16",
+    "nt_moore_rope_neox128_bf16",
+    "nt_moore_rope_neox128_fp16"
+  ],
+  "ops_sha256": {
+    "installed": "6ed41e25ff56f58daac9ce1615ba4dab3b8f9f87bbe8ff3e93dfa043d14a5e80",
+    "packaged": "6ed41e25ff56f58daac9ce1615ba4dab3b8f9f87bbe8ff3e93dfa043d14a5e80",
+    "mapped": "6ed41e25ff56f58daac9ce1615ba4dab3b8f9f87bbe8ff3e93dfa043d14a5e80",
+    "all_equal": true
+  },
+  "src_base_modified": false,
+  "unit_tests": {
+    "ninetoothed_test_moore_aot": "7/7 PASS",
+    "infiniops_tests_moore": "100% PASS (74 dual-dtype dual-address zero-inversion A/B cases + alignment cache pre-warm + non-contiguous rejection + B=5 throw + same-process 0-NT toggle)"
+  },
+  "fixed_benchmark_summary": {
+    "64tok": {
+      "NT_OFF_total_ms": 10597.33,
+      "NT_ON_total_ms": 3800.45,
+      "NT_OFF_ttft_ms": 5262.96,
+      "NT_ON_ttft_ms": 1036.98,
+      "NT_OFF_decode_ms": 5124.55,
+      "NT_ON_decode_ms": 2546.03,
+      "NT_OFF_tpot_ms": 81.34,
+      "NT_ON_tpot_ms": 40.41,
+      "NT_OFF_tps": 12.29,
+      "NT_ON_tps": 24.74,
+      "speedup_total": 2.788,
+      "speedup_ttft": 5.075,
+      "speedup_decode": 2.013
+    },
+    "128tok": {
+      "NT_OFF_total_ms": 15998.55,
+      "NT_ON_total_ms": 6388.84,
+      "NT_OFF_ttft_ms": 5226.94,
+      "NT_ON_ttft_ms": 1064.06,
+      "NT_OFF_decode_ms": 10551.46,
+      "NT_ON_decode_ms": 5124.05,
+      "NT_OFF_tpot_ms": 83.08,
+      "NT_ON_tpot_ms": 40.35,
+      "NT_OFF_tps": 12.04,
+      "NT_ON_tps": 24.79,
+      "speedup_total": 2.504,
+      "speedup_ttft": 4.912,
+      "speedup_decode": 2.059
+    }
+  },
+  "gen_matrix_summary": {
+    "total_wins": 9,
+    "tpot_wins": 9,
+    "total_scenarios": 9,
+    "oom_count": 0
+  },
+  "logits_summary": {
+    "NT_ON_vs_PyTorch": {
+      "radar_128": {
+        "all_finite": true,
+        "argmax": "126/128",
+        "sampler": "126/128",
+        "mean_cosine": 0.999963,
+        "min_cosine": 0.999446,
+        "free_first_divergence_step": 73
+      },
+      "text_64": {
+        "all_finite": true,
+        "argmax": "64/64",
+        "sampler": "64/64",
+        "mean_cosine": 0.999964,
+        "min_cosine": 0.999841,
+        "free_first_divergence_step": null
+      }
+    },
+    "NT_ON_vs_NT_OFF": {
+      "radar_128": {
+        "all_finite": true,
+        "argmax": "127/128",
+        "sampler": "127/128",
+        "mean_cosine": 0.999977,
+        "min_cosine": 0.99974,
+        "free_first_divergence_step": 61
+      },
+      "text_64": {
+        "all_finite": true,
+        "argmax": "63/64",
+        "sampler": "63/64",
+        "mean_cosine": 0.999987,
+        "min_cosine": 0.999887,
+        "free_first_divergence_step": 35
+      }
+    }
+  },
+  "operator_ab_summary": {
+    "conv": [
+      {
+        "case": "packed_10x14x14364_bias",
+        "dtype": "bf16",
+        "nat_ms": 2129.781494140625,
+        "nt_ms": 9.879886627197266,
+        "speedup": 215.56740218837948
+      },
+      {
+        "case": "square_10x448x448_bias",
+        "dtype": "bf16",
+        "nat_ms": 2130.421142578125,
+        "nt_ms": 10.513736724853516,
+        "speedup": 202.63215622871778
+      },
+      {
+        "case": "n1_square_448_bias",
+        "dtype": "bf16",
+        "nat_ms": 215.41004943847656,
+        "nt_ms": 1.2696913480758667,
+        "speedup": 169.65544402969766
+      },
+      {
+        "case": "n2_square_448_plain",
+        "dtype": "bf16",
+        "nat_ms": 430.78753662109375,
+        "nt_ms": 2.4619200229644775,
+        "speedup": 174.9803131713306
+      },
+      {
+        "case": "n11_oc70_non64_bias",
+        "dtype": "bf16",
+        "nat_ms": 14.490034103393555,
+        "nt_ms": 0.509942889213562,
+        "speedup": 28.415013543458173
+      },
+      {
+        "case": "packed_10x14x14364_bias",
+        "dtype": "fp16",
+        "nat_ms": 2112.8994140625,
+        "nt_ms": 9.774353981018066,
+        "speedup": 216.16767902674493
+      },
+      {
+        "case": "square_10x448x448_bias",
+        "dtype": "fp16",
+        "nat_ms": 2116.975341796875,
+        "nt_ms": 10.38834285736084,
+        "speedup": 203.78373825974134
+      },
+      {
+        "case": "n1_square_448_bias",
+        "dtype": "fp16",
+        "nat_ms": 220.06927490234375,
+        "nt_ms": 1.2566399574279785,
+        "speedup": 175.12516103082496
+      },
+      {
+        "case": "n2_square_448_plain",
+        "dtype": "fp16",
+        "nat_ms": 428.4024963378906,
+        "nt_ms": 2.456937313079834,
+        "speedup": 174.36443903441602
+      },
+      {
+        "case": "n11_oc70_non64_bias",
+        "dtype": "fp16",
+        "nat_ms": 14.45001220703125,
+        "nt_ms": 0.5048456788063049,
+        "speedup": 28.622632249122038
+      }
+    ],
+    "add": [
+      {
+        "case": "bc_256x1152",
+        "dtype": "bf16",
+        "nat_us": 49.36685562133789,
+        "nt_us": 34.459427992502846,
+        "speedup": 1.4326080987786092
+      },
+      {
+        "case": "bc_1024x1152",
+        "dtype": "bf16",
+        "nat_us": 179.0674328804016,
+        "nt_us": 76.02057456970215,
+        "speedup": 2.3555127528826727
+      },
+      {
+        "case": "bc_10260x4304",
+        "dtype": "bf16",
+        "nat_us": 7564.713287353516,
+        "nt_us": 2102.2445678710938,
+        "speedup": 3.5983983038729734
+      },
+      {
+        "case": "res_512x1152",
+        "dtype": "bf16",
+        "nat_us": 18.949333826700848,
+        "nt_us": 13.462095459302267,
+        "speedup": 1.4076065560511914
+      },
+      {
+        "case": "res_702x3584",
+        "dtype": "bf16",
+        "nat_us": 50.22285580635071,
+        "nt_us": 26.642286777496338,
+        "speedup": 1.885080519768743
+      },
+      {
+        "case": "res_10260x1152",
+        "dtype": "bf16",
+        "nat_us": 210.85941791534424,
+        "nt_us": 114.7931456565857,
+        "speedup": 1.836864184784601
+      },
+      {
+        "case": "bc_256x1152",
+        "dtype": "fp16",
+        "nat_us": 48.88075987497965,
+        "nt_us": 33.545140425364174,
+        "speedup": 1.4571636682736884
+      },
+      {
+        "case": "bc_1024x1152",
+        "dtype": "fp16",
+        "nat_us": 178.95427942276,
+        "nt_us": 71.10742926597595,
+        "speedup": 2.5166748576071427
+      },
+      {
+        "case": "bc_10260x4304",
+        "dtype": "fp16",
+        "nat_us": 7563.642883300781,
+        "nt_us": 2053.572654724121,
+        "speedup": 3.683163030974859
+      },
+      {
+        "case": "res_512x1152",
+        "dtype": "fp16",
+        "nat_us": 17.68990357716878,
+        "nt_us": 12.971429030100504,
+        "speedup": 1.3637590381228581
+      },
+      {
+        "case": "res_702x3584",
+        "dtype": "fp16",
+        "nat_us": 50.30628442764282,
+        "nt_us": 26.022857427597046,
+        "speedup": 1.9331575929972002
+      },
+      {
+        "case": "res_10260x1152",
+        "dtype": "fp16",
+        "nat_us": 210.89599132537842,
+        "nt_us": 113.60000371932983,
+        "speedup": 1.8564787360961414
+      }
+    ],
+    "silu_and_mul": [
+      {
+        "m": 32,
+        "dtype": "bf16",
+        "nat_us": 55.908000469207764,
+        "nt_us": 39.84000086784363,
+        "speedup": 1.4033132342206656
+      },
+      {
+        "m": 64,
+        "dtype": "bf16",
+        "nat_us": 111.75161202748616,
+        "nt_us": 72.0563809076945,
+        "speedup": 1.550891269027818
+      },
+      {
+        "m": 702,
+        "dtype": "bf16",
+        "nat_us": 1514.92338180542,
+        "nt_us": 484.7656726837158,
+        "speedup": 3.1250632360551402
+      },
+      {
+        "m": 32,
+        "dtype": "fp16",
+        "nat_us": 55.88057041168213,
+        "nt_us": 38.776570558547974,
+        "speedup": 1.4410910920373725
+      },
+      {
+        "m": 64,
+        "dtype": "fp16",
+        "nat_us": 111.82018915812175,
+        "nt_us": 50.283428033192955,
+        "speedup": 2.2237980490174083
+      },
+      {
+        "m": 702,
+        "dtype": "fp16",
+        "nat_us": 1515.0468826293945,
+        "nt_us": 430.6605339050293,
+        "speedup": 3.5179608144996584
+      }
+    ],
+    "gelu": [
+      {
+        "m": 128,
+        "dtype": "bf16",
+        "nat_us": 16.247619191805523,
+        "nt_us": 14.842666188875834,
+        "speedup": 1.0946563767621926
+      },
+      {
+        "m": 1026,
+        "dtype": "bf16",
+        "nat_us": 83.13485980033875,
+        "nt_us": 44.15999948978424,
+        "speedup": 1.882582897664452
+      },
+      {
+        "m": 10260,
+        "dtype": "bf16",
+        "nat_us": 755.6297302246094,
+        "nt_us": 333.8125705718994,
+        "speedup": 2.2636347364931106
+      },
+      {
+        "m": 128,
+        "dtype": "fp16",
+        "nat_us": 16.372571388880413,
+        "nt_us": 14.585904280344645,
+        "speedup": 1.1224927213421665
+      },
+      {
+        "m": 1026,
+        "dtype": "fp16",
+        "nat_us": 83.09828639030457,
+        "nt_us": 43.90057027339935,
+        "speedup": 1.892874873214489
+      },
+      {
+        "m": 10260,
+        "dtype": "fp16",
+        "nat_us": 755.8376789093018,
+        "nt_us": 332.90514945983887,
+        "speedup": 2.2704295206478466
+      }
+    ],
+    "rope": [
+      {
+        "dtype": "bf16",
+        "batch": 1,
+        "mode": "packed_28p4",
+        "nat_us": 34.485485553741455,
+        "nt_us": 13.69051456451416,
+        "speedup": 2.518932753859223
+      },
+      {
+        "dtype": "bf16",
+        "batch": 1,
+        "mode": "packed_32",
+        "nat_us": 32.3744010925293,
+        "nt_us": 13.616913557052612,
+        "speedup": 2.377513887922246
+      },
+      {
+        "dtype": "bf16",
+        "batch": 2,
+        "mode": "packed_28p4",
+        "nat_us": 34.474971294403076,
+        "nt_us": 13.707427978515625,
+        "speedup": 2.5150576277648526
+      },
+      {
+        "dtype": "bf16",
+        "batch": 2,
+        "mode": "packed_32",
+        "nat_us": 32.38948583602905,
+        "nt_us": 13.702399730682373,
+        "speedup": 2.3637819996962
+      },
+      {
+        "dtype": "bf16",
+        "batch": 4,
+        "mode": "packed_28p4",
+        "nat_us": 34.500112533569336,
+        "nt_us": 13.866513967514038,
+        "speedup": 2.4880162825635153
+      },
+      {
+        "dtype": "bf16",
+        "batch": 4,
+        "mode": "packed_32",
+        "nat_us": 32.36891508102417,
+        "nt_us": 13.933713436126709,
+        "speedup": 2.3230645031854533
+      },
+      {
+        "dtype": "fp16",
+        "batch": 1,
+        "mode": "packed_28p4",
+        "nat_us": 33.957486152648926,
+        "nt_us": 12.98148512840271,
+        "speedup": 2.6158398532038514
+      },
+      {
+        "dtype": "fp16",
+        "batch": 1,
+        "mode": "packed_32",
+        "nat_us": 31.65074348449707,
+        "nt_us": 12.859429121017456,
+        "speedup": 2.4612868259265945
+      },
+      {
+        "dtype": "fp16",
+        "batch": 2,
+        "mode": "packed_28p4",
+        "nat_us": 33.94057035446167,
+        "nt_us": 12.79177188873291,
+        "speedup": 2.6533126645540626
+      },
+      {
+        "dtype": "fp16",
+        "batch": 2,
+        "mode": "packed_32",
+        "nat_us": 31.642513275146484,
+        "nt_us": 12.778514623641968,
+        "speedup": 2.4762278094985772
+      },
+      {
+        "dtype": "fp16",
+        "batch": 4,
+        "mode": "packed_28p4",
+        "nat_us": 33.99177312850952,
+        "nt_us": 13.0098295211792,
+        "speedup": 2.6127762145670714
+      },
+      {
+        "dtype": "fp16",
+        "batch": 4,
+        "mode": "packed_32",
+        "nat_us": 31.739885807037354,
+        "nt_us": 13.055542707443237,
+        "speedup": 2.4311425819887047
+      }
+    ],
+    "vision_fa": [
+      {
+        "dtype": "bf16",
+        "batch": 1,
+        "seq_len": 256,
+        "nat_ms": 1.00313138961792,
+        "nt_ms": 0.24468570947647095,
+        "speedup": 4.099672971356676
+      },
+      {
+        "dtype": "bf16",
+        "batch": 2,
+        "seq_len": 512,
+        "nat_ms": 3.8565030097961426,
+        "nt_ms": 0.898971438407898,
+        "speedup": 4.289906047099906
+      },
+      {
+        "dtype": "bf16",
+        "batch": 10,
+        "seq_len": 1026,
+        "nat_ms": 49.11515426635742,
+        "nt_ms": 13.372776985168457,
+        "speedup": 3.6727715059355504
+      },
+      {
+        "dtype": "fp16",
+        "batch": 1,
+        "seq_len": 256,
+        "nat_ms": 1.0212342739105225,
+        "nt_ms": 0.2407771348953247,
+        "speedup": 4.241408862824509
+      },
+      {
+        "dtype": "fp16",
+        "batch": 2,
+        "seq_len": 512,
+        "nat_ms": 3.8790855407714844,
+        "nt_ms": 0.876800000667572,
+        "speedup": 4.424139527620954
+      },
+      {
+        "dtype": "fp16",
+        "batch": 10,
+        "seq_len": 1026,
+        "nat_ms": 48.32722091674805,
+        "nt_ms": 13.001485824584961,
+        "speedup": 3.7170536943834853
+      }
+    ],
+    "paged_prefill": [
+      {
+        "dtype": "bf16",
+        "lengths": [
+          128
+        ],
+        "nat_ms": 0.4385074138641357,
+        "nt_ms": 0.1898491382598877,
+        "speedup": 2.3097677339143647
+      },
+      {
+        "dtype": "bf16",
+        "lengths": [
+          702
+        ],
+        "nat_ms": 9.995209503173829,
+        "nt_ms": 0.9806879997253418,
+        "speedup": 10.192038146661481
+      },
+      {
+        "dtype": "bf16",
+        "lengths": [
+          38,
+          400,
+          264
+        ],
+        "nat_ms": 4.784646987915039,
+        "nt_ms": 0.8879383087158204,
+        "speedup": 5.388490327481003
+      },
+      {
+        "dtype": "bf16",
+        "lengths": [
+          1400
+        ],
+        "nat_ms": 41.741146850585935,
+        "nt_ms": 3.2262123107910154,
+        "speedup": 12.93812769574104
+      },
+      {
+        "dtype": "fp16",
+        "lengths": [
+          128
+        ],
+        "nat_ms": 0.43194971084594724,
+        "nt_ms": 0.18957029581069945,
+        "speedup": 2.278572753176913
+      },
+      {
+        "dtype": "fp16",
+        "lengths": [
+          702
+        ],
+        "nat_ms": 9.821099853515625,
+        "nt_ms": 0.9852685928344727,
+        "speedup": 9.967941660721943
+      },
+      {
+        "dtype": "fp16",
+        "lengths": [
+          38,
+          400,
+          264
+        ],
+        "nat_ms": 4.705314254760742,
+        "nt_ms": 0.8916342735290528,
+        "speedup": 5.277179662618056
+      },
+      {
+        "dtype": "fp16",
+        "lengths": [
+          1400
+        ],
+        "nat_ms": 41.02639465332031,
+        "nt_ms": 3.246587371826172,
+        "speedup": 12.636775159463332
+      }
+    ],
+    "paged_decode": [
+      {
+        "dtype": "bf16",
+        "batch": 1,
+        "length": 64,
+        "nat_us": 135.05371809005737,
+        "nt_us": 101.91885232925415,
+        "speedup": 1.3251102715890022
+      },
+      {
+        "dtype": "bf16",
+        "batch": 1,
+        "length": 256,
+        "nat_us": 489.9165630340576,
+        "nt_us": 120.7840085029602,
+        "speedup": 4.056137638634924
+      },
+      {
+        "dtype": "bf16",
+        "batch": 1,
+        "length": 702,
+        "nat_us": 1314.4514083862305,
+        "nt_us": 105.3234338760376,
+        "speedup": 12.480141978026456
+      },
+      {
+        "dtype": "bf16",
+        "batch": 1,
+        "length": 2048,
+        "nat_us": 3802.2342681884766,
+        "nt_us": 139.08571004867554,
+        "speedup": 27.337346639405418
+      },
+      {
+        "dtype": "bf16",
+        "batch": 2,
+        "length": 128,
+        "nat_us": 253.11884880065918,
+        "nt_us": 105.88686466217041,
+        "speedup": 2.390465045954746
+      },
+      {
+        "dtype": "bf16",
+        "batch": 4,
+        "length": 64,
+        "nat_us": 135.0719928741455,
+        "nt_us": 101.65599584579468,
+        "speedup": 1.3287164396976707
+      },
+      {
+        "dtype": "bf16",
+        "batch": 4,
+        "length": 512,
+        "nat_us": 964.4708633422852,
+        "nt_us": 142.531418800354,
+        "speedup": 6.766724638398743
+      },
+      {
+        "dtype": "bf16",
+        "batch": 4,
+        "length": 1024,
+        "nat_us": 1913.5143280029297,
+        "nt_us": 187.50286102294922,
+        "speedup": 10.205254029530392
+      },
+      {
+        "dtype": "fp16",
+        "batch": 1,
+        "length": 64,
+        "nat_us": 132.9748511314392,
+        "nt_us": 101.25027894973755,
+        "speedup": 1.3133282447295804
+      },
+      {
+        "dtype": "fp16",
+        "batch": 1,
+        "length": 256,
+        "nat_us": 484.3702793121338,
+        "nt_us": 120.73029279708862,
+        "speedup": 4.012002854380672
+      },
+      {
+        "dtype": "fp16",
+        "batch": 1,
+        "length": 702,
+        "nat_us": 1300.8628845214844,
+        "nt_us": 105.29484748840332,
+        "speedup": 12.354478073248126
+      },
+      {
+        "dtype": "fp16",
+        "batch": 1,
+        "length": 2048,
+        "nat_us": 3764.348602294922,
+        "nt_us": 139.21942710876465,
+        "speedup": 27.038960585249637
+      },
+      {
+        "dtype": "fp16",
+        "batch": 2,
+        "length": 128,
+        "nat_us": 249.44229125976562,
+        "nt_us": 106.25828504562378,
+        "speedup": 2.3475091015506546
+      },
+      {
+        "dtype": "fp16",
+        "batch": 4,
+        "length": 64,
+        "nat_us": 132.51314163208008,
+        "nt_us": 101.65371894836426,
+        "speedup": 1.303573966628718
+      },
+      {
+        "dtype": "fp16",
+        "batch": 4,
+        "length": 512,
+        "nat_us": 954.4629096984863,
+        "nt_us": 142.62970685958862,
+        "speedup": 6.691894211337785
+      },
+      {
+        "dtype": "fp16",
+        "batch": 4,
+        "length": 1024,
+        "nat_us": 1895.0321197509766,
+        "nt_us": 187.70742416381836,
+        "speedup": 10.095669514366787
+      }
+    ]
+  },
+  "kineto_traces": {
+    "NT_OFF_async": {
+      "nt_kernel_counts": {},
+      "nt_kernel_total": 0,
+      "musa_stream_sync_per_step": {
+        "moore-step-0": 24,
+        "moore-step-1": 10,
+        "moore-step-2": 10,
+        "moore-step-3": 10
+      },
+      "step_wall_ms": [
+        5249.188,
+        81.454,
+        80.884,
+        80.974
+      ],
+      "step_kernel_ms": [
+        5158.515,
+        99.933,
+        121.883,
+        96.609
+      ],
+      "overlapping_kernel_pairs": [
+        870,
+        298,
+        297,
+        299
+      ]
+    },
+    "NT_ON_async": {
+      "nt_kernel_counts": {
+        "nt_moore_add_broadcast_bf16_kernel": 140,
+        "nt_moore_add_residual_bf16_kernel": 55,
+        "nt_moore_conv_bias_bf16_kernel": 1,
+        "nt_moore_decode_merge_s16_bf16_kernel": 84,
+        "nt_moore_decode_split_s16_bf16_kernel": 84,
+        "nt_moore_gelu_none_bf16_kernel": 27,
+        "nt_moore_paged_prefill_bf16_kernel": 28,
+        "nt_moore_rope_neox128_bf16_kernel": 84,
+        "nt_moore_silu_and_mul_bf16_kernel": 28,
+        "nt_moore_vision_dense_bf16_kernel": 27
+      },
+      "nt_kernel_total": 558,
+      "musa_stream_sync_per_step": {
+        "moore-step-0": 24,
+        "moore-step-1": 10,
+        "moore-step-2": 10,
+        "moore-step-3": 10
+      },
+      "step_wall_ms": [
+        1041.708,
+        42.365,
+        41.644,
+        41.577
+      ],
+      "step_kernel_ms": [
+        6655.571,
+        30.592,
+        31.046,
+        30.435
+      ],
+      "overlapping_kernel_pairs": [
+        680,
+        308,
+        308,
+        309
+      ]
+    },
+    "NT_ON_blocking": {
+      "nt_kernel_counts": {
+        "nt_moore_add_broadcast_bf16_kernel": 140,
+        "nt_moore_add_residual_bf16_kernel": 55,
+        "nt_moore_conv_bias_bf16_kernel": 1,
+        "nt_moore_decode_merge_s16_bf16_kernel": 84,
+        "nt_moore_decode_split_s16_bf16_kernel": 84,
+        "nt_moore_gelu_none_bf16_kernel": 27,
+        "nt_moore_paged_prefill_bf16_kernel": 28,
+        "nt_moore_rope_neox128_bf16_kernel": 84,
+        "nt_moore_silu_and_mul_bf16_kernel": 28,
+        "nt_moore_vision_dense_bf16_kernel": 27
+      },
+      "nt_kernel_total": 558,
+      "musa_stream_sync_per_step": {
+        "moore-step-0": 24,
+        "moore-step-1": 10,
+        "moore-step-2": 10,
+        "moore-step-3": 10
+      },
+      "step_wall_ms": [
+        1129.381,
+        75.58,
+        75.563,
+        75.074
+      ],
+      "step_kernel_ms": [
+        949.262,
+        38.966,
+        39.086,
+        38.689
+      ],
+      "overlapping_kernel_pairs": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "prefill_total_kernel_ms": 949.262,
+      "prefill_top_kernels": [
+        {
+          "name": "nt_moore_vision_dense_bf16_kernel",
+          "count": 27,
+          "ms": 360.640494,
+          "device_pct": 37.992
+        },
+        {
+          "name": "muBLAS GEMM/GEMV",
+          "count": 229,
+          "ms": 279.240907,
+          "device_pct": 29.417
+        },
+        {
+          "name": "nt_moore_add_broadcast_bf16_kernel",
+          "count": 140,
+          "ms": 144.129065,
+          "device_pct": 15.183
+        },
+        {
+          "name": "CudaLayerNormKernel",
+          "count": 58,
+          "ms": 39.415698,
+          "device_pct": 4.152
+        },
+        {
+          "name": "CopyKernel",
+          "count": 34,
+          "ms": 36.44969,
+          "device_pct": 3.84
+        },
+        {
+          "name": "nt_moore_paged_prefill_bf16_kernel",
+          "count": 28,
+          "ms": 27.246799,
+          "device_pct": 2.87
+        },
+        {
+          "name": "nt_moore_silu_and_mul_bf16_kernel",
+          "count": 28,
+          "ms": 13.566745,
+          "device_pct": 1.429
+        },
+        {
+          "name": "nt_moore_gelu_none_bf16_kernel",
+          "count": 27,
+          "ms": 10.251618,
+          "device_pct": 1.08
+        },
+        {
+          "name": "nt_moore_conv_bias_bf16_kernel",
+          "count": 1,
+          "ms": 9.884869,
+          "device_pct": 1.041
+        },
+        {
+          "name": "nt_moore_add_residual_bf16_kernel",
+          "count": 55,
+          "ms": 7.286087,
+          "device_pct": 0.768
+        }
+      ],
+      "decode_step1_total_kernel_ms": 38.966,
+      "decode_step1_top_kernels": [
+        {
+          "name": "muBLAS GEMM/GEMV",
+          "count": 113,
+          "ms": 32.881483,
+          "device_pct": 84.385
+        },
+        {
+          "name": "nt_moore_decode_split_s16_bf16_kernel",
+          "count": 28,
+          "ms": 2.331347,
+          "device_pct": 5.983
+        },
+        {
+          "name": "FusedAddRmsNormKernel",
+          "count": 56,
+          "ms": 1.17851,
+          "device_pct": 3.024
+        },
+        {
+          "name": "nt_moore_decode_merge_s16_bf16_kernel",
+          "count": 28,
+          "ms": 0.568946,
+          "device_pct": 1.46
+        },
+        {
+          "name": "nt_moore_rope_neox128_bf16_kernel",
+          "count": 28,
+          "ms": 0.537564,
+          "device_pct": 1.38
+        },
+        {
+          "name": "ReshapeAndCacheFlashKernel",
+          "count": 28,
+          "ms": 0.50259,
+          "device_pct": 1.29
+        },
+        {
+          "name": "AddKernel",
+          "count": 28,
+          "ms": 0.47315,
+          "device_pct": 1.214
+        },
+        {
+          "name": "SiluAndMulKernel",
+          "count": 28,
+          "ms": 0.413083,
+          "device_pct": 1.06
+        },
+        {
+          "name": "DeviceReduceKernel",
+          "count": 1,
+          "ms": 0.022469,
+          "device_pct": 0.058
+        },
+        {
+          "name": "RmsNormKernel",
+          "count": 1,
+          "ms": 0.019794,
+          "device_pct": 0.051
+        },
+        {
+          "name": "EmbeddingContiguousKernel",
+          "count": 1,
+          "ms": 0.016001,
+          "device_pct": 0.041
+        },
+        {
+          "name": "DeviceReduceSingleTileKernel",
+          "count": 1,
+          "ms": 0.013486,
+          "device_pct": 0.035
+        },
+        {
+          "name": "StoreIndex",
+          "count": 1,
+          "ms": 0.007794,
+          "device_pct": 0.02
+        }
+      ],
+      "decode_non_projection_top6": [
+        {
+          "name": "nt_moore_decode_split_s16_bf16_kernel",
+          "mean_ms": 2.331119
+        },
+        {
+          "name": "FusedAddRmsNormKernel",
+          "mean_ms": 1.179396
+        },
+        {
+          "name": "nt_moore_decode_merge_s16_bf16_kernel",
+          "mean_ms": 0.569326
+        },
+        {
+          "name": "nt_moore_rope_neox128_bf16_kernel",
+          "mean_ms": 0.541022
+        },
+        {
+          "name": "ReshapeAndCacheFlashKernel",
+          "mean_ms": 0.500774
+        },
+        {
+          "name": "AddKernel",
+          "mean_ms": 0.473577
+        }
+      ]
+    }
+  },
+  "patch_file_breakdown": {
+    "ninetoothed-moore-triton-aot.patch": {
+      "files": [
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "added": 11,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "added": 9,
+          "deleted": 1,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/backends/materializers/moore_aot.hpp",
+          "added": 95,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/backends/materializers/moore_aot.py",
+          "added": 257,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/frontend/python.py",
+          "added": 32,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/ir/operations.py",
+          "added": 9,
+          "deleted": 1,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/targets.py",
+          "added": 9,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "tests/test_moore_aot.py",
+          "added": 447,
+          "deleted": 0,
+          "category": "test"
+        }
+      ],
+      "src_added": 422,
+      "src_deleted": 2,
+      "test_added": 447,
+      "test_deleted": 0,
+      "total_added": 869,
+      "total_deleted": 2
+    },
+    "infiniops-moore-full.patch": {
+      "files": [
+        {
+          "path": "CMakeLists.txt",
+          "added": 2,
+          "deleted": 2,
+          "category": "src"
+        },
+        {
+          "path": "scripts/generate_wrappers.py",
+          "added": 5,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/CMakeLists.txt",
+          "added": 27,
+          "deleted": 12,
+          "category": "src"
+        },
+        {
+          "path": "src/native/cuda/moore/ops/argmax/kernel.h",
+          "added": 22,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/native/cuda/moore/ops/flash_attn_varlen_func/kernel.h",
+          "added": 92,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/native/cuda/moore/ops/layer_norm/kernel.h",
+          "added": 22,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/native/cuda/ops/argmax/kernel.cuh",
+          "added": 3,
+          "deleted": 3,
+          "category": "src"
+        },
+        {
+          "path": "src/native/cuda/ops/argmax/kernel.h",
+          "added": 2,
+          "deleted": 1,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/add.h",
+          "added": 62,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/convolution.h",
+          "added": 97,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/flash_attn_varlen_func.h",
+          "added": 93,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/flash_attn_with_kvcache.h",
+          "added": 261,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/gelu.h",
+          "added": 41,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/generate.py",
+          "added": 165,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/recipes/__init__.py",
+          "added": 1,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/recipes/_factory.py",
+          "added": 25,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/recipes/attention.py",
+          "added": 512,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/recipes/convolution.py",
+          "added": 115,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/recipes/elementwise.py",
+          "added": 148,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/recipes/rotary_embedding.py",
+          "added": 86,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/rotary_embedding.h",
+          "added": 104,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/silu_and_mul.h",
+          "added": 52,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/ninetoothed/moore/views.hpp",
+          "added": 95,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "src/operator.h",
+          "added": 61,
+          "deleted": 3,
+          "category": "src"
+        },
+        {
+          "path": "tests/moore/harness.cpp",
+          "added": 155,
+          "deleted": 0,
+          "category": "test"
+        },
+        {
+          "path": "tests/moore/run.sh",
+          "added": 28,
+          "deleted": 0,
+          "category": "test"
+        },
+        {
+          "path": "tests/moore/test_moore_ops.py",
+          "added": 521,
+          "deleted": 0,
+          "category": "test"
+        }
+      ],
+      "src_added": 2093,
+      "src_deleted": 21,
+      "test_added": 704,
+      "test_deleted": 0,
+      "total_added": 2797,
+      "total_deleted": 21
+    },
+    "infinilm-moore-minicpmv-opt.patch": {
+      "files": [
+        {
+          "path": "csrc/engine/infer_engine.cpp",
+          "added": 15,
+          "deleted": 0,
+          "category": "src"
+        },
+        {
+          "path": "csrc/models/minicpmv/siglip_vision.cpp",
+          "added": 35,
+          "deleted": 1,
+          "category": "src"
+        }
+      ],
+      "src_added": 50,
+      "src_deleted": 1,
+      "test_added": 0,
+      "test_deleted": 0,
+      "total_added": 50,
+      "total_deleted": 1
+    }
+  },
+  "patches": {
+    "infinilm-moore-minicpmv-opt.patch": {
+      "lines": 82,
+      "sha256": "da27e8aba9535a63bcdaf708a3c13e3e84aa8d5ca7f123a2dac7ae15c8024466"
+    },
+    "infiniops-moore-full.patch": {
+      "lines": 3086,
+      "sha256": "b94da83e32d0281fe6fb237e70d170e3e3bd247f6bca93157b481a092031d68b"
+    },
+    "ninetoothed-moore-triton-aot.patch": {
+      "lines": 965,
+      "sha256": "8613486b74a5ca321cbc1dbb9a3d6da87dd80d4894be3caa8d60722f050dc3e1"
+    }
+  }
+}

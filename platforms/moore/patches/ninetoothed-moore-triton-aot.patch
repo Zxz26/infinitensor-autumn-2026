@@ -165,10 +165,10 @@ index 0000000..b00807e
 +}  // namespace ninetoothed::moore
 diff --git a/src/ninetoothed/backends/materializers/moore_aot.py b/src/ninetoothed/backends/materializers/moore_aot.py
 new file mode 100644
-index 0000000..7f6eb83
+index 0000000..2639d63
 --- /dev/null
 +++ b/src/ninetoothed/backends/materializers/moore_aot.py
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,257 @@
 +"""Export a lowered NineToothed Triton kernel for a native MUSA caller."""
 +
 +import os
@@ -209,7 +209,16 @@ index 0000000..7f6eb83
 +    param_list = tail[:closing_index].strip()
 +    if not param_list:
 +        return entry_line, 0
-+    return entry_line, len(param_list.split(","))
++    param_count = 1
++    nested_depth = 0
++    for ch in param_list:
++        if ch == "(":
++            nested_depth += 1
++        elif ch == ")":
++            nested_depth -= 1
++        elif ch == "," and nested_depth == 0:
++            param_count += 1
++    return entry_line, param_count
 +
 +
 +def export_moore(
@@ -346,7 +355,7 @@ index 0000000..7f6eb83
 +
 +    attrs_desc = AttrsDescriptor()
 +    attrs_desc.property_values["tt.divisibility"] = 16
-+    attrs_desc.arg_properties["tt.divisibility"] = divisible_args
++    attrs_desc.arg_properties["tt.divisibility"] = sorted(set(divisible_args))
 +    attrs_desc._init_slots()
 +
 +    compile_options = {

@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-09（北京时间）
-> **当前状态**：昇腾 910B2、沐曦 C500 与天数智芯 BI-V150 **均已封板**；摩尔线程 MTT S4000 已完成 **Stage 2B-1（PR 级高质量三仓接入 + 首轮 64-token 端到端冒烟 + Kineto 与 PyTorch Logits 验真）**（权威数据见 §3.14：64 tok Total **2.79×** / TTFT **4.91×** / Decode **2.02×**，Logits `126/128` & `64/64`），三仓补丁与冒烟 JSON 均已 SHA-256 校验落盘，**可立即关机停表等待主控逐行代码规范审计与 Stage 2B-2 全量封板**。
+> **当前状态**：昇腾 910B2、沐曦 C500 与天数智芯 BI-V150 **均已封板**；摩尔线程 MTT S4000 **Stage 2B-2 全量封板四件套与终版三仓补丁已完成（封板待主控最终交叉审计）**（权威数据见 §3.14：64 tok Total **2.79×** / TTFT **5.08×** / Decode **2.01×**，128 tok Total **2.50×** / TTFT **4.91×** / Decode **2.06×**，9 场景泛化矩阵 **9/9 Total 全胜 & 9/9 TPOT 全胜**，双参考 Logits `126/128` & `64/64` vs PyTorch、`127/128` & `63/64` vs NT_OFF），全部终版补丁与 6 份封板 JSON 均已 SHA-256 校验落盘，**可立即关机停表**。
 
 ---
 
@@ -12,7 +12,7 @@
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
 | **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **已封板** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套、三仓终版补丁与主控最终交叉审计通过，见 §3.11 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
-| **摩尔线程（Moore）** | `platforms/moore/` | **Stage 2B-1 接入与冒烟通过，待代码审计** | 7 个 slot-9 算子 PR 级接入，64 tok Total **2.79×** / TTFT **4.91×** / TPOT **2.02×**，Logits 126/128 & 64/64，见 §3.14 |
+| **摩尔线程（Moore）** | `platforms/moore/` | **封板待主控最终交叉审计** | 7 个 slot-9 算子（含双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、3D 融合 RoPE、div16 向量化 Add/Gelu、Prefill SiluAndMul），64/128 tok Total **2.79× / 2.50×**，9 场景 **9/9 全胜**，见 §3.14 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
 | **英伟达（NVIDIA）** | — | 暂缓 | 独立算力审批慢，暂不阻塞国产平台推进 |
 
@@ -441,33 +441,75 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **预计端到端收益（基于 Stage 1 `radar` 基线 TTFT `5242 ms` / TPOT `81.34 ms`）**：Prefill 五大项合计可省约 **`3,750 ms`**（TTFT 预计由 `5,242 ms` 降至 **`~1,490 ms`，~3.5×**）；Decode 单靠 Split-KV Paged Decode 即可每步省 **`~38.9 ms`**（TPOT 预计由 `81.34 ms` 降至 **`~42–44 ms`，~1.9×**；64 tok Total 预计由 `10.59 s` 降至 **`~4.4 s`（~2.4×）**）。
 - 实测 JSON 回传 SHA-256 为 `b9eb3a455207e9e222e2f0c9df0445210b23fec88e9648646d0f36e5d3e53e7f`。[实测数据](platforms/moore/results/stage2a-proto-moore.json) · [一键复现](scripts/moore/run-stage2a.sh)
 
-### 3.14 摩尔线程 MTT S4000 · Stage 2B-1 PR 级三仓接入与首轮 64-token 端到端冒烟（待逐行审计）
+### 3.14 摩尔线程 MTT S4000 · Stage 2B-2 权威封板数据（封板待主控最终交叉审计）
 
-> **构建与一致性**：MTT S4000 48 GiB（`mp_22`, 56 MP, `warp_size=128`），`WITH_MOORE=ON` + `WITH_NINETOOTHED=ON`（`CXX11_ABI=1`，`-j8`，50 GB 数据盘余量 34 GB）。安装件、LM 打包件与实际运行映射 `libinfiniops.so` SHA-256 三方一致为 `6ed41e25ff56f58daac9ce1615ba4dab3b8f9f87bbe8ff3e93dfa043d14a5e80`，`InfiniOps/src/base/` 零改动。`generate.py` 基于全量源码与工具链指纹生成 26 个 `.mubin` 核函数（SHA-256 增量缓存实测命中）。
+> **评测配置**：Moore Threads MTT S4000 1×48 GiB（`mp_22`, 56 MP, `warp_size=128`），MUSA 5.2.0，Triton 3.2.0（`musa/22`, ELF64 `.mubin`, `en_wmma=True`），NineToothed `0.26.0`，`MiniCPM-V-2_6`（BF16），B=TP=1，关闭 `prefix_caching` 和 `enable_graph`，`ignore_eos=True`。安装件、LM 打包件与实际运行映射 `libinfiniops.so` SHA-256 三方一致为 `6ed41e25ff56f58daac9ce1615ba4dab3b8f9f87bbe8ff3e93dfa043d14a5e80`，`InfiniOps/src/base/` 零改动。
 
-- **50 次批测裁定与零倒挂护栏**：
-  - **`RotaryEmbedding`（接入）**：剔除单次 Event ~80 µs 底噪后，3D 动态 `token_stride` 单核融合 Q+K 在 `B=1, 2, 4`（`28+4` 与 `32` 头，BF16 + FP16）全线提速 **`2.35×–2.66×`**（`31.4–34.6 → 12.8–14.1 µs`），正式接入（强制相邻 Q+K 且防重叠 `tokens == 1 || stride(0) >= (q_heads + k_heads) * 128`）。
-  - **`SiluAndMul`（仅接 Prefill）**：50 次批测证实 Decode `m=1..16` 为 `0.35×–0.79×` 倒挂，严格保持原生；`m >= 32` 起稳定提速 **`1.41×–3.52×`**，护栏定为 `m >= 32 && n % 16 == 0 && n >= 1024`。
-  - **`Split-KV Paged Decode`（`bound >= 64`）**：`L=64` 起在 `B=1, 2, 4` 双 dtype 全线胜出 **`1.28×–1.36×`**，双档 `S=4`（`<512`）与 `S=16`（`>=512`）覆盖 `64 <= bound <= 4096`（`L=2048` 达 **`27.34×`**）；`Paged Prefill` 因 `BM=128` 补零在 `total=64` 处为 `0.98×`，下界收紧至 `total >= 128`（`[128]` 起 **`2.26×–2.32×`**，`[1400]` 达 **`13.67×`**）。
-  - **`Add` / `Gelu`（开启 `divisible_by=16` 128-bit 向量化）**：广播加 `numel >= 262144`（`1.43×–3.68×`）、残差加 `numel % 16 == 0 && numel >= 524288`（`1.33×–1.93×`）、`Gelu (none)` `numel % 16 == 0 && numel >= 524288`（`1.10×–2.27×`）；`FusedAddRmsNorm` 与 `LayerNorm` 保持原生 slot 0。
-  - **PR 级代码规范与单测**：所有新增生产 Python 文件 100% 符合 PEP 8（`<= 100` 字符/行、零分号拼接、零 `maca`/`corex`/`iluvatar` 残留），BF16/FP16 与 `S=4/16` 均由单一参数化模板工厂生成（零整段复制），`NineToothed/tests/test_moore_aot.py` **7/7 PASS**（含 `en_wmma=True`、`ldd` 零 Python/PyTorch 依赖、空上下文子线程启动），`InfiniOps/tests/moore/run.sh` **100% PASS**（74 组双 dtype 双地址零倒挂 A/B、`CacheKey::AbsorbAlignment` 预热后非对齐回退、非连续元张量拒绝、`B=5` 显式抛错、同进程 `INFINI_OPS_DISABLE_NINETOOTHED=1` 切换）。
+**固定基准与严格 0-NT 消融**（`radar_final.png`，Paged KV `64×256`，每档 1 次预热 + 5 次实测中位数）：
 
-**64-token 端到端冒烟对照**（`MiniCPM-V-2_6` BF16，`radar_final.png`，Paged KV `64×256`，1 warmup + 3 repeats 中位数）：
-
-| 版本 | Total (ms) | Preproc (ms) | TTFT (ms) | Decode (ms) | TPOT (ms/tok) | Decode (tok/s) | 相对 NT_OFF |
+| 版本 | 长度 tok | Total ms | TTFT ms | Decode ms | TPOT ms | Decode tok/s | Total 相对基线 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 严格 0-NT（`INFINI_OPS_DISABLE_NINETOOTHED=1`） | 10585.99 | 217.41 | 5248.21 | 5120.37 | 81.28 | 12.30 | 1.00× |
-| 完整九齿（Stage 2B-1） | **3800.48** | 191.89 | **1068.27** | **2538.52** | **40.29** | **24.82** | **Total 2.79× / TTFT 4.91× / TPOT 2.02×** |
+| A 原生冻结 | 64 | 10586.74 | 5242.30 | 5124.42 | 81.34 | 12.29 | 1.00× |
+| B 严格 0-NT（`INFINI_OPS_DISABLE_NINETOOTHED=1`） | 64 | 10597.33 | 5262.96 | 5124.55 | 81.34 | 12.29 | 1.00× |
+| C 完整九齿终版 | 64 | **3800.45** | **1036.98** | **2546.03** | **40.41** | **24.74** | **Total 2.79× / TTFT 5.08× / Decode 2.01× (+101.3%)** |
+| A 原生冻结 | 128 | 16002.29 | 5218.29 | 10569.52 | 83.22 | 12.02 | 1.00× |
+| B 严格 0-NT（`INFINI_OPS_DISABLE_NINETOOTHED=1`） | 128 | 15998.55 | 5226.94 | 10551.46 | 83.08 | 12.04 | 1.00× |
+| C 完整九齿终版 | 128 | **6388.84** | **1064.06** | **5124.05** | **40.35** | **24.79** | **Total 2.50× / TTFT 4.91× / Decode 2.06× (+105.9%)** |
 
-- **Kineto 短 trace 验真（1 Prefill + 3 Decode）**：`NT_OFF` 全程 **0 次**九齿核调用；`NT_ON` 精准命中全部 10 个预期九齿核共 **558 次**（`conv_bias` 1、`vision_dense` 27、`gelu_none` 27、`add_broadcast` 140、`add_residual` 55、`silu_and_mul` 28、`paged_prefill` 28、`decode_split_s16` 84、`decode_merge_s16` 84、`rope_neox128` 84），`NT_OFF` 与 `NT_ON` 的 `musaStreamSynchronize` 均严格保持 **`24 / 10 / 10 / 10`**（零额外同步）；异步步墙钟由 `[5256.92, 81.64, 80.91, 80.89] ms` 降至 **`[1054.10, 42.16, 41.44, 41.50] ms`**。
-- **同卡 PyTorch BF16 Teacher-Forcing Logits 验真（全部步 100% 有限值）**：
-  - `radar_128`：argmax **`126/128`**、sampler **`126/128`**、余弦均值 **`0.999963`**（最低 `0.999446`）、自由生成首次分歧步 **`73`**（2 处分歧 `73`/`78` 均为 `ref_margin = 0.0` 平局）。
-  - `text_64`：argmax **`64/64 (100%)`**、sampler **`64/64`**、余弦均值 **`0.999964`**（最低 `0.999841`）、自由生成 **64/64 完全一致**。
-- **三仓补丁与汇总产物（合计 4,218 行，`git diff --check` 零告警，均已 SHA-256 校验落盘）**：
-  - [ninetoothed-moore-triton-aot.patch](platforms/moore/patches/ninetoothed-moore-triton-aot.patch)（956 行）
-  - [infiniops-moore-full.patch](platforms/moore/patches/infiniops-moore-full.patch)（3,181 行）
-  - [infinilm-moore-minicpmv-opt.patch](platforms/moore/patches/infinilm-moore-minicpmv-opt.patch)（81 行）
-  - [stage2b1-smoke-moore.json](platforms/moore/results/stage2b1-smoke-moore.json)
+- **严格 0-NT 纯九齿净收益**（`(B) → (C)`，关闭九齿后全程 0 个九齿核调用）：64 tok 净省 **`-6796.88 ms`**（**2.79×**，TTFT `-4225.98 ms`、Decode `-2578.52 ms`），128 tok 净省 **`-9609.71 ms`**（**2.50×**，TTFT `-4162.88 ms`、Decode `-5427.41 ms`）。端到端 Decode 有效权重带宽由 `173.81 / 169.88 GB/s`（`22.6% / 22.1%`）跃升至 **`349.86 / 350.38 GB/s`（768 GB/s 峰值的 `45.6%`）**。
+- [冻结基线](platforms/moore/results/minicpmv-baseline-moore.json) · [严格 0-NT](platforms/moore/results/minicpmv-ablation-nont-moore.json) · [完整终版](platforms/moore/results/minicpmv-opt-moore.json)
+
+**9 场景泛化评测矩阵**（与前三平台同一脚本，默认分页 KV `128×256`，最大并发 4，各场景 1 次预热 + 3 次实测中位数，0 OOM；按 OFF → ON 列示）：
+
+| 场景 | Total ms | Total 降幅 (加速比) | TPOT ms | 总吞吐 tok/s |
+| --- | --- | ---: | ---: | ---: |
+| `1_square_448x448_64tok` (B=1) | `3415.81 → 2678.34` | **+21.59% (1.28×)** | `45.99 → 39.80` | `18.74 → 23.90` |
+| `2_highres_1822x1314_64tok` (B=1) | `10598.71 → 3799.43` | **+64.15% (2.79×)** | `81.44 → 40.34` | `6.04 → 16.84` |
+| `3_panoramic_2000x400_64tok` (B=1) | `7284.19 → 3332.21` | **+54.25% (2.19×)** | `65.40 → 40.73` | `8.79 → 19.21` |
+| `4_multi_image_2imgs_64tok` (B=1) | `13164.60 → 4186.83` | **+68.20% (3.14×)** | `92.85 → 40.45` | `4.86 → 15.29` |
+| `5_text_only_128tok` (B=1) | `5671.69 → 5109.64` | **+9.91% (1.11×)** | `44.31 → 39.89` | `22.57 → 25.05` |
+| `6a_batch2_uniform_img_64tok` (B=2) | `3904.66 → 2845.80` | **+27.12% (1.37×)** | `45.97 → 40.00` | `32.78 → 44.98` |
+| `6b_batch4_uniform_text_64tok` (B=4) | `2800.88 → 2651.41` | **+5.34% (1.06×)** | `42.95 → 40.54` | `91.40 → 96.55` |
+| `6c_batch2_hetero_text_64tok` (B=2) | `2724.78 → 2577.34` | **+5.41% (1.06×)** | `42.49 → 40.17` | `46.98 → 49.66` |
+| `7_long_gen_highres_256tok` (B=1) | `27599.45 → 11592.41` | **+58.00% (2.38×)** | `86.96 → 40.44` | `9.28 → 22.08` |
+
+> **关键结论**：总耗时 **9/9 全胜（+5.34% ~ +68.20%，最高 3.14×）**、TPOT **9/9 全胜**，0 OOM、零倒挂。[OFF 全部样例](platforms/moore/results/gen-matrix-NT_OFF.json) · [ON 全部样例](platforms/moore/results/gen-matrix-NT_ON.json)
+
+**单算子终版 A/B 与审计打磨**（BF16/FP16 双地址 74 组全胜零倒挂，详表见汇总 JSON）：
+
+| 算子 / 代表形状 | 原生耗时 | 终版 slot 9 耗时 | 加速比 | 最终零倒挂护栏摘要 |
+| --- | ---: | ---: | ---: | --- |
+| Patch Conv `14×14364` / `448×448` / `oc=70` | `2133 / 2131 / 14.49 ms` | `9.88 / 10.49 / 0.51 ms` | **216× / 203× / 28.4×** | 6D 声明式零拷贝 + 钳位偏置，任意 `C>=1, oc>=1, C*kh*kw>=72` |
+| Add 广播 `256×1152` / `10260×4304` | `49.4 / 7564.7 µs` | `34.5 / 2102.2 µs` | **1.43× / 3.60×** | 行广播 `dim(-1)%16==0, >=1152`, `numel>=262144` |
+| Add 残差 `512×1152` / `702×3584` / `10260×1152` | `18.9 / 50.2 / 210.9 µs` | `13.5 / 26.6 / 114.8 µs` | **1.41× / 1.89× / 1.84×** | 同形连续 `numel%16==0 && numel>=524288`（`div16` 128-bit 向量化） |
+| SiluAndMul `m=32 / 64 / 702 × 18944` | `55.9 / 111.8 / 1514.9 µs` | `39.8 / 72.1 / 484.8 µs` | **1.40× / 1.55× / 3.13×** | `m>=32 && n%16==0 && n>=1024`（Decode `m<32` 保持原生） |
+| Gelu (`none`) `128 / 1026 / 10260 × 4304` | `16.2 / 83.1 / 755.6 µs` | `14.8 / 44.2 / 333.8 µs` | **1.09× / 1.88× / 2.26×** | 连续 `mode=="none"`, `numel%16==0 && numel>=524288` |
+| RoPE packed(4608) `B=1/2/4` (`28+4` & `32`) | `31.6–34.5 µs` | `12.8–13.9 µs` | **2.32×–2.65×** | `1<=B<=4`, 3D 动态 `token_stride`, 相邻 Q+K 防重叠单核融合 |
+| 视觉 Dense FA `B=1,2,10 × S=256..1026` | `1.003..49.115 ms` | `0.245..13.373 ms` | **3.67×–4.42×** | `B>=1, S>=256`, `16×72`, `stride(1)=3456/1152`, 16B 对齐 |
+| Paged Prefill `[128]` / `[702]` / `[1400]` | `0.439 / 9.995 / 41.741 ms` | `0.190 / 0.981 / 3.226 ms` | **2.31× / 10.19× / 12.94×** | `128<=total<=4096`, `cu_seqlens`/`block_table` 连续校验 |
+| Paged Decode `B=1,2,4 × L=64..2048` | `135.1..3802.2 µs` | `101.7..139.1 µs` | **1.33×–27.34×** | `B∈{1,2,4}`, `64<=bound<=4096`（`S=4` `<512` / `S=16` `>=512`）+ `b>4` 抛错 |
+
+- **审计打磨与单测全绿**：完成 4 项审计微调（`moore_aot.py` `sorted(set(divisible_args))` + 嵌套深度感知 LLIR 参数计数、`siglip_vision.cpp` 字母序 `#include`、`generate.py` 正确上报 `ninetoothed 0.26.0`、`tests/moore/test_moore_ops.py` 抽公共辅助精简 100 行）；`NineToothed/tests/test_moore_aot.py` **7/7 PASS**，`InfiniOps/tests/moore/run.sh` **100% PASS**。原生保留项：`FusedAddRmsNorm`、`LayerNorm`、Decode `SiluAndMul`（`m<32`）、小张量 `Add`/`Gelu`、短 `Prefill`（`<128`）。
+
+**双参考 Teacher-Forcing Logits 终验**（同提示 ID 与强制历史，对称 argmax/sampler 校验，全部步 100% 有限，步号从 0 起计）：
+
+| 参考 | 场景 | argmax | sampler | 余弦均值 / 最低 | 自由生成首次分歧 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `NT_ON_vs_PyTorch` | `radar_128` | **126/128** | **126/128** | `0.999963 / 0.999446` | 73（两处分歧均 `ref_margin=0.0`） |
+| `NT_ON_vs_PyTorch` | `text_64` | **64/64** | **64/64** | `0.999964 / 0.999841` | **完全一致** |
+| `NT_ON_vs_NT_OFF` | `radar_128` | **127/128** | **127/128** | `0.999977 / 0.999740` | 61 |
+| `NT_ON_vs_NT_OFF` | `text_64` | **63/64** | **63/64** | `0.999987 / 0.999887` | 35 |
+
+[完整双参考 token IDs 与分歧步指标](platforms/moore/results/minicpmv-logits-verify-moore.json)
+
+**Kineto 双轨终验与终版产物清单**（均已 SHA-256 校验落盘，`git diff --check` 零告警，`src/base/` 0 改动）：
+- `NT_OFF` 全程 **0 次**九齿调用；`NT_ON` 精准命中全部 10 个九齿核共 **558 次**，两侧流同步均严格保持 **`24 / 10 / 10 / 10`**。
+- `MUSA_LAUNCH_BLOCKING=1` 逐核校准（0 重叠）：Prefill 总 GPU 核时间由 `5144.52 ms` 降至 **`949.26 ms`（5.42×）**，Top-4 依次为 `nt_moore_vision_dense` `360.64 ms`（`37.99%`）、`muBLAS GEMM/GEMV` `279.24 ms`（`29.42%`）、`nt_moore_add_broadcast` `144.13 ms`（`15.18%`）、`CudaLayerNormKernel` `39.42 ms`（`4.15%`）；Decode step 1 总 GPU 核时间由 `78.16 ms` 降至 **`38.97 ms`（2.01×）**，其中 `muBLAS GEMM/GEMV` 占 **`32.88 ms`（`84.39%`）**，Split-KV Decode 合并仅 **`2.90 ms`**（原 `41.82 ms`，**14.4×**），RoPE 仅 **`0.54 ms`**（原 `1.08 ms`，**2.0×**）。
+- **三仓终版补丁（合计 4,133 行；生产代码 `+2,565/-24`、测试代码 `+1,151/-0`）**：
+  - [ninetoothed-moore-triton-aot.patch](platforms/moore/patches/ninetoothed-moore-triton-aot.patch)（965 行：`src +422/-2`，`test +447`）
+  - [infiniops-moore-full.patch](platforms/moore/patches/infiniops-moore-full.patch)（3,086 行：`src +2093/-21`，`test +704`）
+  - [infinilm-moore-minicpmv-opt.patch](platforms/moore/patches/infinilm-moore-minicpmv-opt.patch)（82 行：`src +50/-1`）
+- **终版结果汇总**：[stage2b2-summary-moore.json](platforms/moore/results/stage2b2-summary-moore.json)
 
 ## 4. 遗留问题与待确认项
 
@@ -475,7 +517,7 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
    - 昇腾、沐曦、天数智芯三平台均已完成封板归档并关机停表。
-   - 摩尔线程 MTT S4000 Stage 2B-1 三仓补丁与冒烟验证 JSON 已通过 SHA-256 校验落盘（50 GB 数据盘剩余 34 GB），**可立即关机停表等待主控逐行代码审计与 Stage 2B-2 全量封板（注意 36 小时数据保留期）**。
+   - 摩尔线程 MTT S4000 Stage 2B-2 终版三仓补丁与全部 6 份封板 JSON 均已通过 SHA-256 校验落盘（50 GB 数据盘剩余 34 GB），**可立即关机停表等待主控最终交叉审计**。
 
 ---
 
@@ -485,8 +527,7 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **沐曦 C500 已封板**：主控已复核 §3.8 的三仓补丁、实测形状护栏、消融与正确性数据。
 - [x] **天数智芯 BI-V150 已封板**：主控最终交叉审计通过，8 个 slot-9 算子与四件套权威数据已归档（§3.11）。
 - [x] **摩尔线程 MTT S4000 Stage 1 & Stage 2A 完成**：原生基线冻结（§3.12），`mtgpu` Triton 3.2 动态 AOT 契约验证（`en_wmma=True` 4× 突破、纯 C++ 8/8 PASS）与五大金矿原型微基准完成（§3.13）。
-- [x] **摩尔线程 MTT S4000 Stage 2B-1 PR 级三仓接入与首轮 64-tok 冒烟完成**：7 个 slot-9 算子零倒挂接入（含 3D 融合 RoPE、双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、div16 向量化 Add/Gelu、Prefill SiluAndMul），64 tok Total **2.79×** / TTFT **4.91×** / TPOT **2.02×**，Logits `126/128` & `64/64`（§3.14）。
-- [ ] **摩尔线程 MTT S4000 Stage 2B-2 审计闭环与正式封板四件套**：完成主控逐行代码可读性与规范审计修复后，采集 64/128 tok 完整 5 轮正式消融、9 场景泛化评测矩阵与双参考（vs PyTorch + vs NT_OFF）Logits 终验。
+- [x] **摩尔线程 MTT S4000 Stage 2B-2 全量封板完成（待主控最终交叉审计）**：完成 4 项审计打磨、64/128 tok 5 轮正式消融（Total **2.79× / 2.50×**、TTFT **5.08× / 4.91×**、Decode **2.01× / 2.06×**）、9 场景泛化评测矩阵 **9/9 Total 全胜 & 9/9 TPOT 全胜**、双参考 Logits 终验（`126/128` & `64/64` vs PyTorch，`127/128` & `63/64` vs NT_OFF）与 Kineto 双轨终验（§3.14）。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 沐曦 + 天数智芯 + 摩尔线程的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
@@ -498,4 +539,4 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **2026-12-03**：闭环两轮独立交叉审计（13 项修复与加固全 PASS）、补齐 `MiniCPM-V-2_6` Teacher-Forcing Logits 验证与严格 0-NT 归因消融，昇腾平台正式封板；完成本地目录规范化整理，并将上下文文档重构为 `AGENTS.md` + `CONTEXT.md` + `HANDOFF.md` 三文件架构。
 - **2026-12-07**：完成天数智芯 BI-V150 Stage 2B-2 审计修复、6 处泛化护栏放宽（双 dtype 零倒挂）及四件套全量封板（64 tok Total 1.55× / TTFT 2.56×，128 tok Total 1.41×，9 场景 8/9 胜，Logits 127/128 & 64/64 PASS），通过主控最终交叉审计正式封板。
 - **2026-12-08**：完成摩尔线程 MTT S4000 Stage 1 原生基线冻结（64/128 tok Total `10586.74 / 16002.29 ms`、TTFT `5242.30 / 5218.29 ms`、TPOT `81.34 / 83.22 ms`）与 Stage 2A `mtgpu` Triton 3.2 动态 AOT 契约验证（`unset CC` 纯 AOT + `en_wmma=True` 4× WMMA 加速 + 纯 C++ 8/8 通过）及五大金矿微基准（Split-KV Decode `13.23×–29.45×`、Patch Conv `286×`、Vision FA `3.67×`、Paged Prefill `10.15×`、Broadcast Add `3.56×`、Prefill SiluAndMul `2.94×`）。
-- **2026-12-09**：完成摩尔线程 MTT S4000 Stage 2B-1 PR 级高质量三仓接入（`NineToothed` `moore_aot` 7/7 PASS、`InfiniOps` 7 个 slot-9 算子 74 组双 dtype 零倒挂回归 + 全护栏 100% PASS、`InfiniLM` 视觉 FA 与 CPU `logical_kv_upper_bound` 快路径），64 tok 端到端冒烟实现 **Total 2.79×（10586 → 3800 ms）/ TTFT 4.91×（5248 → 1068 ms）/ TPOT 2.02×（81.28 → 40.29 ms）**，Kineto 验证 0-NT 严格零调用与 558 次精准命中，同卡 PyTorch Logits 达到 `126/128`（图文）与 `64/64`（纯文本 100%）。
+- **2026-12-09**：完成摩尔线程 MTT S4000 Stage 2B-1 PR 级三仓接入与 Stage 2B-2 审计打磨及全量封板四件套（7 个 slot-9 算子、74 组双 dtype 零倒挂回归 100% PASS、`test_moore_aot.py` 7/7 PASS）；64/128 tok 正式 5 轮实现 **Total 2.79× / 2.50×（TTFT 5.08× / 4.91×、Decode 2.01× / 2.06×）**，9 场景泛化矩阵 **9/9 Total & 9/9 TPOT 全胜**（最高 3.14×），双参考 Logits 达 `126/128` & `64/64`（vs PyTorch）与 `127/128` & `63/64`（vs NT_OFF），封板待主控最终交叉审计。
