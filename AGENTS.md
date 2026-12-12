@@ -45,6 +45,12 @@
    - 正确性验证必须覆盖**赛题目标模型本身**（保存完整 `token_ids` + Teacher-Forcing Logits 对照，双方采用对称 argmax/sampler 规则），不能只用小模型替代。
 5. **Release 安全检查**：C++ 侧运行时错误（显存分配、算子调用返回码）不得仅靠 `assert` 处理，Release 构建下必须显式检查并抛错。
 6. **远端操作路径**：远端 VS Code Codex 扩展曾因地区限制在令牌交换阶段报 403；默认通过**本地终端 SSH**（Windows PowerShell / VS Code Remote-SSH）操作远端实例，并在本地维护本目录文档。
+7. **PR 级代码质量与反过度防御规范**（适用于所有后续平台开发与最终合 PR 审计）：
+   - **可读性与风格**：Python 严守 PEP 8，运算符前后留空格，变量名表意清晰，每行不超过 100 字符。禁止用 `;` 拼接语句、压缩代码或滥用单字母缩写。C++ 沿用 InfiniOps 的 2 空格缩进，`#include` 按字母序排列。关键核函数顶部注明输入布局与核心公式。
+   - **文件组织**：平台算子配方统一放在 `src/ninetoothed/<platform>/recipes/`，按领域拆分为 `convolution.py`、`attention.py`、`elementwise.py` 等模块。`tests/<platform>/` 保持精干，不存放冗余大 JSON。
+   - **禁止复制粘贴**：BF16/FP16 和多档配置必须用单一参数化工厂或模板生成，严禁维护多份雷同函数体。
+   - **拒绝过度防御与死代码**：只保留内存安全和编译期 AOT 契约必需的护栏，包括 dtype、连续性、与 `aligned_inputs` 逐项对应的 16B 对齐检查及 `CacheKey::AbsorbAlignment`。Release 必须显式检查驱动返回码。严禁写死 `radar` 单图尺寸、编写不可达 `else` 分支、检查未启用的对齐契约或引入其他平台残留命名。
+   - **高 ROI 精简准入**：原生已接近硬件极限或实测收益微弱的算子不强行替换。优先采用声明式排布，不为毫秒级微差牺牲架构简洁度。
 
 ---
 
@@ -66,7 +72,8 @@ InfiniTensor比赛/
     ├── iluvatar/                           # 天数智芯
     ├── metax/                              # 沐曦
     ├── moore/                              # 摩尔线程
-    └── hygon/                              # 海光
+    ├── hygon/                              # 海光
+    └── nvidia/                             # 英伟达（A100）
 ```
 
 ---

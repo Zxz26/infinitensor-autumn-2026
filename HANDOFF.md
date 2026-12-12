@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-12（北京时间）
-> **当前状态**：昇腾 910B2、沐曦 C500、天数智芯 BI-V150 与摩尔线程 MTT S4000 均**已封板**。摩尔线程 Stage 2B-2 已通过主控最终交叉审计（§3.14）。NVIDIA A100 **Stage 1 已冻结**，等待主控审阅，未进入 Stage 2（§3.15）。
+> **当前状态**：昇腾 910B2、沐曦 C500、天数智芯 BI-V150 与摩尔线程 MTT S4000 均**已封板**。摩尔线程 Stage 2B-2 已通过主控最终交叉审计（§3.14）。NVIDIA A100 **Stage 2A 原型标定完成**，等待主控审阅与 Stage 2B 指令（§3.16）。
 
 ---
 
@@ -14,7 +14,7 @@
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | **已封板** | 7 个 slot-9 算子（含双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、3D 融合 RoPE、div16 向量化 Add/Gelu、Prefill SiluAndMul），64/128 tok Total **2.79× / 2.50×**，9 场景 **9/9 全胜**，见 §3.14 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
-| **英伟达（NVIDIA）** | `platforms/nvidia/` | **Stage 1 已冻结** | A100-PCIE-40GB 原生零补丁基线、同卡 Logits、九齿双探针与 CUDA Kineto 已归档，见 §3.15 |
+| **英伟达（NVIDIA）** | `platforms/nvidia/` | **Stage 2A 已完成** | A100-PCIE-40GB 原生基线见 §3.15，动态 AOT 契约与独立微基准见 §3.16，生产库未变 |
 
 ---
 
@@ -534,6 +534,27 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 
 [复现脚本](scripts/nvidia/run-stage1.sh) 在预备盘 `$W` 下先执行 `bash scripts/nvidia/run-stage1.sh build`，再执行 `bash scripts/nvidia/run-stage1.sh`。四份 JSON 与 8 个脚本已逐文件 SHA-256 校验。原始轨迹仅留远端，未提交。
 
+### 3.16 NVIDIA A100-PCIE-40GB · Stage 2A 动态 AOT 与独立微基准
+
+[复现入口](scripts/nvidia/stage2a/run.sh) 在预备盘 `$W` 执行 `bash scripts/nvidia/stage2a/run.sh`。[结果](platforms/nvidia/results/stage2a-proto-nvidia.json) 与 16 份脚本、源码逐文件 SHA-256 一致。六仓 HEAD 和跟踪文件不变，未重编生产库，安装、打包、映射三方指纹均同 §3.15。NineToothed 0.26 的 `arange/program_id` 适配仅在原型进程生效。
+
+**AOT 8/8 通过**。Triton 3.6.0，sm_80，warp 32，`BLOCK=256`。动态 i64 形状和步长、特化步长 (1,0,1) 两版 TTIR 分别精确命中 3/6 个 div16 参数，PTX 与 LLIR 均为 9+2 / 6+2，global/profile scratch 均为 0 B。纯 C++ 驱动链接 `-lcuda`，无 libpython/libtorch。两组同时存活地址各测 1027、2053、1040、2080，BF16 位级一致，尾后 `0xffff` 全部完好。
+
+**主扫描**。ABI 1 独立 pybind11，BF16 共 29 组形状、266 组配置，均通过各自误差检查。CUDA Event 预热 3 次，取 7 组均值的中位数，小算子每对事件包 50 次。下表单位 ms，加速比以同次原生 slot 0 为准，w/s 分别表示 warps/stages。
+
+| 代表输入 | 最快九齿配置 | 原生 → 九齿 | PyTorch | 加速 |
+| --- | --- | ---: | ---: | ---: |
+| Patch Conv 10×3×14×14364 | 64×128×32 w8 s2 | 509.310 → 2.843 | 0.932 | 179.17× |
+| SigLIP FA 10×1026×16×72，单层 | 128×64 w8 s3 | 11.131 → 5.811 | 0.503 | 1.92× |
+| 广播 Add 10260×4304 | 直连行 1024 w4 | 0.782 → 0.179 | 0.191 | 4.38× |
+| 残差 Add 10260×1152 | flat 1024 w8 | 0.122 → 0.056 | 0.056 | 2.16× |
+| GELU none 10260×4304 | flat 2048 w8 | 0.445 → 0.131 | 0.133 | 3.39× |
+| SiluAndMul 702×18944 | 直连行 2048 w8 | 0.182 → 0.064 | 0.142 | 2.82× |
+
+- **视觉**。Conv 覆盖方图、单图和 oc=70，对 FP32 最大绝对误差 0.02878 以内。FA 对 FP32、原生未融合路径及 BF16 SDPA 的最大误差均 ≤0.000245。150 组视觉配置 PTX 都有 `mma.sync`，未见 `cp.async`。另起进程复测真实形状，42 个 cubin 指纹逐项一致，主扫描胜出配置变为 241.79× / 3.49×，复测 Conv 最快为 128×64×32 w8 s3（308.15×）。跨进程波动原因未定，暂不固化派发。原生 `FlashAttnWithKvcache` slot 0 源码支持无页表、无长度的密集非因果输入，三种形状均能创建描述符，未执行该融合路径。严格消融须保留 §3.15 原生未融合基线。
+- **取舍**。广播 Add 两档直连行 4.38× / 2.09×，优于 flat 的 1.31× / 0.97×。LayerNorm 仅 0.70–0.91×。Decode 的 RMSNorm 与 SiluAndMul 均低于 1.15×，残差 Add 单次只省 0.59 µs。RoPE 动态步长 4608，28+4 与 32 头均为单核，1.58–1.66×，每次省 1.97–2.15 µs。原位残差与 V 切片均位级无误。Decode 仅记录，未测分页注意力。
+- **估算**。仅按 §3.15 的 Conv 与 27 层视觉未融合路径占 GPU 核时间的比例，套用主扫描加速比，保持预处理与 Decode 不变。64/128 tok 的 TTFT 预计约 329/331 ms（−68.4%），Total 约 1333/2181 ms（−34.9% / −24.8%）。未计接入开销和向量收益，尚无 Stage 2B 端到端实测。
+
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
@@ -551,7 +572,7 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **天数智芯 BI-V150 已封板**：主控最终交叉审计通过，8 个 slot-9 算子与四件套权威数据已归档（§3.11）。
 - [x] **摩尔线程 MTT S4000 Stage 1 & Stage 2A 完成**：原生基线冻结（§3.12），`mtgpu` Triton 3.2 动态 AOT 契约验证（`en_wmma=True` 4× 突破、纯 C++ 8/8 PASS）与五大金矿原型微基准完成（§3.13）。
 - [x] **摩尔线程 MTT S4000 已封板**：Stage 2B-2 四件套、终版补丁与主控最终交叉审计完成（§3.14）。
-- [x] **NVIDIA A100 Stage 1 已冻结**（§3.15）。可立即关机停表，等待主控审阅与 Stage 2 方案，未编写性能优化补丁。
+- [x] **NVIDIA A100 Stage 1 冻结与 Stage 2A 原型标定完成**（§3.15–3.16）。可关机停表，等待主控审阅并签发 Stage 2B 指令。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理昇腾 + 沐曦 + 天数智芯 + 摩尔线程的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
