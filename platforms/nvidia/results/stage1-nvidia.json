@@ -1,0 +1,1803 @@
+{
+  "hardware": {
+    "name": "NVIDIA A100-PCIE-40GB",
+    "clocks.max.sm [MHz]": "1410 MHz",
+    "clocks.max.memory [MHz]": "1215 MHz",
+    "memory.total [MiB]": "40960 MiB",
+    "driver_version": "580.119.02",
+    "compute_cap": "8.0",
+    "power.limit [W]": "250.00 W",
+    "sm_count": 108,
+    "warp_size": 32,
+    "l2_bytes": 41943040,
+    "theoretical_GB_s": 1555,
+    "nproc": 96,
+    "memory": "Mem:           754Gi        90Gi       232Gi       375Mi       436Gi       663Gi",
+    "cgroup_cpu_max": "1100000 100000",
+    "cgroup_memory_max": "96636764160"
+  },
+  "environment": {
+    "python": "3.12.3",
+    "os": "Ubuntu 24.04.4 LTS",
+    "packages": {
+      "torch": "2.11.0+cu128",
+      "torchvision": "0.26.0+cu128",
+      "triton": "3.6.0",
+      "ninetoothed": "0.26.0",
+      "transformers": "4.44.2",
+      "tokenizers": "0.19.1",
+      "safetensors": "0.8.0",
+      "pybind11": "3.1.0",
+      "pytest": "9.2.0",
+      "pillow": "12.1.1",
+      "timm": "1.0.32",
+      "einops": "0.8.2",
+      "janus": "2.1.1",
+      "xxhash": "4.1.0"
+    },
+    "cuda_available": true,
+    "bf16_supported": true,
+    "bf16_matmul_64x64_ones": 64.0,
+    "cxx11_abi": true,
+    "nvcc": "Cuda compilation tools, release 12.8, V12.8.93",
+    "gcc": "13.3.0",
+    "cmake": "cmake version 4.2.3",
+    "xmake": "xmake v3.1.3+20261212",
+    "torch_cuda": "12.8",
+    "device": "cuda",
+    "python_flash_attn": false,
+    "OMP_NUM_THREADS": "8"
+  },
+  "commits": {
+    "InfiniCCL": "eed517b0a60d820984cdec86773742364665c4d9",
+    "InfiniCore": "b350edf6d06f6c312ac7eb2c115008799e05e5e6",
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "InfiniRT": "05865f0e342d7b8836665a950b3d3cba8ef815e9",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "tracked_diff": {
+    "InfiniCCL": "",
+    "InfiniCore": "",
+    "InfiniLM": "",
+    "InfiniOps": "",
+    "InfiniRT": "",
+    "NineToothed": ""
+  },
+  "config": {
+    "model": "MiniCPM-V-2_6 BF16",
+    "batch": 1,
+    "tensor_parallel": 1,
+    "paged_kv": [
+      64,
+      256
+    ],
+    "prefix_caching": false,
+    "enable_graph": false,
+    "ignore_eos": true,
+    "top_k": 1,
+    "reference": "PyTorch BF16 SDPA, repetition_penalty=1.0, cuda:0"
+  },
+  "targets_py": {
+    "profile": "nvidia-a100",
+    "arch": "sm_80",
+    "device": "cuda",
+    "backends": [
+      "triton",
+      "tilelang",
+      "cuda"
+    ],
+    "unsupported": [
+      "dtype.fp8"
+    ]
+  },
+  "untracked_build_products": {
+    "InfiniCCL": [],
+    "InfiniCore": [],
+    "InfiniLM": [
+      "python/_infinilm.cpython-312-x86_64-linux-gnu.so",
+      "python/infinilm/_lib/libinfiniccl.so",
+      "python/infinilm/_lib/libinfinilm_runtime.so",
+      "python/infinilm/_lib/libinfiniops.so",
+      "python/infinilm/_lib/libinfinirt.so",
+      "python/infinilm/licenses/InfiniOps/LICENSE"
+    ],
+    "InfiniOps": [],
+    "InfiniRT": [],
+    "NineToothed": []
+  },
+  "model_sha256": {
+    "model-00001-of-00004.safetensors": "327b5e63ac7729d00b0b17233a0d648a623fc080cc1069dce9cb79478cdaf2b5",
+    "model-00002-of-00004.safetensors": "e6d7af1f12ba8c72fec16ba3f3951df5643bef24de8b0af5baec67290c07ca4f",
+    "model-00003-of-00004.safetensors": "e9ba1332c74a92b9c8af5fbc2c2da1baa8cd5ed4fd8056b98a586ff4bc3e54cf",
+    "model-00004-of-00004.safetensors": "16fcfafa8caaa67e16f9dae7cc79bf081eb59d4e248723a8e79d9678e42732fe",
+    "radar_final.png": "70c06ada634e439926167f97db1eda35ba691a238a84bb2a3ab08996b6ff1dc3"
+  },
+  "build": {
+    "configs": {
+      "InfiniRT": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_ARCHITECTURES": "80",
+        "CMAKE_CUDA_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "WITH_ASCEND": "OFF",
+        "WITH_CAMBRICON": "OFF",
+        "WITH_CPU": "ON",
+        "WITH_HYGON": "OFF",
+        "WITH_ILUVATAR": "OFF",
+        "WITH_MARS": "OFF",
+        "WITH_METAX": "OFF",
+        "WITH_MOORE": "OFF",
+        "WITH_NVIDIA": "ON",
+        "WITH_THEAD": "OFF"
+      },
+      "InfiniCCL": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_ARCHITECTURES": "80",
+        "CMAKE_CUDA_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "WITH_ASCEND": "OFF",
+        "WITH_CAMBRICON": "OFF",
+        "WITH_CNCL": "OFF",
+        "WITH_HCCL": "OFF",
+        "WITH_HYGON": "OFF",
+        "WITH_ILUVATAR": "OFF",
+        "WITH_MCCL": "OFF",
+        "WITH_METAX": "OFF",
+        "WITH_MOORE": "OFF",
+        "WITH_MPICH": "OFF",
+        "WITH_NCCL": "ON",
+        "WITH_NVIDIA": "ON",
+        "WITH_OMPI": "OFF",
+        "WITH_THEAD": "OFF",
+        "WITH_CPU": "ON"
+      },
+      "InfiniOps": {
+        "BUILD_NVIDIA_FLASH_INFERENCE": "ON",
+        "BUILD_NVIDIA_W4_MARLIN": "OFF",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_ARCHITECTURES": "80",
+        "CMAKE_CUDA_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "INFINI_OPS_OPS": "/root/rivermind-data/infinitensor-nvidia/logs/nvidia-ops.json",
+        "WITH_ASCEND": "OFF",
+        "WITH_CAMBRICON": "OFF",
+        "WITH_CPU": "ON",
+        "WITH_HYGON": "OFF",
+        "WITH_ILUVATAR": "OFF",
+        "WITH_LINKED": "OFF",
+        "WITH_MARS": "OFF",
+        "WITH_METAX": "OFF",
+        "WITH_MOORE": "OFF",
+        "WITH_NINETOOTHED": "OFF",
+        "WITH_NVIDIA": "ON",
+        "WITH_THEAD": "OFF",
+        "WITH_TORCH": "OFF",
+        "WITH_TRITON": "OFF"
+      }
+    },
+    "jobs": 8,
+    "InfiniLM": "xmake release --cxx11-abi=1, editable",
+    "ops_count": {
+      "nvidia": 80,
+      "cpu_only": [
+        "row_l2_normalize",
+        "top_k_top_p_sample_infinilm",
+        "top_k_top_p_sampler",
+        "top_k_top_p_sampling_from_logits"
+      ],
+      "public_api_only": [
+        "matmul_weight_nz",
+        "trans_matmul_weight_nz",
+        "upsample_bicubic2d",
+        "w4_marlin_gemm",
+        "w4_marlin_parameters",
+        "w4_marlin_repack"
+      ],
+      "total": 90
+    },
+    "library": {
+      "paths": {
+        "installed": "/root/rivermind-data/infinitensor-nvidia/install/lib/libinfiniops.so",
+        "packaged": "/root/rivermind-data/infinitensor-nvidia/src/InfiniLM/python/infinilm/_lib/libinfiniops.so",
+        "mapped": "/root/rivermind-data/infinitensor-nvidia/install/lib/libinfiniops.so"
+      },
+      "sha256": {
+        "installed": "7110662472afdfe5fc1011871f161e234867e8349ffabb46fe6389d6f69d8467",
+        "packaged": "7110662472afdfe5fc1011871f161e234867e8349ffabb46fe6389d6f69d8467",
+        "mapped": "7110662472afdfe5fc1011871f161e234867e8349ffabb46fe6389d6f69d8467"
+      }
+    }
+  },
+  "probes": {
+    "signature": {
+      "x": "*bf16",
+      "y": "*bf16",
+      "out": "*bf16",
+      "ninetoothed_ninetoothed_tensor_9_size_0": "i64",
+      "ninetoothed_ninetoothed_tensor_9_stride_0": "constexpr",
+      "ninetoothed_ninetoothed_tensor_10_size_0": "i64",
+      "ninetoothed_ninetoothed_tensor_10_stride_0": "constexpr",
+      "ninetoothed_ninetoothed_tensor_11_size_0": "i64",
+      "ninetoothed_ninetoothed_tensor_11_stride_0": "constexpr",
+      "BLOCK": "constexpr"
+    },
+    "constexprs": {
+      "ninetoothed_ninetoothed_tensor_9_stride_0": 1,
+      "ninetoothed_ninetoothed_tensor_10_stride_0": 1,
+      "ninetoothed_ninetoothed_tensor_11_stride_0": 1,
+      "BLOCK": 256
+    },
+    "attrs": {
+      "(0,)": [
+        [
+          "tt.divisibility",
+          16
+        ]
+      ],
+      "(1,)": [
+        [
+          "tt.divisibility",
+          16
+        ]
+      ],
+      "(2,)": [
+        [
+          "tt.divisibility",
+          16
+        ]
+      ]
+    },
+    "ast_source": "(fn, signature, constexprs=None, attrs=None) -> 'None'",
+    "target": "GPUTarget(backend='cuda', arch=80, warp_size=32)",
+    "ttir": "  tt.func public @stage1_add_kernel(%x: !tt.ptr<bf16> {tt.divisibility = 16 : i32} loc(\"x\"(#loc)), %y: !tt.ptr<bf16> {tt.divisibility = 16 : i32} loc(\"y\"(#loc)), %out: !tt.ptr<bf16> {tt.divisibility = 16 : i32} loc(\"out\"(#loc)), %ninetoothed_ninetoothed_tensor_9_size_0: i64 loc(\"ninetoothed_ninetoothed_tensor_9_size_0\"(#loc)), %ninetoothed_ninetoothed_tensor_10_size_0: i64 loc(\"ninetoothed_ninetoothed_tensor_10_size_0\"(#loc)), %ninetoothed_ninetoothed_tensor_11_size_0: i64 loc(\"ninetoothed_ninetoothed_tensor_11_size_0\"(#loc))) attributes {noinline = false} {",
+    "ptx": ".entry stage1_add_kernel(\n\t.param .u64 .ptr .global .align 1 stage1_add_kernel_param_0,\n\t.param .u64 .ptr .global .align 1 stage1_add_kernel_param_1,\n\t.param .u64 .ptr .global .align 1 stage1_add_kernel_param_2,\n\t.param .u64 stage1_add_kernel_param_3,\n\t.param .u64 stage1_add_kernel_param_4,\n\t.param .u64 stage1_add_kernel_param_5,\n\t.param .u64 .ptr .global .align 1 stage1_add_kernel_param_6,\n\t.param .u64 .ptr .global .align 1 stage1_add_kernel_param_7\n)",
+    "llir": "define ptx_kernel void @stage1_add_kernel(ptr addrspace(1) %0, ptr addrspace(1) %1, ptr addrspace(1) %2, i64 %3, i64 %4, i64 %5, ptr addrspace(1) readnone captures(none) %6, ptr addrspace(1) readnone captures(none) %7) local_unnamed_addr #0 !dbg !4 {",
+    "format": "ELF64 cubin",
+    "bytes": 9832,
+    "hidden_pointers": 2,
+    "global_scratch_bytes": 0,
+    "profile_scratch_bytes": 0,
+    "shared_bytes": 0,
+    "num_warps": 4,
+    "block": 256,
+    "exp_input_compile": {
+      "bf16": "compiled",
+      "fp16": "compiled",
+      "fp32": "compiled"
+    },
+    "triton": {
+      "link": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "-I/usr/local/cuda/include",
+        "-L/usr/local/cuda/lib64",
+        "/root/rivermind-data/infinitensor-nvidia/scripts/nvidia/check-add.cpp",
+        "-lcuda",
+        "-o",
+        "triton"
+      ],
+      "ldd": [
+        "linux-vdso.so.1",
+        "/usr/local/lib/libnvenc_gpu_filter.so",
+        "libcuda.so.1",
+        "libstdc++.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "/lib64/ld-linux-x86-64.so.2",
+        "libm.so.6",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "librt.so.1"
+      ],
+      "result": "BF16 bitwise PASS 1027/1027, guard PASS 256/256"
+    },
+    "cuda": {
+      "link": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "-I/usr/local/cuda/include",
+        "-L/usr/local/cuda/lib64",
+        "/root/rivermind-data/infinitensor-nvidia/scripts/nvidia/check-add.cpp",
+        "-DEMITTER",
+        "add.o",
+        "-lcudart",
+        "-lcuda",
+        "-o",
+        "cuda"
+      ],
+      "ldd": [
+        "linux-vdso.so.1",
+        "/usr/local/lib/libnvenc_gpu_filter.so",
+        "libcudart.so.12",
+        "libcuda.so.1",
+        "libstdc++.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "/lib64/ld-linux-x86-64.so.2",
+        "libdl.so.2",
+        "libpthread.so.0",
+        "librt.so.1",
+        "libm.so.6"
+      ],
+      "result": "BF16 bitwise PASS 1027/1027, guard PASS 256/256"
+    }
+  },
+  "trace": {
+    "method": "torch.profiler CPU + CUDA, CUPTI kernel durations in four warmed LLMEngine.step ranges; device_pct uses the sum of GPU kernel durations, excluding memcpy/memset. Host API time can overlap GPU execution. Decode means are per step over all three steps.",
+    "profile_token_ids": [
+      108893,
+      116996,
+      101987,
+      107186
+    ],
+    "steps": [
+      {
+        "step": 0,
+        "wall_ms": 1192.398136,
+        "host": {
+          "cudaStreamSynchronize": {
+            "count": 24,
+            "host_ms": 618.239909
+          },
+          "cudaMemcpyAsync": {
+            "count": 19,
+            "host_ms": 501.340664,
+            "long_calls": [
+              {
+                "direction": "Memcpy HtoD (Pageable -> Device)",
+                "bytes": 12065760,
+                "host_ms": 2.356059,
+                "device_us": 2188.687
+              },
+              {
+                "direction": "Memcpy DtoH (Device -> Pageable)",
+                "bytes": 160,
+                "host_ms": 426.282254,
+                "device_us": 3.008
+              },
+              {
+                "direction": "Memcpy HtoD (Pageable -> Device)",
+                "bytes": 73543680,
+                "host_ms": 14.560317,
+                "device_us": 14373.83
+              },
+              {
+                "direction": "Memcpy DtoH (Device -> Pageable)",
+                "bytes": 8,
+                "host_ms": 57.965914,
+                "device_us": 2.848
+              }
+            ]
+          },
+          "cudaDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          }
+        },
+        "kernel_count": 908,
+        "overlapping_pairs": 0,
+        "kernel_ms": 1118.838868,
+        "families": [
+          {
+            "name": "ConvKernel",
+            "count": 1.0,
+            "ms": 618.137455,
+            "device_pct": 55.248
+          },
+          {
+            "name": "SoftmaxInfinilmKernel",
+            "count": 28.0,
+            "ms": 238.418113,
+            "device_pct": 21.309
+          },
+          {
+            "name": "cuBLAS GEMM/GEMV",
+            "count": 283.0,
+            "ms": 137.531853,
+            "device_pct": 12.292
+          },
+          {
+            "name": "AddKernel",
+            "count": 196.0,
+            "ms": 62.975936,
+            "device_pct": 5.629
+          },
+          {
+            "name": "CopyKernel",
+            "count": 142.0,
+            "ms": 32.613546,
+            "device_pct": 2.915
+          },
+          {
+            "name": "GeluInfinilmKernel",
+            "count": 27.0,
+            "ms": 13.836194,
+            "device_pct": 1.237
+          },
+          {
+            "name": "LayerNormKernel",
+            "count": 58.0,
+            "ms": 5.747819,
+            "device_pct": 0.514
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 5.620198,
+            "device_pct": 0.502
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 1.530989,
+            "device_pct": 0.137
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 28.0,
+            "ms": 1.308807,
+            "device_pct": 0.117
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.681765,
+            "device_pct": 0.061
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.35056,
+            "device_pct": 0.031
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 2.0,
+            "ms": 0.055712,
+            "device_pct": 0.005
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.016416,
+            "device_pct": 0.001
+          },
+          {
+            "name": "Argmax",
+            "count": 2.0,
+            "ms": 0.013505,
+            "device_pct": 0.001
+          }
+        ]
+      },
+      {
+        "step": 1,
+        "wall_ms": 13.998965,
+        "host": {
+          "cudaStreamSynchronize": {
+            "count": 10,
+            "host_ms": 0.05363
+          },
+          "cudaMemcpyAsync": {
+            "count": 9,
+            "host_ms": 8.763986,
+            "long_calls": [
+              {
+                "direction": "Memcpy DtoH (Device -> Pageable)",
+                "bytes": 8,
+                "host_ms": 8.72871,
+                "device_us": 2.368
+              }
+            ]
+          },
+          "cudaDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          }
+        },
+        "kernel_count": 369,
+        "overlapping_pairs": 0,
+        "kernel_ms": 12.773781,
+        "families": [
+          {
+            "name": "cuBLAS GEMM/GEMV",
+            "count": 141.0,
+            "ms": 11.292854,
+            "device_pct": 88.407
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 0.487614,
+            "device_pct": 3.817
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 56.0,
+            "ms": 0.455906,
+            "device_pct": 3.569
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.172866,
+            "device_pct": 1.353
+          },
+          {
+            "name": "AddKernel",
+            "count": 28.0,
+            "ms": 0.1368,
+            "device_pct": 1.071
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 0.108159,
+            "device_pct": 0.847
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.09168,
+            "device_pct": 0.718
+          },
+          {
+            "name": "Argmax",
+            "count": 2.0,
+            "ms": 0.013503,
+            "device_pct": 0.106
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1.0,
+            "ms": 0.008863,
+            "device_pct": 0.069
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.005536,
+            "device_pct": 0.043
+          }
+        ]
+      },
+      {
+        "step": 2,
+        "wall_ms": 13.652933,
+        "host": {
+          "cudaStreamSynchronize": {
+            "count": 10,
+            "host_ms": 0.052707
+          },
+          "cudaMemcpyAsync": {
+            "count": 9,
+            "host_ms": 8.770551,
+            "long_calls": [
+              {
+                "direction": "Memcpy DtoH (Device -> Pageable)",
+                "bytes": 8,
+                "host_ms": 8.738138000000001,
+                "device_us": 2.561
+              }
+            ]
+          },
+          "cudaDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          }
+        },
+        "kernel_count": 369,
+        "overlapping_pairs": 0,
+        "kernel_ms": 12.687614,
+        "families": [
+          {
+            "name": "cuBLAS GEMM/GEMV",
+            "count": 141.0,
+            "ms": 11.239823,
+            "device_pct": 88.589
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 0.474085,
+            "device_pct": 3.737
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 56.0,
+            "ms": 0.443044,
+            "device_pct": 3.492
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.170913,
+            "device_pct": 1.347
+          },
+          {
+            "name": "AddKernel",
+            "count": 28.0,
+            "ms": 0.132515,
+            "device_pct": 1.044
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 0.105571,
+            "device_pct": 0.832
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.093407,
+            "device_pct": 0.736
+          },
+          {
+            "name": "Argmax",
+            "count": 2.0,
+            "ms": 0.013248,
+            "device_pct": 0.104
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1.0,
+            "ms": 0.009408,
+            "device_pct": 0.074
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.0056,
+            "device_pct": 0.044
+          }
+        ]
+      },
+      {
+        "step": 3,
+        "wall_ms": 13.477603,
+        "host": {
+          "cudaStreamSynchronize": {
+            "count": 10,
+            "host_ms": 0.053924
+          },
+          "cudaMemcpyAsync": {
+            "count": 9,
+            "host_ms": 8.650478,
+            "long_calls": [
+              {
+                "direction": "Memcpy DtoH (Device -> Pageable)",
+                "bytes": 8,
+                "host_ms": 8.620790000000001,
+                "device_us": 2.273
+              }
+            ]
+          },
+          "cudaDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "cudaMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          }
+        },
+        "kernel_count": 369,
+        "overlapping_pairs": 0,
+        "kernel_ms": 12.554875,
+        "families": [
+          {
+            "name": "cuBLAS GEMM/GEMV",
+            "count": 141.0,
+            "ms": 11.188521,
+            "device_pct": 89.117
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 0.432104,
+            "device_pct": 3.442
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 56.0,
+            "ms": 0.426692,
+            "device_pct": 3.399
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.166563,
+            "device_pct": 1.327
+          },
+          {
+            "name": "AddKernel",
+            "count": 28.0,
+            "ms": 0.128897,
+            "device_pct": 1.027
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 0.101761,
+            "device_pct": 0.811
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.083777,
+            "device_pct": 0.667
+          },
+          {
+            "name": "Argmax",
+            "count": 2.0,
+            "ms": 0.01232,
+            "device_pct": 0.098
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1.0,
+            "ms": 0.008864,
+            "device_pct": 0.071
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.005376,
+            "device_pct": 0.043
+          }
+        ]
+      }
+    ],
+    "attention_paths": {
+      "basis": "Source dispatch plus matching CUPTI symbols, not runtime slot instrumentation.",
+      "siglip": {
+        "source": "InfiniLM/csrc/models/minicpmv/siglip_vision.cpp:239-273",
+        "branch": "PAGED_ATTN takes the unfused else branch. DefaultConfig selects first active slot.",
+        "slots": {
+          "Copy": 0,
+          "Gemm": 0,
+          "Softmax": 0
+        },
+        "pattern": [
+          "CopyKernel",
+          "CopyKernel",
+          "CopyKernel",
+          "cuBLAS GEMM/GEMV",
+          "SoftmaxInfinilmKernel",
+          "cuBLAS GEMM/GEMV",
+          "CopyKernel"
+        ],
+        "layers": 27,
+        "nested_in_prefill_families": true,
+        "sum_ms": 315.94004200000006,
+        "breakdown_ms": {
+          "CopyKernel": 29.958424,
+          "cuBLAS GEMM/GEMV": 48.517623,
+          "SoftmaxInfinilmKernel": 237.46399500000004
+        }
+      },
+      "paged": {
+        "source": "InfiniLM/csrc/layers/attention/backends/paged_attn.cpp:48-94",
+        "slots": {
+          "ReshapeAndCacheFlash": 0,
+          "FlashAttnVarlenFunc": 0,
+          "FlashAttnWithKvcache": 0
+        },
+        "evidence": "Equal K/V head widths 128 exclude MLA slot 1. Native slot 0 uses infini_flash::flash_fwd_splitkv_kernel for prefill and decode, plus flash_fwd_splitkv_combine_kernel in decode. See symbols for counts and grids."
+      }
+    },
+    "kernels_outside_steps": 0,
+    "prefill_top8": [
+      {
+        "name": "ConvKernel",
+        "count": 1.0,
+        "ms": 618.137455,
+        "device_pct": 55.248
+      },
+      {
+        "name": "SoftmaxInfinilmKernel",
+        "count": 28.0,
+        "ms": 238.418113,
+        "device_pct": 21.309
+      },
+      {
+        "name": "cuBLAS GEMM/GEMV",
+        "count": 283.0,
+        "ms": 137.531853,
+        "device_pct": 12.292
+      },
+      {
+        "name": "AddKernel",
+        "count": 196.0,
+        "ms": 62.975936,
+        "device_pct": 5.629
+      },
+      {
+        "name": "CopyKernel",
+        "count": 142.0,
+        "ms": 32.613546,
+        "device_pct": 2.915
+      },
+      {
+        "name": "GeluInfinilmKernel",
+        "count": 27.0,
+        "ms": 13.836194,
+        "device_pct": 1.237
+      },
+      {
+        "name": "LayerNormKernel",
+        "count": 58.0,
+        "ms": 5.747819,
+        "device_pct": 0.514
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "count": 28.0,
+        "ms": 5.620198,
+        "device_pct": 0.502
+      }
+    ],
+    "decode_mean": [
+      {
+        "name": "cuBLAS GEMM/GEMV",
+        "count": 141.0,
+        "ms": 11.240399,
+        "device_pct": 88.702
+      },
+      {
+        "name": "FusedAddRmsNormKernel",
+        "count": 56.0,
+        "ms": 0.464601,
+        "device_pct": 3.666
+      },
+      {
+        "name": "Paged FlashAttention",
+        "count": 56.0,
+        "ms": 0.441881,
+        "device_pct": 3.487
+      },
+      {
+        "name": "RotaryEmbeddingKernel",
+        "count": 28.0,
+        "ms": 0.170114,
+        "device_pct": 1.342
+      },
+      {
+        "name": "AddKernel",
+        "count": 28.0,
+        "ms": 0.132737,
+        "device_pct": 1.047
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "count": 28.0,
+        "ms": 0.105164,
+        "device_pct": 0.83
+      },
+      {
+        "name": "ReshapeAndCacheFlashKernel",
+        "count": 28.0,
+        "ms": 0.089621,
+        "device_pct": 0.707
+      },
+      {
+        "name": "Argmax",
+        "count": 2.0,
+        "ms": 0.013024,
+        "device_pct": 0.103
+      },
+      {
+        "name": "EmbeddingContiguousKernel",
+        "count": 1.0,
+        "ms": 0.009045,
+        "device_pct": 0.071
+      },
+      {
+        "name": "RmsNormKernel",
+        "count": 1.0,
+        "ms": 0.005504,
+        "device_pct": 0.043
+      }
+    ],
+    "decode_non_projection_top8": [
+      {
+        "name": "FusedAddRmsNormKernel",
+        "count": 56.0,
+        "ms": 0.464601,
+        "device_pct": 3.666
+      },
+      {
+        "name": "Paged FlashAttention",
+        "count": 56.0,
+        "ms": 0.441881,
+        "device_pct": 3.487
+      },
+      {
+        "name": "RotaryEmbeddingKernel",
+        "count": 28.0,
+        "ms": 0.170114,
+        "device_pct": 1.342
+      },
+      {
+        "name": "AddKernel",
+        "count": 28.0,
+        "ms": 0.132737,
+        "device_pct": 1.047
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "count": 28.0,
+        "ms": 0.105164,
+        "device_pct": 0.83
+      },
+      {
+        "name": "ReshapeAndCacheFlashKernel",
+        "count": 28.0,
+        "ms": 0.089621,
+        "device_pct": 0.707
+      },
+      {
+        "name": "Argmax",
+        "count": 2.0,
+        "ms": 0.013024,
+        "device_pct": 0.103
+      },
+      {
+        "name": "EmbeddingContiguousKernel",
+        "count": 1.0,
+        "ms": 0.009045,
+        "device_pct": 0.071
+      }
+    ],
+    "symbols": {
+      "void infini::ops::EmbeddingContiguousKernel<(infini::rt::Device::Type)1, __nv_bfloat16, long>(__nv_bfloat16*, long const*, __nv_bfloat16 const*, unsigned long, long, unsigned long, unsigned long)": {
+        "family": "EmbeddingContiguousKernel",
+        "count": [
+          2,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          55.712,
+          8.863,
+          9.408,
+          8.864
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::ConvKernel<(infini::rt::Device::Type)1, __nv_bfloat16, 1024u>(__nv_bfloat16*, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, long const*, long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, long, bool)": {
+        "family": "ConvKernel",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          618137.455,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          11543,
+          1,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::AddKernel<(infini::rt::Device::Type)1, __nv_bfloat16, 1024u>(__nv_bfloat16*, __nv_bfloat16 const*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, unsigned long, unsigned long, bool, bool, bool, double)": {
+        "family": "AddKernel",
+        "count": [
+          196,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          62975.936,
+          136.8,
+          132.515,
+          128.897
+        ],
+        "grid": [
+          11543,
+          1,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::nvidia_layer_norm_detail::(anonymous namespace)::LayerNormKernel<__nv_bfloat16>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, infini::ops::nvidia_layer_norm_detail::Layout, float)": {
+        "family": "LayerNormKernel",
+        "count": [
+          58,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          5747.819,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          10260,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_32x5_tn": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          28,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          9869.35,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          27,
+          81,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::CopyKernel<__nv_bfloat16, 1024u>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, bool, bool)": {
+        "family": "CopyKernel",
+        "count": [
+          142,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          32613.546,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          11543,
+          1,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void cutlass::Kernel2<cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_32x1_tn_align2>(cutlass_80_wmma_tensorop_bf16_s161616gemm_bf16_32x32_32x1_tn_align2::Params)": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          27,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          36306.88,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          264,
+          5,
+          160
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::SoftmaxInfinilmKernel<1024u, (infini::rt::Device::Type)1, __nv_bfloat16>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, unsigned long)": {
+        "family": "SoftmaxInfinilmKernel",
+        "count": [
+          28,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          238418.113,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          65535,
+          3,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_nn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_nn_align2::Params)": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          27,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          12210.743,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          5,
+          1,
+          160
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_64x3_tn": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          83,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          29700.21,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          9,
+          41,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::GeluInfinilmKernel<(infini::rt::Device::Type)1, __nv_bfloat16, 1024u>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, bool, bool)": {
+        "family": "GeluInfinilmKernel",
+        "count": [
+          27,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          13836.194,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          43125,
+          1,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_64x3_tn": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          114,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          43884.119,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          14,
+          5,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_128x64_64x3_tn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_128x64_64x3_tn_align2::Params)": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          110.689,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          8,
+          2,
+          280
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_128x64_64x3_nn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_128x64_64x3_nn_align2::Params)": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          112.833,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          1,
+          1,
+          280
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_64x3_nn": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          91.424,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          14,
+          5,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::RmsNormKernel<1024u, (infini::rt::Device::Type)1, float, __nv_bfloat16, __nv_bfloat16>(__nv_bfloat16*, long, long, __nv_bfloat16 const*, long, long, __nv_bfloat16 const*, unsigned long, unsigned long, float)": {
+        "family": "RmsNormKernel",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          16.416,
+          5.536,
+          5.6,
+          5.376
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::RotaryEmbeddingKernel<(infini::rt::Device::Type)1, __nv_bfloat16, __nv_bfloat16, true>(long const*, __nv_bfloat16*, __nv_bfloat16*, __nv_bfloat16 const*, long, long, long, long, long, unsigned long, unsigned long, unsigned long, unsigned long, bool)": {
+        "family": "RotaryEmbeddingKernel",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          350.56,
+          172.866,
+          170.913,
+          166.563
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::ReshapeAndCacheFlashKernel<__nv_bfloat16, 1024>(__nv_bfloat16*, __nv_bfloat16*, __nv_bfloat16 const*, __nv_bfloat16 const*, long const*, unsigned long, unsigned long, unsigned long, long, long, long, long, long, long, long, long, long, long)": {
+        "family": "ReshapeAndCacheFlashKernel",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          681.765,
+          91.68,
+          93.407,
+          83.777
+        ],
+        "grid": [
+          4,
+          702,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void infini_flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false>(infini_flash::Flash_fwd_params)": {
+        "family": "Paged FlashAttention",
+        "count": [
+          28,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          1308.807,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          11,
+          1,
+          28
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::FusedAddRmsNormKernel<1024u, (infini::rt::Device::Type)1, float, __nv_bfloat16>(__nv_bfloat16*, long, __nv_bfloat16*, long, __nv_bfloat16 const*, unsigned long, float)": {
+        "family": "FusedAddRmsNormKernel",
+        "count": [
+          56,
+          56,
+          56,
+          56
+        ],
+        "us": [
+          1530.989,
+          487.614,
+          474.085,
+          432.104
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::SiluAndMulKernel<(infini::rt::Device::Type)1, __nv_bfloat16, 1024u>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, bool, bool)": {
+        "family": "SiluAndMulKernel",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          5620.198,
+          108.159,
+          105.571,
+          101.761
+        ],
+        "grid": [
+          12987,
+          1,
+          1
+        ],
+        "block": [
+          1024,
+          1,
+          1
+        ]
+      },
+      "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_tn_align2>(cutlass_80_tensorop_bf16_s16816gemm_bf16_128x256_64x3_tn_align2::Params)": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          5245.605,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          24,
+          149,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::nvidia_argmax_detail::PartialsKernel<__nv_bfloat16>(__nv_bfloat16 const*, infini::ops::nvidia_argmax_detail::Candidate*, int, int, int)": {
+        "family": "Argmax",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          9.345,
+          9.472,
+          9.376,
+          8.8
+        ],
+        "grid": [
+          75,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "infini::ops::nvidia_argmax_detail::FinishKernel(infini::ops::nvidia_argmax_detail::Candidate const*, long*, int, int)": {
+        "family": "Argmax",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          4.16,
+          4.031,
+          3.872,
+          3.52
+        ],
+        "grid": [
+          1,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          0,
+          56,
+          56,
+          56
+        ],
+        "us": [
+          0.0,
+          1585.037,
+          1565.581,
+          1550.313
+        ],
+        "grid": [
+          72,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void infini_flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, false, false, false, false, true, false, true, false>(infini_flash::Flash_fwd_params)": {
+        "family": "Paged FlashAttention",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          260.576,
+          254.15,
+          245.089
+        ],
+        "grid": [
+          1,
+          6,
+          4
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void infini_flash::flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_traits<128, 64, 128, 4, false, false, cutlass::bfloat16_t, Flash_kernel_traits<128, 64, 128, 4, cutlass::bfloat16_t> >, 4, 3, true>(infini_flash::Flash_fwd_params)": {
+        "family": "Paged FlashAttention",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          195.33,
+          188.894,
+          181.603
+        ],
+        "grid": [
+          7,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_tn": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          5690.955,
+          5683.975,
+          5670.663
+        ],
+        "grid": [
+          296,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "ampere_s16816gemm_bf16_64x64_sliced1x2_ldg8_stages_64x6_tn": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          3075.639,
+          3052.629,
+          3037.301
+        ],
+        "grid": [
+          56,
+          1,
+          9
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void cublasLt::splitKreduce_kernel<32, 16, int, float, __nv_bfloat16, float, __nv_bfloat16, false, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, true, false, false>(cublasLt::cublasSplitKParams<float>, float const*, __nv_bfloat16 const*, __nv_bfloat16*, __nv_bfloat16*, float const*, float const*, __nv_bfloat16 const*, float const*, __nv_bfloat16*, void*, long, float*, int*, float*, float*, float const*, float const*, float const*, float const*, float const*)": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          116.705,
+          113.408,
+          110.559
+        ],
+        "grid": [
+          112,
+          1,
+          1
+        ],
+        "block": [
+          32,
+          16,
+          1
+        ]
+      },
+      "void gemv2T_kernel_val<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, 128, 16, 4, 4, false, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>, float, float)": {
+        "family": "cuBLAS GEMM/GEMV",
+        "count": [
+          0,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          0.0,
+          824.518,
+          824.23,
+          819.685
+        ],
+        "grid": [
+          18959,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "bandwidth": {
+    "weight_GB_per_token": 14.138,
+    "peak_GB_s": 1555,
+    "note": "Estimated weight bandwidth, not DRAM counters. End-to-end decode uses median unprofiled TPOT.",
+    "projection_main_kernels_per_step": 113.0,
+    "splitK_reductions_per_step": 28.0,
+    "splitK_reduce_ms": 0.11355733333333334,
+    "blas_kernel_only": {
+      "ms_per_token": 11.126841666666667,
+      "GB_s": 1270.621,
+      "peak_pct": 81.712
+    },
+    "blas_with_reductions": {
+      "ms_per_token": 11.240399,
+      "GB_s": 1257.785,
+      "peak_pct": 80.886
+    },
+    "decode": {
+      "64": {
+        "ms_per_token": 12.958977371454239,
+        "GB_s": 1090.981,
+        "peak_pct": 70.16
+      },
+      "128": {
+        "ms_per_token": 12.982865751493634,
+        "GB_s": 1088.974,
+        "peak_pct": 70.03
+      }
+    }
+  },
+  "artifact_sha256": {
+    "minicpmv-baseline-nvidia.json": "2309863615b5381ea2654eb09698766ab7f0b8072f25ee8e8a3f4f5f2427d551",
+    "minicpmv-logits-nvidia.json": "e8cf5110c50cc0a2c0fd30cde61b2214eee71ee42ca518c9ca7932d1292f94dc",
+    "nvidia-ops.json": "052abfc8e631bde14a8faf9c7a28a142540d7939ae7ce26517191c77bf39cf29"
+  },
+  "free_GiB": 31.52,
+  "reproduce": [
+    "bash scripts/nvidia/run-stage1.sh build",
+    "bash scripts/nvidia/run-stage1.sh"
+  ]
+}
