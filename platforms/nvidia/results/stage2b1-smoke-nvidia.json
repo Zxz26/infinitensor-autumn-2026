@@ -1,0 +1,2172 @@
+{
+  "stage": "Stage 2B-1 (NVIDIA A100-PCIE-40GB minimal 3-repo integration & 64-token E2E smoke)",
+  "device": "NVIDIA A100-PCIE-40GB (1x40 GiB, sm_80, 108 SM, warp_size=32, driver 580.119.02)",
+  "toolchain": {
+    "cuda": "12.8",
+    "python": "3.12",
+    "pytorch": "2.11.0+cu128",
+    "triton": "3.6.0",
+    "ninetoothed": "0.26.0",
+    "target": "cuda/80/w32",
+    "cxx11_abi": 1
+  },
+  "commits": {
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "InfiniCore": "b350edf6d06f6c312ac7eb2c115008799e05e5e6",
+    "InfiniRT": "05865f0e342d7b8836665a950b3d3cba8ef815e9",
+    "InfiniCCL": "eed517b0a60d820984cdec86773742364665c4d9",
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "src_base_modified": false,
+  "admitted_slot9_ops": [
+    "Convolution (nt_nvidia_conv_bias / nt_nvidia_conv_plain, 6D zero-copy transposed dot + clamped bias, 128x64x32 w8 s3)",
+    "Add (nt_nvidia_add_broadcast row-direct 1024 w4; nt_nvidia_add_residual 1D flat 1024 w8)",
+    "Gelu (nt_nvidia_gelu_none 1D flat 2048 w8, mode == 'none')",
+    "SiluAndMul (nt_nvidia_silu_and_mul row-direct 2048 w8, m >= 32)"
+  ],
+  "excluded_by_high_roi_policy": [
+    "SigLIP Vision FlashAttnWithKvcache slot 9 (native slot 0 infini_flash wins 1.56x-6.05x on all 6 BF16/FP16 strided packed-QKV shapes with max_abs <= 0.000182; InfiniLM routes kNvidia SigLIP directly to native slot 0)",
+    "LayerNorm (0.70x-0.91x in Stage 2A)",
+    "FusedAddRmsNorm (< 1.15x in Stage 2A)",
+    "RotaryEmbedding (saves only ~0.056 ms/step)",
+    "Small-tensor / Decode m<32 elementwise ops"
+  ],
+  "codegen_manifest": {
+    "fingerprint": "31a96f8e1f79d1a65bc87a597d9c95816b74ddfcf27ea9433bdc869260560658",
+    "kernels": [
+      "nt_nvidia_conv_bias_bf16",
+      "nt_nvidia_conv_plain_bf16",
+      "nt_nvidia_conv_bias_fp16",
+      "nt_nvidia_conv_plain_fp16",
+      "nt_nvidia_add_broadcast_bf16",
+      "nt_nvidia_add_residual_bf16",
+      "nt_nvidia_gelu_none_bf16",
+      "nt_nvidia_silu_and_mul_bf16",
+      "nt_nvidia_add_broadcast_fp16",
+      "nt_nvidia_add_residual_fp16",
+      "nt_nvidia_gelu_none_fp16",
+      "nt_nvidia_silu_and_mul_fp16"
+    ],
+    "toolchain": {
+      "ninetoothed": "0.26.0",
+      "triton": "3.6.0",
+      "target": "cuda/80/w32",
+      "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Fri_Feb_21_20:23:50_PST_2025\nCuda compilation tools, release 12.8, V12.8.93\nBuild cuda_12.8.r12.8/compiler.35583870_0"
+    }
+  },
+  "libinfiniops_sha256": {
+    "stage1_baseline": "7110662472afdfe5fc1011871f161e234867e8349ffabb46fe6389d6f69d8467",
+    "installed": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+    "packaged": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+    "mapped": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+    "all_three_equal": true
+  },
+  "patches": {
+    "NineToothed": {
+      "patch_file": "platforms/nvidia/patches/ninetoothed-nvidia-triton-aot.patch",
+      "sha256": "449c8a92e8752513925ebf2a74e8da76b09c1a80708272417a67259022fe74ba",
+      "patch_lines": 960,
+      "src_added": 415,
+      "src_deleted": 1,
+      "test_added": 461,
+      "test_deleted": 0,
+      "files": [
+        {
+          "file": "src/ninetoothed/backends/emitters/ssa.py",
+          "added": 11,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/backends/emitters/triton.py",
+          "added": 6,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/backends/materializers/nvidia_aot.hpp",
+          "added": 107,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/backends/materializers/nvidia_aot.py",
+          "added": 249,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/frontend/python.py",
+          "added": 33,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/ir/operations.py",
+          "added": 9,
+          "deleted": 1,
+          "kind": "src"
+        },
+        {
+          "file": "tests/test_nvidia_aot.py",
+          "added": 461,
+          "deleted": 0,
+          "kind": "test"
+        }
+      ]
+    },
+    "InfiniOps": {
+      "patch_file": "platforms/nvidia/patches/infiniops-nvidia-full.patch",
+      "sha256": "74a99fbeadca8e2055a2c9dbe90a9c501e1815c42bf1f0ed23ce4e45b6c25cce",
+      "patch_lines": 1563,
+      "src_added": 884,
+      "src_deleted": 15,
+      "test_added": 504,
+      "test_deleted": 0,
+      "files": [
+        {
+          "file": "scripts/generate_wrappers.py",
+          "added": 8,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/CMakeLists.txt",
+          "added": 28,
+          "deleted": 12,
+          "kind": "src"
+        },
+        {
+          "file": "src/operator.h",
+          "added": 61,
+          "deleted": 3,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/generate.py",
+          "added": 158,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/views.hpp",
+          "added": 95,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/convolution.h",
+          "added": 97,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/add.h",
+          "added": 61,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/gelu.h",
+          "added": 41,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/silu_and_mul.h",
+          "added": 52,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/recipes/__init__.py",
+          "added": 1,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/recipes/convolution.py",
+          "added": 120,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "src/ninetoothed/nvidia/recipes/elementwise.py",
+          "added": 162,
+          "deleted": 0,
+          "kind": "src"
+        },
+        {
+          "file": "tests/nvidia/harness.cpp",
+          "added": 96,
+          "deleted": 0,
+          "kind": "test"
+        },
+        {
+          "file": "tests/nvidia/run.sh",
+          "added": 26,
+          "deleted": 0,
+          "kind": "test"
+        },
+        {
+          "file": "tests/nvidia/test_nvidia_ops.py",
+          "added": 382,
+          "deleted": 0,
+          "kind": "test"
+        }
+      ]
+    },
+    "InfiniLM": {
+      "patch_file": "platforms/nvidia/patches/infinilm-nvidia-minicpmv-opt.patch",
+      "sha256": "5d7a010595a7888e8942c7e41e8b296835a9f952523d20ea56cfc92328c4619d",
+      "patch_lines": 36,
+      "src_added": 17,
+      "src_deleted": 1,
+      "test_added": 0,
+      "test_deleted": 0,
+      "files": [
+        {
+          "file": "csrc/models/minicpmv/siglip_vision.cpp",
+          "added": 17,
+          "deleted": 1,
+          "kind": "src"
+        }
+      ]
+    }
+  },
+  "unit_tests": {
+    "ninetoothed_test_nvidia_aot": "7/7 PASS (-lcuda standalone C++, zero libpython/libtorch in ldd, dynamic/const strides, contract rejections, dual-thread concurrent first-use, null-context thread bootstrap, >48 KiB dynamic SMEM 128x64x32 w8 s3 Tensor Core dot)",
+    "infiniops_tests_nvidia": "100% PASS (34 BF16+FP16 dual-address zero-inversion A/B cases across Conv/Add/Gelu/SiluAndMul + CacheKey::AbsorbAlignment pre-warmed unaligned fallback + non-contiguous rejection + same-process INFINI_OPS_DISABLE_NINETOOTHED=1 toggle)"
+  },
+  "siglip_fa_adjudication": {
+    "decision": "USE_NATIVE_SLOT0_INFINI_FLASH (do NOT admit NineToothed vision_dense_attn slot 9)",
+    "packed_qkv_layout": "[B, S, 3, 16, 72] unbound at dim 2 -> stride (S*3456, 3456, 72, 1), RuntimeWorkspaceHandle pooled workspace",
+    "cases": [
+      {
+        "dtype": "bf16",
+        "shape": [
+          10,
+          1026,
+          16,
+          72
+        ],
+        "stride": [
+          3545856,
+          3456,
+          72,
+          1
+        ],
+        "slot0_max_abs": 0.000134,
+        "slot9_nt_ms": 5.82144,
+        "slot9_max_abs": 0.000139,
+        "pytorch_sdpa_ms": 0.903168,
+        "slot0_vs_slot9_speedup": 2.911,
+        "slot0_eager_async_pool_ms": 1.999872,
+        "slot0_runtime_ws_ms": 0.96256,
+        "slot0_runtime_ws_vs_nt_slot9_speedup": 6.048
+      },
+      {
+        "dtype": "bf16",
+        "shape": [
+          2,
+          512,
+          16,
+          72
+        ],
+        "stride": [
+          1769472,
+          3456,
+          72,
+          1
+        ],
+        "slot0_max_abs": 0.000168,
+        "slot9_nt_ms": 0.242688,
+        "slot9_max_abs": 0.000163,
+        "pytorch_sdpa_ms": 0.065536,
+        "slot0_vs_slot9_speedup": 0.265,
+        "slot0_eager_async_pool_ms": 0.915456,
+        "slot0_runtime_ws_ms": 0.075776,
+        "slot0_runtime_ws_vs_nt_slot9_speedup": 3.203
+      },
+      {
+        "dtype": "bf16",
+        "shape": [
+          1,
+          256,
+          16,
+          72
+        ],
+        "stride": [
+          884736,
+          3456,
+          72,
+          1
+        ],
+        "slot0_max_abs": 0.000182,
+        "slot9_nt_ms": 0.068608,
+        "slot9_max_abs": 0.000198,
+        "pytorch_sdpa_ms": 0.052224,
+        "slot0_vs_slot9_speedup": 0.079,
+        "slot0_eager_async_pool_ms": 0.872448,
+        "slot0_runtime_ws_ms": 0.044032,
+        "slot0_runtime_ws_vs_nt_slot9_speedup": 1.558
+      },
+      {
+        "dtype": "fp16",
+        "shape": [
+          10,
+          1026,
+          16,
+          72
+        ],
+        "stride": [
+          3545856,
+          3456,
+          72,
+          1
+        ],
+        "slot0_max_abs": 1.7e-05,
+        "slot9_nt_ms": 3.191808,
+        "slot9_max_abs": 1.7e-05,
+        "pytorch_sdpa_ms": 0.512,
+        "slot0_vs_slot9_speedup": 2.33,
+        "slot0_eager_async_pool_ms": 1.370112,
+        "slot0_runtime_ws_ms": 0.96256,
+        "slot0_runtime_ws_vs_nt_slot9_speedup": 3.316
+      },
+      {
+        "dtype": "fp16",
+        "shape": [
+          2,
+          512,
+          16,
+          72
+        ],
+        "stride": [
+          1769472,
+          3456,
+          72,
+          1
+        ],
+        "slot0_max_abs": 2e-05,
+        "slot9_nt_ms": 0.239616,
+        "slot9_max_abs": 2e-05,
+        "pytorch_sdpa_ms": 0.068608,
+        "slot0_vs_slot9_speedup": 0.271,
+        "slot0_eager_async_pool_ms": 0.883712,
+        "slot0_runtime_ws_ms": 0.075776,
+        "slot0_runtime_ws_vs_nt_slot9_speedup": 3.162
+      },
+      {
+        "dtype": "fp16",
+        "shape": [
+          1,
+          256,
+          16,
+          72
+        ],
+        "stride": [
+          884736,
+          3456,
+          72,
+          1
+        ],
+        "slot0_max_abs": 2.4e-05,
+        "slot9_nt_ms": 0.068608,
+        "slot9_max_abs": 2.4e-05,
+        "pytorch_sdpa_ms": 0.055296,
+        "slot0_vs_slot9_speedup": 0.079,
+        "slot0_eager_async_pool_ms": 0.873472,
+        "slot0_runtime_ws_ms": 0.043008,
+        "slot0_runtime_ws_vs_nt_slot9_speedup": 1.595
+      }
+    ]
+  },
+  "single_op_ab": {
+    "conv": [
+      {
+        "case": "packed_10x14x14364_bias",
+        "dtype": "bf16",
+        "nat_ms": 509.2649,
+        "nt_ms": 3.0341,
+        "speedup": 167.85
+      },
+      {
+        "case": "square_10x448x448_bias",
+        "dtype": "bf16",
+        "nat_ms": 508.076,
+        "nt_ms": 1.6517,
+        "speedup": 307.61
+      },
+      {
+        "case": "n1_square_448_bias",
+        "dtype": "bf16",
+        "nat_ms": 52.2312,
+        "nt_ms": 0.2427,
+        "speedup": 215.22
+      },
+      {
+        "case": "n2_square_448_plain",
+        "dtype": "bf16",
+        "nat_ms": 102.6652,
+        "nt_ms": 0.3676,
+        "speedup": 279.27
+      },
+      {
+        "case": "n11_oc70_non64_bias",
+        "dtype": "bf16",
+        "nat_ms": 2.9041,
+        "nt_ms": 0.1167,
+        "speedup": 24.88
+      },
+      {
+        "case": "packed_10x14x14364_bias",
+        "dtype": "fp16",
+        "nat_ms": 509.1461,
+        "nt_ms": 1.6527,
+        "speedup": 308.06
+      },
+      {
+        "case": "square_10x448x448_bias",
+        "dtype": "fp16",
+        "nat_ms": 507.7975,
+        "nt_ms": 1.6579,
+        "speedup": 306.3
+      },
+      {
+        "case": "n1_square_448_bias",
+        "dtype": "fp16",
+        "nat_ms": 52.3346,
+        "nt_ms": 0.2427,
+        "speedup": 215.65
+      },
+      {
+        "case": "n2_square_448_plain",
+        "dtype": "fp16",
+        "nat_ms": 102.6898,
+        "nt_ms": 0.3676,
+        "speedup": 279.34
+      },
+      {
+        "case": "n11_oc70_non64_bias",
+        "dtype": "fp16",
+        "nat_ms": 2.8979,
+        "nt_ms": 0.1167,
+        "speedup": 24.82
+      }
+    ],
+    "add": [
+      {
+        "case": "bc_128x1152",
+        "dtype": "bf16",
+        "nat_us": 5.468,
+        "nt_us": 3.973,
+        "speedup": 1.38
+      },
+      {
+        "case": "bc_1024x1152",
+        "dtype": "bf16",
+        "nat_us": 19.968,
+        "nt_us": 7.859,
+        "speedup": 2.54
+      },
+      {
+        "case": "bc_10260x4304",
+        "dtype": "bf16",
+        "nat_us": 781.824,
+        "nt_us": 136.243,
+        "speedup": 5.74
+      },
+      {
+        "case": "res_128x1152",
+        "dtype": "bf16",
+        "nat_us": 3.338,
+        "nt_us": 3.174,
+        "speedup": 1.05
+      },
+      {
+        "case": "res_702x3584",
+        "dtype": "bf16",
+        "nat_us": 16.896,
+        "nt_us": 6.042,
+        "speedup": 2.8
+      },
+      {
+        "case": "res_10260x1152",
+        "dtype": "bf16",
+        "nat_us": 120.73,
+        "nt_us": 56.32,
+        "speedup": 2.14
+      },
+      {
+        "case": "bc_128x1152",
+        "dtype": "fp16",
+        "nat_us": 5.489,
+        "nt_us": 3.953,
+        "speedup": 1.39
+      },
+      {
+        "case": "bc_1024x1152",
+        "dtype": "fp16",
+        "nat_us": 19.968,
+        "nt_us": 7.91,
+        "speedup": 2.52
+      },
+      {
+        "case": "bc_10260x4304",
+        "dtype": "fp16",
+        "nat_us": 801.485,
+        "nt_us": 136.397,
+        "speedup": 5.88
+      },
+      {
+        "case": "res_128x1152",
+        "dtype": "fp16",
+        "nat_us": 3.42,
+        "nt_us": 3.236,
+        "speedup": 1.06
+      },
+      {
+        "case": "res_702x3584",
+        "dtype": "fp16",
+        "nat_us": 17.05,
+        "nt_us": 6.118,
+        "speedup": 2.79
+      },
+      {
+        "case": "res_10260x1152",
+        "dtype": "fp16",
+        "nat_us": 121.498,
+        "nt_us": 56.32,
+        "speedup": 2.16
+      }
+    ],
+    "gelu": [
+      {
+        "m": 64,
+        "dtype": "bf16",
+        "nat_us": 4.383,
+        "nt_us": 3.973,
+        "speedup": 1.1
+      },
+      {
+        "m": 1026,
+        "dtype": "bf16",
+        "nat_us": 32.461,
+        "nt_us": 13.995,
+        "speedup": 2.32
+      },
+      {
+        "m": 10260,
+        "dtype": "bf16",
+        "nat_us": 452.915,
+        "nt_us": 131.123,
+        "speedup": 3.45
+      },
+      {
+        "m": 64,
+        "dtype": "fp16",
+        "nat_us": 4.403,
+        "nt_us": 3.932,
+        "speedup": 1.12
+      },
+      {
+        "m": 1026,
+        "dtype": "fp16",
+        "nat_us": 32.324,
+        "nt_us": 13.585,
+        "speedup": 2.38
+      },
+      {
+        "m": 10260,
+        "dtype": "fp16",
+        "nat_us": 458.854,
+        "nt_us": 131.072,
+        "speedup": 3.5
+      }
+    ],
+    "silu_and_mul": [
+      {
+        "m": 32,
+        "dtype": "bf16",
+        "nat_us": 8.561,
+        "nt_us": 5.059,
+        "speedup": 1.69
+      },
+      {
+        "m": 64,
+        "dtype": "bf16",
+        "nat_us": 14.541,
+        "nt_us": 6.989,
+        "speedup": 2.08
+      },
+      {
+        "m": 702,
+        "dtype": "bf16",
+        "nat_us": 183.552,
+        "nt_us": 64.256,
+        "speedup": 2.86
+      },
+      {
+        "m": 32,
+        "dtype": "fp16",
+        "nat_us": 8.499,
+        "nt_us": 5.038,
+        "speedup": 1.69
+      },
+      {
+        "m": 64,
+        "dtype": "fp16",
+        "nat_us": 14.541,
+        "nt_us": 7.014,
+        "speedup": 2.07
+      },
+      {
+        "m": 702,
+        "dtype": "fp16",
+        "nat_us": 184.474,
+        "nt_us": 64.154,
+        "speedup": 2.88
+      }
+    ]
+  },
+  "e2e_64tok_smoke": {
+    "config": "OpenBMB/MiniCPM-V-2_6 BF16, radar_final.png (1822x1314, 702 prompt tokens), Paged KV 64x256, prefix_caching=False, enable_graph=False, ignore_eos=True; Stage 1 = 1w+5r median, Stage 2B-1 smoke = 1w+3r median",
+    "stage1_frozen_baseline": {
+      "total_ms": 2047.6,
+      "preprocess_ms": 189.44,
+      "ttft_ms": 1043.56,
+      "decode_ms": 816.42,
+      "tpot_ms": 12.96,
+      "decode_tps": 77.17
+    },
+    "nt_off_strict": {
+      "max_tokens": 64,
+      "warmup": 1,
+      "repeats": 3,
+      "total_ms": {
+        "median": 1770.78,
+        "mean": 1773.15,
+        "min": 1768.35,
+        "max": 1780.33
+      },
+      "preprocess_ms": {
+        "median": 191.61,
+        "mean": 192.07,
+        "min": 186.08,
+        "max": 198.51
+      },
+      "ttft_ms": {
+        "median": 765.13,
+        "mean": 765.83,
+        "min": 764.94,
+        "max": 767.41
+      },
+      "decode_ms": {
+        "median": 814.41,
+        "mean": 815.26,
+        "min": 814.23,
+        "max": 817.14
+      },
+      "tpot_ms": {
+        "median": 12.93,
+        "mean": 12.94,
+        "min": 12.92,
+        "max": 12.97
+      },
+      "decode_tps": {
+        "median": 77.36,
+        "mean": 77.28,
+        "min": 77.1,
+        "max": 77.37
+      },
+      "sample_text": "这张图表展示了几种不同模型在多个基准测试中的表现。图表的中心是一个雷达图，每个模型在不同基准测试中的得分用不同颜色的线条表示。图表的坐标轴代表了各个基准测试的名称，如Hallusion Bench、MathVista、AI2D等。\n\n###",
+      "sample_token_ids": [
+        108893,
+        116996,
+        101987,
+        107186,
+        86402,
+        99604,
+        104949,
+        18493,
+        101213,
+        109371,
+        81705,
+        101047,
+        101107,
+        1773,
+        116996,
+        9370,
+        99488,
+        101909,
+        110925,
+        28029,
+        3837,
+        103991,
+        104949,
+        18493,
+        99604,
+        109371,
+        81705,
+        101047,
+        108305,
+        11622,
+        99604,
+        102284,
+        9370,
+        108236,
+        51463,
+        1773,
+        116996,
+        9370,
+        109231,
+        102390,
+        99661,
+        34187,
+        101284,
+        109371,
+        81705,
+        9370,
+        29991,
+        3837,
+        29524,
+        71845,
+        7560,
+        35258,
+        5373,
+        8815,
+        53,
+        9087,
+        5373,
+        15469,
+        17,
+        35,
+        49567,
+        3407,
+        14374,
+        4891
+      ],
+      "runs": [
+        {
+          "total_ms": 1768.3523129671812,
+          "preprocess_ms": 186.07928603887558,
+          "ttft_ms": 765.1304751634598,
+          "decode_ms": 817.1425517648458,
+          "decode_steps": 63,
+          "tpot_ms": 12.970516694680093,
+          "decode_tps": 77.0979309105052,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1780.331814661622,
+          "preprocess_ms": 198.51364940404892,
+          "ttft_ms": 767.4064859747887,
+          "decode_ms": 814.4116792827845,
+          "decode_steps": 63,
+          "tpot_ms": 12.92716951242515,
+          "decode_tps": 77.35645448439695,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1770.7807291299105,
+          "preprocess_ms": 191.6111707687378,
+          "ttft_ms": 764.9438679218292,
+          "decode_ms": 814.2256904393435,
+          "decode_steps": 63,
+          "tpot_ms": 12.924217308561007,
+          "decode_tps": 77.3741245698182,
+          "out_tokens": 64
+        }
+      ]
+    },
+    "nt_on_full": {
+      "max_tokens": 64,
+      "warmup": 1,
+      "repeats": 3,
+      "total_ms": {
+        "median": 1212.86,
+        "mean": 1215.41,
+        "min": 1211.45,
+        "max": 1221.93
+      },
+      "preprocess_ms": {
+        "median": 191.68,
+        "mean": 191.55,
+        "min": 186.64,
+        "max": 196.32
+      },
+      "ttft_ms": {
+        "median": 204.82,
+        "mean": 205.75,
+        "min": 204.13,
+        "max": 208.31
+      },
+      "decode_ms": {
+        "median": 817.29,
+        "mean": 818.11,
+        "min": 816.37,
+        "max": 820.68
+      },
+      "tpot_ms": {
+        "median": 12.97,
+        "mean": 12.99,
+        "min": 12.96,
+        "max": 13.03
+      },
+      "decode_tps": {
+        "median": 77.08,
+        "mean": 77.01,
+        "min": 76.77,
+        "max": 77.17
+      },
+      "sample_text": "这张图表展示了几种不同模型在多个基准测试中的表现。图表的中心是一个雷达图，每个模型在不同基准测试中的得分用不同颜色的线条表示。图表的坐标轴维度包括了各种基准测试的名称，如Hallusion Bench, MathVista, OCRBench等。每个",
+      "sample_token_ids": [
+        108893,
+        116996,
+        101987,
+        107186,
+        86402,
+        99604,
+        104949,
+        18493,
+        101213,
+        109371,
+        81705,
+        101047,
+        101107,
+        1773,
+        116996,
+        9370,
+        99488,
+        101909,
+        110925,
+        28029,
+        3837,
+        103991,
+        104949,
+        18493,
+        99604,
+        109371,
+        81705,
+        101047,
+        108305,
+        11622,
+        99604,
+        102284,
+        9370,
+        108236,
+        51463,
+        1773,
+        116996,
+        9370,
+        109231,
+        102390,
+        106643,
+        100630,
+        34187,
+        100646,
+        109371,
+        81705,
+        9370,
+        29991,
+        3837,
+        29524,
+        71845,
+        7560,
+        35258,
+        11,
+        4149,
+        53,
+        9087,
+        11,
+        80577,
+        33,
+        19762,
+        49567,
+        1773,
+        103991
+      ],
+      "runs": [
+        {
+          "total_ms": 1221.9287268817425,
+          "preprocess_ms": 196.3202003389597,
+          "ttft_ms": 208.31467770040035,
+          "decode_ms": 817.2938488423824,
+          "decode_steps": 63,
+          "tpot_ms": 12.972918235593372,
+          "decode_tps": 77.08365857547246,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1211.4457674324512,
+          "preprocess_ms": 186.64178624749184,
+          "ttft_ms": 204.1275966912508,
+          "decode_ms": 820.6763844937086,
+          "decode_steps": 63,
+          "tpot_ms": 13.026609277677915,
+          "decode_tps": 76.76594719959675,
+          "out_tokens": 64
+        },
+        {
+          "total_ms": 1212.8613572567701,
+          "preprocess_ms": 191.67510233819485,
+          "ttft_ms": 204.81528528034687,
+          "decode_ms": 816.3709696382284,
+          "decode_steps": 63,
+          "tpot_ms": 12.95826935933696,
+          "decode_tps": 77.17079899095162,
+          "out_tokens": 64
+        }
+      ]
+    },
+    "comparisons": {
+      "nt_on_vs_stage1_baseline": {
+        "total_speedup": 1.6882,
+        "total_saved_ms": 834.74,
+        "ttft_speedup": 5.095,
+        "ttft_saved_ms": 838.74
+      },
+      "nt_on_vs_nt_off_pure_ninetoothed": {
+        "total_speedup": 1.46,
+        "total_saved_ms": 557.92,
+        "ttft_speedup": 3.7356,
+        "ttft_saved_ms": 560.31
+      },
+      "nt_off_vs_stage1_siglip_native_fa_gain": {
+        "total_speedup": 1.1563,
+        "total_saved_ms": 276.82,
+        "ttft_speedup": 1.3639,
+        "ttft_saved_ms": 278.43
+      }
+    }
+  },
+  "kineto_verification": {
+    "nt_off_all_trace_nt_total": 0,
+    "nt_off_measured_4step_nt_total": 0,
+    "nt_on_all_trace_nt_total": 251,
+    "nt_on_measured_4step_nt_counts": {
+      "nt_nvidia_add_broadcast_bf16_kernel": 140,
+      "nt_nvidia_add_residual_bf16_kernel": 55,
+      "nt_nvidia_conv_bias_bf16_kernel": 1,
+      "nt_nvidia_gelu_none_bf16_kernel": 27,
+      "nt_nvidia_silu_and_mul_bf16_kernel": 28
+    },
+    "nt_on_kernel_timings_ms": {
+      "nt_nvidia_add_broadcast_bf16_kernel": {
+        "count": 140,
+        "total_ms": 16.7029
+      },
+      "nt_nvidia_add_residual_bf16_kernel": {
+        "count": 55,
+        "total_ms": 3.2907
+      },
+      "nt_nvidia_conv_bias_bf16_kernel": {
+        "count": 1,
+        "total_ms": 3.0792
+      },
+      "nt_nvidia_gelu_none_bf16_kernel": {
+        "count": 27,
+        "total_ms": 5.4532
+      },
+      "nt_nvidia_silu_and_mul_bf16_kernel": {
+        "count": 28,
+        "total_ms": 2.1222
+      }
+    },
+    "stream_sync_counts": {
+      "NT_OFF": [
+        24,
+        10,
+        10,
+        10
+      ],
+      "NT_ON": [
+        24,
+        10,
+        10,
+        10
+      ]
+    },
+    "detail": {
+      "NT_OFF": {
+        "all_trace_nt_counts": {},
+        "all_trace_nt_total": 0,
+        "measured_4step_nt_counts": {},
+        "measured_4step_nt_total": 0,
+        "steps": [
+          {
+            "step": "nvidia-step-0",
+            "wall_ms": 884.109,
+            "kernel_ms": 813.703,
+            "total_kernels": 746,
+            "stream_sync_count": 24,
+            "stream_sync_host_ms": 615.412,
+            "top_kernels": [
+              {
+                "name": "ConvKernel",
+                "count": 1,
+                "ms": 615.319,
+                "pct": 75.62
+              },
+              {
+                "name": "AddKernel",
+                "count": 196,
+                "ms": 62.7664,
+                "pct": 7.71
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_64x3_tn",
+                "count": 114,
+                "ms": 43.8484,
+                "pct": 5.39
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_64x3_tn",
+                "count": 83,
+                "ms": 29.7749,
+                "pct": 3.66
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 55,
+                "ms": 15.4607,
+                "pct": 1.9
+              },
+              {
+                "name": "GeluInfinilmKernel",
+                "count": 27,
+                "ms": 13.6131,
+                "pct": 1.67
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_32x5_tn",
+                "count": 28,
+                "ms": 9.866,
+                "pct": 1.21
+              },
+              {
+                "name": "",
+                "count": 58,
+                "ms": 5.7566,
+                "pct": 0.71
+              },
+              {
+                "name": "SiluAndMulKernel",
+                "count": 28,
+                "ms": 5.5585,
+                "pct": 0.68
+              },
+              {
+                "name": "Kernel2",
+                "count": 3,
+                "ms": 5.3542,
+                "pct": 0.66
+              },
+              {
+                "name": "CopyKernel",
+                "count": 34,
+                "ms": 2.6842,
+                "pct": 0.33
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 1.5199,
+                "pct": 0.19
+              }
+            ]
+          },
+          {
+            "step": "nvidia-step-1",
+            "wall_ms": 14.015,
+            "kernel_ms": 12.706,
+            "total_kernels": 369,
+            "stream_sync_count": 10,
+            "stream_sync_host_ms": 0.053,
+            "top_kernels": [
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_tn",
+                "count": 28,
+                "ms": 5.6835,
+                "pct": 44.73
+              },
+              {
+                "name": "ampere_s16816gemm_bf16_64x64_sliced1x2_ldg8_stages_64x6_tn",
+                "count": 28,
+                "ms": 3.0604,
+                "pct": 24.09
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+                "count": 56,
+                "ms": 1.5771,
+                "pct": 12.41
+              },
+              {
+                "name": "gemv2T_kernel_val",
+                "count": 1,
+                "ms": 0.8249,
+                "pct": 6.49
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 0.4733,
+                "pct": 3.73
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 28,
+                "ms": 0.2546,
+                "pct": 2.0
+              },
+              {
+                "name": "flash_fwd_splitkv_combine_kernel",
+                "count": 28,
+                "ms": 0.191,
+                "pct": 1.5
+              },
+              {
+                "name": "RotaryEmbeddingKernel",
+                "count": 28,
+                "ms": 0.1684,
+                "pct": 1.32
+              },
+              {
+                "name": "AddKernel",
+                "count": 28,
+                "ms": 0.1344,
+                "pct": 1.06
+              },
+              {
+                "name": "splitKreduce_kernel",
+                "count": 28,
+                "ms": 0.1148,
+                "pct": 0.9
+              },
+              {
+                "name": "SiluAndMulKernel",
+                "count": 28,
+                "ms": 0.1068,
+                "pct": 0.84
+              },
+              {
+                "name": "ReshapeAndCacheFlashKernel",
+                "count": 28,
+                "ms": 0.0893,
+                "pct": 0.7
+              }
+            ]
+          },
+          {
+            "step": "nvidia-step-2",
+            "wall_ms": 13.801,
+            "kernel_ms": 12.692,
+            "total_kernels": 369,
+            "stream_sync_count": 10,
+            "stream_sync_host_ms": 0.053,
+            "top_kernels": [
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_tn",
+                "count": 28,
+                "ms": 5.6825,
+                "pct": 44.77
+              },
+              {
+                "name": "ampere_s16816gemm_bf16_64x64_sliced1x2_ldg8_stages_64x6_tn",
+                "count": 28,
+                "ms": 3.0546,
+                "pct": 24.07
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+                "count": 56,
+                "ms": 1.5716,
+                "pct": 12.38
+              },
+              {
+                "name": "gemv2T_kernel_val",
+                "count": 1,
+                "ms": 0.8208,
+                "pct": 6.47
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 0.4715,
+                "pct": 3.72
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 28,
+                "ms": 0.2565,
+                "pct": 2.02
+              },
+              {
+                "name": "flash_fwd_splitkv_combine_kernel",
+                "count": 28,
+                "ms": 0.1909,
+                "pct": 1.5
+              },
+              {
+                "name": "RotaryEmbeddingKernel",
+                "count": 28,
+                "ms": 0.1684,
+                "pct": 1.33
+              },
+              {
+                "name": "AddKernel",
+                "count": 28,
+                "ms": 0.1348,
+                "pct": 1.06
+              },
+              {
+                "name": "splitKreduce_kernel",
+                "count": 28,
+                "ms": 0.1148,
+                "pct": 0.9
+              },
+              {
+                "name": "SiluAndMulKernel",
+                "count": 28,
+                "ms": 0.1057,
+                "pct": 0.83
+              },
+              {
+                "name": "ReshapeAndCacheFlashKernel",
+                "count": 28,
+                "ms": 0.0931,
+                "pct": 0.73
+              }
+            ]
+          },
+          {
+            "step": "nvidia-step-3",
+            "wall_ms": 13.545,
+            "kernel_ms": 12.516,
+            "total_kernels": 369,
+            "stream_sync_count": 10,
+            "stream_sync_host_ms": 0.051,
+            "top_kernels": [
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_tn",
+                "count": 28,
+                "ms": 5.6684,
+                "pct": 45.29
+              },
+              {
+                "name": "ampere_s16816gemm_bf16_64x64_sliced1x2_ldg8_stages_64x6_tn",
+                "count": 28,
+                "ms": 3.0246,
+                "pct": 24.17
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+                "count": 56,
+                "ms": 1.5496,
+                "pct": 12.38
+              },
+              {
+                "name": "gemv2T_kernel_val",
+                "count": 1,
+                "ms": 0.82,
+                "pct": 6.55
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 0.4215,
+                "pct": 3.37
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 28,
+                "ms": 0.2408,
+                "pct": 1.92
+              },
+              {
+                "name": "flash_fwd_splitkv_combine_kernel",
+                "count": 28,
+                "ms": 0.1799,
+                "pct": 1.44
+              },
+              {
+                "name": "RotaryEmbeddingKernel",
+                "count": 28,
+                "ms": 0.1574,
+                "pct": 1.26
+              },
+              {
+                "name": "AddKernel",
+                "count": 28,
+                "ms": 0.1289,
+                "pct": 1.03
+              },
+              {
+                "name": "splitKreduce_kernel",
+                "count": 28,
+                "ms": 0.1092,
+                "pct": 0.87
+              },
+              {
+                "name": "SiluAndMulKernel",
+                "count": 28,
+                "ms": 0.1016,
+                "pct": 0.81
+              },
+              {
+                "name": "ReshapeAndCacheFlashKernel",
+                "count": 28,
+                "ms": 0.0878,
+                "pct": 0.7
+              }
+            ]
+          }
+        ]
+      },
+      "NT_ON": {
+        "all_trace_nt_counts": {
+          "nt_nvidia_add_broadcast_bf16_kernel": 140,
+          "nt_nvidia_add_residual_bf16_kernel": 55,
+          "nt_nvidia_conv_bias_bf16_kernel": 1,
+          "nt_nvidia_gelu_none_bf16_kernel": 27,
+          "nt_nvidia_silu_and_mul_bf16_kernel": 28
+        },
+        "all_trace_nt_total": 251,
+        "measured_4step_nt_counts": {
+          "nt_nvidia_add_broadcast_bf16_kernel": 140,
+          "nt_nvidia_add_residual_bf16_kernel": 55,
+          "nt_nvidia_conv_bias_bf16_kernel": 1,
+          "nt_nvidia_gelu_none_bf16_kernel": 27,
+          "nt_nvidia_silu_and_mul_bf16_kernel": 28
+        },
+        "measured_4step_nt_total": 251,
+        "steps": [
+          {
+            "step": "nvidia-step-0",
+            "wall_ms": 297.91,
+            "kernel_ms": 223.438,
+            "total_kernels": 746,
+            "stream_sync_count": 24,
+            "stream_sync_host_ms": 3.189,
+            "top_kernels": [
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_64x3_tn",
+                "count": 114,
+                "ms": 68.1284,
+                "pct": 30.49
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x256_ldg8_f2f_stages_64x3_tn",
+                "count": 83,
+                "ms": 52.919,
+                "pct": 23.68
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 55,
+                "ms": 27.7814,
+                "pct": 12.43
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x128_ldg8_f2f_stages_32x5_tn",
+                "count": 28,
+                "ms": 16.8754,
+                "pct": 7.55
+              },
+              {
+                "name": "nt_nvidia_add_broadcast_bf16_kernel",
+                "count": 140,
+                "ms": 16.7032,
+                "pct": 7.48
+              },
+              {
+                "name": "",
+                "count": 58,
+                "ms": 10.269,
+                "pct": 4.6
+              },
+              {
+                "name": "Kernel2",
+                "count": 3,
+                "ms": 5.6892,
+                "pct": 2.55
+              },
+              {
+                "name": "nt_nvidia_gelu_none_bf16_kernel",
+                "count": 27,
+                "ms": 5.4535,
+                "pct": 2.44
+              },
+              {
+                "name": "CopyKernel",
+                "count": 34,
+                "ms": 4.7067,
+                "pct": 2.11
+              },
+              {
+                "name": "nt_nvidia_add_residual_bf16_kernel",
+                "count": 55,
+                "ms": 3.2904,
+                "pct": 1.47
+              },
+              {
+                "name": "nt_nvidia_conv_bias_bf16_kernel",
+                "count": 1,
+                "ms": 3.0792,
+                "pct": 1.38
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 2.2276,
+                "pct": 1.0
+              }
+            ]
+          },
+          {
+            "step": "nvidia-step-1",
+            "wall_ms": 13.984,
+            "kernel_ms": 12.776,
+            "total_kernels": 369,
+            "stream_sync_count": 10,
+            "stream_sync_host_ms": 0.055,
+            "top_kernels": [
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_tn",
+                "count": 28,
+                "ms": 5.6887,
+                "pct": 44.53
+              },
+              {
+                "name": "ampere_s16816gemm_bf16_64x64_sliced1x2_ldg8_stages_64x6_tn",
+                "count": 28,
+                "ms": 3.0771,
+                "pct": 24.08
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+                "count": 56,
+                "ms": 1.5861,
+                "pct": 12.41
+              },
+              {
+                "name": "gemv2T_kernel_val",
+                "count": 1,
+                "ms": 0.8261,
+                "pct": 6.47
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 0.4768,
+                "pct": 3.73
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 28,
+                "ms": 0.2682,
+                "pct": 2.1
+              },
+              {
+                "name": "flash_fwd_splitkv_combine_kernel",
+                "count": 28,
+                "ms": 0.1968,
+                "pct": 1.54
+              },
+              {
+                "name": "RotaryEmbeddingKernel",
+                "count": 28,
+                "ms": 0.1726,
+                "pct": 1.35
+              },
+              {
+                "name": "AddKernel",
+                "count": 28,
+                "ms": 0.1385,
+                "pct": 1.08
+              },
+              {
+                "name": "splitKreduce_kernel",
+                "count": 28,
+                "ms": 0.1164,
+                "pct": 0.91
+              },
+              {
+                "name": "SiluAndMulKernel",
+                "count": 28,
+                "ms": 0.1087,
+                "pct": 0.85
+              },
+              {
+                "name": "ReshapeAndCacheFlashKernel",
+                "count": 28,
+                "ms": 0.0922,
+                "pct": 0.72
+              }
+            ]
+          },
+          {
+            "step": "nvidia-step-2",
+            "wall_ms": 13.678,
+            "kernel_ms": 12.727,
+            "total_kernels": 369,
+            "stream_sync_count": 10,
+            "stream_sync_host_ms": 0.054,
+            "top_kernels": [
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_tn",
+                "count": 28,
+                "ms": 5.6836,
+                "pct": 44.66
+              },
+              {
+                "name": "ampere_s16816gemm_bf16_64x64_sliced1x2_ldg8_stages_64x6_tn",
+                "count": 28,
+                "ms": 3.0655,
+                "pct": 24.09
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+                "count": 56,
+                "ms": 1.5747,
+                "pct": 12.37
+              },
+              {
+                "name": "gemv2T_kernel_val",
+                "count": 1,
+                "ms": 0.8279,
+                "pct": 6.51
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 0.4681,
+                "pct": 3.68
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 28,
+                "ms": 0.264,
+                "pct": 2.07
+              },
+              {
+                "name": "flash_fwd_splitkv_combine_kernel",
+                "count": 28,
+                "ms": 0.1931,
+                "pct": 1.52
+              },
+              {
+                "name": "RotaryEmbeddingKernel",
+                "count": 28,
+                "ms": 0.1708,
+                "pct": 1.34
+              },
+              {
+                "name": "AddKernel",
+                "count": 28,
+                "ms": 0.1344,
+                "pct": 1.06
+              },
+              {
+                "name": "splitKreduce_kernel",
+                "count": 28,
+                "ms": 0.115,
+                "pct": 0.9
+              },
+              {
+                "name": "SiluAndMulKernel",
+                "count": 28,
+                "ms": 0.107,
+                "pct": 0.84
+              },
+              {
+                "name": "ReshapeAndCacheFlashKernel",
+                "count": 28,
+                "ms": 0.0942,
+                "pct": 0.74
+              }
+            ]
+          },
+          {
+            "step": "nvidia-step-3",
+            "wall_ms": 13.457,
+            "kernel_ms": 12.538,
+            "total_kernels": 369,
+            "stream_sync_count": 10,
+            "stream_sync_host_ms": 0.054,
+            "top_kernels": [
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_stages_32x6_tn",
+                "count": 28,
+                "ms": 5.6692,
+                "pct": 45.21
+              },
+              {
+                "name": "ampere_s16816gemm_bf16_64x64_sliced1x2_ldg8_stages_64x6_tn",
+                "count": 28,
+                "ms": 3.0336,
+                "pct": 24.19
+              },
+              {
+                "name": "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_tn",
+                "count": 56,
+                "ms": 1.5518,
+                "pct": 12.38
+              },
+              {
+                "name": "gemv2T_kernel_val",
+                "count": 1,
+                "ms": 0.8209,
+                "pct": 6.55
+              },
+              {
+                "name": "FusedAddRmsNormKernel",
+                "count": 56,
+                "ms": 0.4186,
+                "pct": 3.34
+              },
+              {
+                "name": "flash_fwd_splitkv_kernel",
+                "count": 28,
+                "ms": 0.2486,
+                "pct": 1.98
+              },
+              {
+                "name": "flash_fwd_splitkv_combine_kernel",
+                "count": 28,
+                "ms": 0.1813,
+                "pct": 1.45
+              },
+              {
+                "name": "RotaryEmbeddingKernel",
+                "count": 28,
+                "ms": 0.1584,
+                "pct": 1.26
+              },
+              {
+                "name": "AddKernel",
+                "count": 28,
+                "ms": 0.1293,
+                "pct": 1.03
+              },
+              {
+                "name": "splitKreduce_kernel",
+                "count": 28,
+                "ms": 0.109,
+                "pct": 0.87
+              },
+              {
+                "name": "SiluAndMulKernel",
+                "count": 28,
+                "ms": 0.1022,
+                "pct": 0.81
+              },
+              {
+                "name": "ReshapeAndCacheFlashKernel",
+                "count": 28,
+                "ms": 0.0887,
+                "pct": 0.71
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "logits_smoke_vs_pytorch": {
+    "radar_128": {
+      "device": "cuda",
+      "reference": "PYTORCH",
+      "prompt_tokens": 702,
+      "prompt_ids_verified": true,
+      "max_tokens": 128,
+      "all_finite": true,
+      "free_first_divergence_step": 40,
+      "first_divergence_detail": {
+        "step": 40,
+        "ref_argmax_id": 99661,
+        "tf_argmax_id": 106643,
+        "ref_sel_id": 99661,
+        "tf_sel_id": 106643,
+        "free_id": 106643,
+        "tf_match": false,
+        "sel_match": false,
+        "cos": 0.999984,
+        "mae": 0.128772,
+        "max_abs": 0.375,
+        "ref_margin": 0.0
+      },
+      "teacher_forced_argmax_matches": 125,
+      "teacher_forced_sampler_matches": 125,
+      "total_steps": 128,
+      "min_cosine": 0.997444,
+      "mean_cosine": 0.999945,
+      "mean_mae": 0.086872,
+      "tf_mismatches": [
+        {
+          "step": 40,
+          "ref_argmax_id": 99661,
+          "tf_argmax_id": 106643,
+          "ref_sel_id": 99661,
+          "tf_sel_id": 106643,
+          "free_id": 106643,
+          "tf_match": false,
+          "sel_match": false,
+          "cos": 0.999984,
+          "mae": 0.128772,
+          "max_abs": 0.375,
+          "ref_margin": 0.0
+        },
+        {
+          "step": 52,
+          "ref_argmax_id": 11,
+          "tf_argmax_id": 5373,
+          "ref_sel_id": 11,
+          "tf_sel_id": 5373,
+          "free_id": 35258,
+          "tf_match": false,
+          "sel_match": false,
+          "cos": 0.999992,
+          "mae": 0.056992,
+          "max_abs": 0.75,
+          "ref_margin": 0.0
+        },
+        {
+          "step": 73,
+          "ref_argmax_id": 108236,
+          "tf_argmax_id": 102284,
+          "ref_sel_id": 108236,
+          "tf_sel_id": 102284,
+          "free_id": 18493,
+          "tf_match": false,
+          "sel_match": false,
+          "cos": 0.999977,
+          "mae": 0.086878,
+          "max_abs": 0.5,
+          "ref_margin": 0.125
+        }
+      ],
+      "ref_token_ids": [
+        108893,
+        116996,
+        101987,
+        107186,
+        86402,
+        99604,
+        104949,
+        18493,
+        101213,
+        109371,
+        81705,
+        101047,
+        101107,
+        1773,
+        116996,
+        9370,
+        99488,
+        101909,
+        110925,
+        28029,
+        3837,
+        103991,
+        104949,
+        18493,
+        99604,
+        109371,
+        81705,
+        101047,
+        108305,
+        11622,
+        99604,
+        102284,
+        9370,
+        108236,
+        51463,
+        1773,
+        116996,
+        9370,
+        109231,
+        102390,
+        99661,
+        34187,
+        101284,
+        109371,
+        81705,
+        9370,
+        29991,
+        3837,
+        29524,
+        71845,
+        7560,
+        35258,
+        11,
+        4149,
+        53,
+        9087,
+        11,
+        80577,
+        33,
+        19762,
+        49567,
+        1773,
+        103991,
+        109371,
+        81705,
+        9370,
+        108305,
+        11622,
+        82587,
+        51463,
+        3837,
+        103987,
+        102487,
+        108236,
+        9370,
+        117847,
+        3407,
+        114566,
+        116996,
+        9370,
+        100700,
+        101042,
+        48443,
+        14374,
+        4891,
+        251,
+        238,
+        30844,
+        102390,
+        106643,
+        198,
+        12,
+        6567,
+        101,
+        103,
+        102390,
+        9909,
+        55,
+        102390,
+        7552,
+        5122,
+        51463,
+        99604,
+        109371,
+        81705,
+        9370,
+        29991,
+        3837,
+        29524,
+        71845,
+        7560,
+        35258,
+        11,
+        4149,
+        53,
+        9087,
+        11,
+        80577,
+        33,
+        19762,
+        49567,
+        8997,
+        12,
+        10236,
+        118,
+        113,
+        102390,
+        9909
+      ],
+      "free_on_token_ids": [
+        108893,
+        116996,
+        101987,
+        107186,
+        86402,
+        99604,
+        104949,
+        18493,
+        101213,
+        109371,
+        81705,
+        101047,
+        101107,
+        1773,
+        116996,
+        9370,
+        99488,
+        101909,
+        110925,
+        28029,
+        3837,
+        103991,
+        104949,
+        18493,
+        99604,
+        109371,
+        81705,
+        101047,
+        108305,
+        11622,
+        99604,
+        102284,
+        9370,
+        108236,
+        51463,
+        1773,
+        116996,
+        9370,
+        109231,
+        102390,
+        106643,
+        100630,
+        34187,
+        100646,
+        109371,
+        81705,
+        9370,
+        29991,
+        3837,
+        29524,
+        71845,
+        7560,
+        35258,
+        11,
+        4149,
+        53,
+        9087,
+        11,
+        80577,
+        33,
+        19762,
+        49567,
+        1773,
+        103991,
+        109371,
+        81705,
+        9370,
+        108305,
+        11622,
+        82587,
+        51463,
+        3837,
+        54021,
+        18493,
+        105004,
+        108236,
+        17447,
+        3407,
+        116996,
+        101047,
+        99200,
+        104949,
+        104204,
+        101107,
+        101226,
+        104506,
+        48443,
+        16,
+        13,
+        3070,
+        38,
+        2828,
+        12,
+        19,
+        53,
+        12,
+        17,
+        15,
+        17,
+        19,
+        15,
+        19,
+        15,
+        24,
+        334,
+        9909,
+        104165,
+        108236,
+        7552,
+        28311,
+        256,
+        481,
+        73562,
+        101289,
+        109371,
+        81705,
+        15946,
+        101107,
+        108062,
+        3837,
+        108305,
+        105540,
+        8997,
+        256,
+        481,
+        73562,
+        101883,
+        81705
+      ],
+      "ref_text": "这张图表展示了几种不同模型在多个基准测试中的表现。图表的中心是一个雷达图，每个模型在不同基准测试中的得分用不同颜色的线条表示。图表的坐标轴代表了各个基准测试的名称，如Hallusion Bench, MathVista, OCRBench等。每个基准测试的得分用数字表示，位于相应线条的末端。\n\n以下是图表的详细分析：\n\n### 坐标轴维度\n- 横轴（X轴）：表示不同基准测试的名称，如Hallusion Bench, MathVista, OCRBench等。\n- 纵轴（",
+      "free_on_text": "这张图表展示了几种不同模型在多个基准测试中的表现。图表的中心是一个雷达图，每个模型在不同基准测试中的得分用不同颜色的线条表示。图表的坐标轴维度包括了各种基准测试的名称，如Hallusion Bench, MathVista, OCRBench等。每个基准测试的得分用数字表示，显示在相应的线条上。\n\n图表中的各模型及其表现趋势如下：\n\n1. **GPT-4V-20240409**（红色线条）：\n   - 在大多数基准测试中表现较好，得分较高。\n   - 在一些测试"
+    },
+    "text_64": {
+      "device": "cuda",
+      "reference": "PYTORCH",
+      "prompt_tokens": 38,
+      "prompt_ids_verified": true,
+      "max_tokens": 64,
+      "all_finite": true,
+      "free_first_divergence_step": null,
+      "first_divergence_detail": null,
+      "teacher_forced_argmax_matches": 64,
+      "teacher_forced_sampler_matches": 64,
+      "total_steps": 64,
+      "min_cosine": 0.999808,
+      "mean_cosine": 0.999963,
+      "mean_mae": 0.05023,
+      "tf_mismatches": [],
+      "ref_token_ids": [
+        38872,
+        1055,
+        1056,
+        6567,
+        44401,
+        24300,
+        101158,
+        100751,
+        101042,
+        33108,
+        103983,
+        22670,
+        90476,
+        100,
+        26232,
+        9370,
+        102724,
+        1773,
+        99652,
+        44063,
+        22670,
+        43589,
+        100768,
+        99788,
+        102239,
+        77540,
+        99659,
+        5122,
+        69103,
+        99216,
+        102660,
+        33108,
+        111390,
+        99278,
+        99845,
+        1773,
+        69103,
+        99216,
+        102660,
+        104442,
+        22670,
+        8908,
+        22597,
+        99521,
+        75117,
+        9370,
+        69103,
+        99216,
+        40090,
+        8863,
+        3837,
+        102119,
+        11622,
+        73157,
+        45918,
+        75117,
+        9370,
+        100825,
+        27442,
+        118274,
+        106641,
+        9909,
+        37,
+        1593
+      ],
+      "free_on_token_ids": [
+        38872,
+        1055,
+        1056,
+        6567,
+        44401,
+        24300,
+        101158,
+        100751,
+        101042,
+        33108,
+        103983,
+        22670,
+        90476,
+        100,
+        26232,
+        9370,
+        102724,
+        1773,
+        99652,
+        44063,
+        22670,
+        43589,
+        100768,
+        99788,
+        102239,
+        77540,
+        99659,
+        5122,
+        69103,
+        99216,
+        102660,
+        33108,
+        111390,
+        99278,
+        99845,
+        1773,
+        69103,
+        99216,
+        102660,
+        104442,
+        22670,
+        8908,
+        22597,
+        99521,
+        75117,
+        9370,
+        69103,
+        99216,
+        40090,
+        8863,
+        3837,
+        102119,
+        11622,
+        73157,
+        45918,
+        75117,
+        9370,
+        100825,
+        27442,
+        118274,
+        106641,
+        9909,
+        37,
+        1593
+      ],
+      "ref_text": "Roofline 模型是一种用于分析和优化 GPU 性能的框架。它将 GPU 的计算能力分为两部分：算术强度和内存带宽。算术强度是指 GPU 能够执行的算术操作数，通常用每秒执行的浮点运算次数（FLO",
+      "free_on_text": "Roofline 模型是一种用于分析和优化 GPU 性能的框架。它将 GPU 的计算能力分为两部分：算术强度和内存带宽。算术强度是指 GPU 能够执行的算术操作数，通常用每秒执行的浮点运算次数（FLO"
+    }
+  },
+  "storage": {
+    "data_disk": "/root/rivermind-data",
+    "avail_gib": 31.24,
+    "meets_12gib_redline": true
+  }
+}

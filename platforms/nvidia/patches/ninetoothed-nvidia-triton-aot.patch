@@ -1,0 +1,960 @@
+diff --git a/src/ninetoothed/backends/emitters/ssa.py b/src/ninetoothed/backends/emitters/ssa.py
+index 416ab37..7b9d2a4 100644
+--- a/src/ninetoothed/backends/emitters/ssa.py
++++ b/src/ninetoothed/backends/emitters/ssa.py
+@@ -2232,6 +2232,17 @@ def _render_unchecked_scalar_expr(
+     name = opcode.split(".", 1)[1]
+ 
+     if opcode.startswith(("math.", "call.")):
++        if name in {"arange", "program_id"}:
++            # Triton requires literal/constexpr endpoints even when the SSA
++            # value has already been named in the surrounding block.
++            resolved_args = []
++            for operand, arg in zip(op.operands, args):
++                producer = ctx.operations.get(operand)
++                if producer is not None and producer.opcode == "arith.constant":
++                    resolved_args.append(target.literal(producer.attrs["value"]))
++                else:
++                    resolved_args.append(arg)
++            args = tuple(resolved_args)
+         if target.vector_value_semantics and "libdevice." in str(
+             op.attrs.get("callee", "")
+         ):
+diff --git a/src/ninetoothed/backends/emitters/triton.py b/src/ninetoothed/backends/emitters/triton.py
+index 5998619..907b332 100644
+--- a/src/ninetoothed/backends/emitters/triton.py
++++ b/src/ninetoothed/backends/emitters/triton.py
+@@ -92,6 +92,8 @@ class TritonTarget(EmitterTarget):
+             else f"tl.{common.normalize_dtype(dtype)}"
+         )
+ 
++        if shape == "()":
++            return f"tl.cast({value}, {dtype_expr})"
+         return f"tl.full({shape}, {value}, {dtype_expr})"
+ 
+     def loop_initializer(self, shape: str, value: str, dtype: str) -> str:
+@@ -106,6 +108,8 @@ class TritonTarget(EmitterTarget):
+             else f"tl.{common.normalize_dtype(dtype)}"
+         )
+ 
++        if shape == "()":
++            return f"tl.cast({value}, {dtype_expr})"
+         return f"tl.broadcast_to(tl.cast({value}, {dtype_expr}), {shape})"
+ 
+     def literal(self, value: Any) -> str:
+@@ -257,6 +261,7 @@ class TritonTarget(EmitterTarget):
+             "_atan2_approx": "tl.atan2",
+             "ceil": "tl.ceil",
+             "cos": "tl.cos",
++            "arange": "tl.arange",
+             "cosh": "tl.cosh",
+             "erf": "tl.erf",
+             "exp": "tl.exp",
+@@ -266,6 +271,7 @@ class TritonTarget(EmitterTarget):
+             "log1p": "tl.log",
+             "log2": "tl.log2",
+             "log10": "tl.log",
++            "program_id": "tl.program_id",
+             "maximum": "tl.maximum",
+             "max": "tl.maximum",
+             "minimum": "tl.minimum",
+diff --git a/src/ninetoothed/backends/materializers/nvidia_aot.hpp b/src/ninetoothed/backends/materializers/nvidia_aot.hpp
+new file mode 100644
+index 0000000..4419503
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/nvidia_aot.hpp
+@@ -0,0 +1,107 @@
++#pragma once
++
++#include <cuda.h>
++#include <cuda_runtime.h>
++
++#include <cstdint>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <stdexcept>
++#include <string>
++#include <utility>
++
++namespace ninetoothed::nvidia {
++
++struct View {
++  const void* data;
++  const int64_t* sizes;
++  const int64_t* strides;
++};
++
++inline void check(cudaError_t status, const char* op) {
++  if (status != cudaSuccess) {
++    throw std::runtime_error(std::string(op) + ": " +
++                             cudaGetErrorString(status));
++  }
++}
++
++inline void check(CUresult status, const char* op) {
++  if (status == CUDA_SUCCESS) {
++    return;
++  }
++  const char* message = nullptr;
++  cuGetErrorString(status, &message);
++  throw std::runtime_error(std::string(op) + ": " +
++                           (message ? message : std::to_string(status)));
++}
++
++// One instance per generated kernel. Module lifetime follows the active CUDA
++// device context.
++class ModuleCache {
++ public:
++  void launch(const void* image, const char* symbol, uint64_t grid,
++              unsigned threads, unsigned shared, void* stream, void** args) {
++    if (grid == 0) {
++      return;
++    }
++    if (grid > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
++      throw std::overflow_error("grid exceeds CUDA launch limit");
++    }
++
++    CUcontext context = nullptr;
++    check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++    if (!context) {
++      check(cudaFree(0), "init primary context");
++      check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++    }
++
++    CUdevice device = 0;
++    check(cuCtxGetDevice(&device), "cuCtxGetDevice");
++
++    Entry* entry = nullptr;
++    {
++      std::lock_guard<std::mutex> guard(mutex_);
++      entry = &devices_[{device, context}];
++    }
++
++    std::call_once(entry->once, [&] {
++      check(cuModuleLoadData(&entry->module, image), "cuModuleLoadData");
++      CUresult status =
++          cuModuleGetFunction(&entry->function, entry->module, symbol);
++      if (status != CUDA_SUCCESS) {
++        (void)cuModuleUnload(entry->module);
++        entry->module = nullptr;
++        check(status, "cuModuleGetFunction");
++      }
++      if (shared > 48 * 1024) {
++        status = cuFuncSetAttribute(
++            entry->function,
++            CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
++            static_cast<int>(shared));
++        if (status != CUDA_SUCCESS) {
++          (void)cuModuleUnload(entry->module);
++          entry->module = nullptr;
++          check(status, "cuFuncSetAttribute");
++        }
++      }
++    });
++
++    check(cuLaunchKernel(entry->function, static_cast<unsigned>(grid), 1, 1,
++                         threads, 1, 1, shared, static_cast<CUstream>(stream),
++                         args, nullptr),
++          symbol);
++  }
++
++ private:
++  struct Entry {
++    std::once_flag once;
++    CUmodule module{};
++    CUfunction function{};
++  };
++
++  std::mutex mutex_;
++  std::map<std::pair<CUdevice, CUcontext>, Entry> devices_;
++};
++
++}  // namespace ninetoothed::nvidia
+diff --git a/src/ninetoothed/backends/materializers/nvidia_aot.py b/src/ninetoothed/backends/materializers/nvidia_aot.py
+new file mode 100644
+index 0000000..78b5d78
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/nvidia_aot.py
+@@ -0,0 +1,249 @@
++"""Export a lowered NineToothed Triton kernel for a native NVIDIA CUDA caller."""
++
++from pathlib import Path
++import re
++
++from ninetoothed.compiler.runtime import import_python_module
++
++
++def _split_top_level_params(param_list: str) -> list[str]:
++    """Split a comma-separated LLIR parameter list while respecting nested parens."""
++    stripped = param_list.strip()
++    if not stripped:
++        return []
++    params = []
++    start = 0
++    depth = 0
++    for idx, ch in enumerate(stripped):
++        if ch == "(":
++            depth += 1
++        elif ch == ")":
++            depth -= 1
++        elif ch == "," and depth == 0:
++            params.append(stripped[start:idx].strip())
++            start = idx + 1
++    params.append(stripped[start:].strip())
++    return params
++
++
++def _verify_cuda_abi(compiled, runtime_types: list[str]) -> None:
++    """Verify Triton 3.6 sm_80 LLIR and PTX signatures match runtime_args + 2 scratch pointers."""
++    info = compiled.metadata
++    target_tuple = (info.target.backend, info.target.arch, info.target.warp_size)
++    if target_tuple != ("cuda", 80, 32):
++        raise ValueError(f"expected ('cuda', 80, 32) target, got {target_tuple}")
++    if info.global_scratch_size != 0 or info.profile_scratch_size != 0:
++        raise ValueError(
++            f"unexpected non-zero scratch ({info.global_scratch_size}, "
++            f"{info.profile_scratch_size})"
++        )
++
++    expected_is_ptr = [kind.startswith("*") for kind in runtime_types] + [True, True]
++    entry_name = info.name
++
++    llir = compiled.asm.get("llir", "")
++    marker = f"define ptx_kernel void @{entry_name}("
++    entry_line = next(
++        (line for line in llir.splitlines() if marker in line),
++        None,
++    )
++    if entry_line is None:
++        raise ValueError(f"CUDA kernel entry @{entry_name} not found in LLIR")
++
++    tail = entry_line.split(marker, 1)[1]
++    depth = 1
++    closing_idx = -1
++    for idx, ch in enumerate(tail):
++        if ch == "(":
++            depth += 1
++        elif ch == ")":
++            depth -= 1
++            if depth == 0:
++                closing_idx = idx
++                break
++    if closing_idx < 0:
++        raise ValueError(f"malformed CUDA LLIR signature: {entry_line}")
++
++    llir_params = _split_top_level_params(tail[:closing_idx])
++    if [param.startswith("ptr") for param in llir_params] != expected_is_ptr:
++        raise ValueError(f"unexpected CUDA LLIR parameter ABI: {entry_line}")
++
++    ptx = compiled.asm.get("ptx", "")
++    ptx_match = re.search(rf"\.entry\s+{re.escape(entry_name)}\s*\((.*?)\)", ptx, re.S)
++    if ptx_match is None:
++        raise ValueError(f"CUDA kernel entry {entry_name} not found in PTX")
++    ptx_params = re.findall(r"\.param\s+([^,\n]+)", ptx_match.group(1))
++    if [".ptr" in param for param in ptx_params] != expected_is_ptr:
++        raise ValueError(f"unexpected CUDA PTX parameter ABI: {ptx_match.group(0)}")
++
++
++def export_nvidia(
++    artifact,
++    directory,
++    *,
++    block=256,
++    num_warps=4,
++    num_stages=2,
++    const_strides=None,
++    aligned_inputs=(),
++    divisible_by=None,
++    constexpr_params=None,
++):
++    """Compile a lowered NineToothed Triton artifact to an embedded CUDA `.inc`.
++
++    Views follow the order of the SSA inputs. Rank-zero scalars pass a pointer
++    to host scalar storage. Triton 3.6 appends two zero-byte trailing scratch
++    pointers (`global_scratch`, `profile_scratch`) to the PTX entry signature.
++    """
++    import triton
++    from triton.compiler import ASTSource
++
++    out_dir = Path(directory)
++    out_dir.mkdir(parents=True, exist_ok=True)
++    kernel_name = artifact.kernel_name
++    if not re.fullmatch(r"[A-Za-z_]\w*", kernel_name):
++        raise ValueError("kernel name must be a valid C identifier")
++
++    source_path = out_dir / f"{kernel_name}.py"
++    source_path.write_text(artifact.primary_source)
++    kernel_fn = getattr(import_python_module(source_path), f"{kernel_name}_kernel")
++
++    meta = artifact.metadata
++    multiples = dict(divisible_by or {})
++    declared_strides = dict(const_strides or {})
++    fixed_layout = dict(constexpr_params or {})
++    aligned_set = set(aligned_inputs)
++
++    constants = {}
++    checks = []
++    divisible_symbols = set()
++    bindings = {}
++
++    for input_idx, value in enumerate(meta["ssa"]["inputs"]):
++        attrs = value["type"]["attrs"]
++        dtype = attrs["source_dtype"]
++        param_name = value["name"]
++
++        if attrs["source_ndim"]:
++            if input_idx in aligned_set:
++                aligned_set.remove(input_idx)
++                divisible_symbols.add(param_name)
++                checks.append(
++                    f"  if (reinterpret_cast<uintptr_t>(views[{input_idx}].data) % 16 != 0) {{\n"
++                    f'    throw std::invalid_argument("unaligned input {input_idx}");\n'
++                    f"  }}"
++                )
++            bindings[param_name] = ("*" + dtype, f"&views[{input_idx}].data")
++        else:
++            bindings[param_name] = (dtype, f"views[{input_idx}].data")
++
++        layout_fields = (
++            ("sizes", attrs["source_shape"]),
++            ("strides", attrs["source_strides"]),
++        )
++        for field_name, symbol_names in layout_fields:
++            for axis, symbol in enumerate(symbol_names):
++                bindings[symbol] = ("i64", f"&views[{input_idx}].{field_name}[{axis}]")
++                key = (input_idx, field_name, axis)
++
++                if key in fixed_layout:
++                    expected = fixed_layout.pop(key)
++                    if type(expected) is not int or expected < 0:
++                        raise ValueError("expected a nonnegative integer layout constant")
++                    if symbol in kernel_fn.arg_names:
++                        constants[symbol] = expected
++                    checks.append(
++                        f"  if (views[{input_idx}].{field_name}[{axis}] != {expected}) {{\n"
++                        f'    throw std::invalid_argument("layout mismatch");\n'
++                        f"  }}"
++                    )
++
++                if key in multiples:
++                    factor = multiples.pop(key)
++                    if type(factor) is not int or factor != 16:
++                        raise ValueError("divisibility factor must be 16")
++                    if symbol in kernel_fn.arg_names:
++                        divisible_symbols.add(symbol)
++                    checks.append(
++                        f"  if (views[{input_idx}].{field_name}[{axis}] % {factor} != 0) {{\n"
++                        f'    throw std::invalid_argument("divisibility mismatch");\n'
++                        f"  }}"
++                    )
++
++                if field_name == "strides" and (input_idx, axis) in declared_strides:
++                    stride = declared_strides.pop((input_idx, axis))
++                    if type(stride) is not int or stride not in (0, 1):
++                        raise ValueError("constant stride must be 0 or 1")
++                    if symbol in kernel_fn.arg_names:
++                        constants[symbol] = stride
++                    checks.append(
++                        f"  if (views[{input_idx}].strides[{axis}] != {stride}) {{\n"
++                        f'    throw std::invalid_argument("stride mismatch at input '
++                        f'{input_idx}, axis {axis}");\n'
++                        f"  }}"
++                    )
++
++    if declared_strides or aligned_set or multiples or fixed_layout:
++        raise ValueError("unknown input index or layout axis in AOT hints")
++
++    if "BLOCK" in kernel_fn.arg_names:
++        constants["BLOCK"] = block
++
++    types = {
++        arg: "constexpr" if arg in constants else bindings[arg][0]
++        for arg in kernel_fn.arg_names
++    }
++    attrs = {
++        (kernel_fn.arg_names.index(symbol),): [["tt.divisibility", 16]]
++        for symbol in sorted(divisible_symbols)
++        if symbol in kernel_fn.arg_names and symbol not in constants
++    }
++
++    compiled = triton.compile(
++        ASTSource(kernel_fn, types, constexprs=constants, attrs=attrs),
++        options={"num_warps": num_warps, "num_stages": num_stages},
++    )
++
++    runtime_args = [arg for arg in kernel_fn.arg_names if arg not in constants]
++    runtime_types = [bindings[arg][0] for arg in runtime_args]
++    _verify_cuda_abi(compiled, runtime_types)
++
++    image = compiled.asm["cubin"]
++    if not image.startswith(b"\x7fELF\x02"):
++        raise ValueError("expected an ELF64 CUDA .cubin image")
++
++    info = compiled.metadata
++    arg_ptrs = [
++        f"const_cast<void*>(static_cast<const void*>({bindings[arg][1]}))"
++        for arg in runtime_args
++    ]
++    arg_ptrs.extend(["&scratch", "&scratch"])
++    checks_block = ("\n".join(checks) + "\n") if checks else ""
++    args_joined = ",\n      ".join(arg_ptrs)
++    image_bytes = ",".join(str(byte) for byte in image)
++    threads = num_warps * info.target.warp_size
++
++    inc_source = (
++        f"\nvoid {kernel_name}(const View* views, uint64_t grid, void* stream) {{\n"
++        f"  alignas(16) static const unsigned char image[] = {{{image_bytes}}};\n"
++        f"{checks_block}"
++        f"  static ModuleCache cache;\n"
++        f"  CUdeviceptr scratch = 0;\n"
++        f"  void* args[] = {{\n"
++        f"      {args_joined},\n"
++        f"  }};\n"
++        f'  cache.launch(image, "{info.name}", grid, {threads}, '
++        f"{info.shared}, stream, args);\n"
++        f"}}\n"
++    )
++    (out_dir / f"{kernel_name}.inc").write_text(inc_source)
++
++    return {
++        "entry": info.name,
++        "bytes": len(image),
++        "signature": {arg: bindings[arg][0] for arg in runtime_args},
++        "constants": constants,
++        "warps": num_warps,
++        "warp_size": info.target.warp_size,
++        "shared": info.shared,
++    }
+diff --git a/src/ninetoothed/frontend/python.py b/src/ninetoothed/frontend/python.py
+index 80c3f03..f3b3202 100644
+--- a/src/ninetoothed/frontend/python.py
++++ b/src/ninetoothed/frontend/python.py
+@@ -1176,6 +1176,39 @@ class _ApplicationSSABuilder:
+ 
+         name = _call_leaf_name(node.func)
+ 
++        if (
++            name == "arange"
++            and len(node.args) == 2
++            and not node.keywords
++            and all(
++                isinstance(arg, ast.Constant) and type(arg.value) is int
++                for arg in node.args
++            )
++        ):
++            operands = tuple(
++                self._lower_expr(arg, operations, env).name for arg in node.args
++            )
++            extent = node.args[1].value - node.args[0].value
++            return self._emit(
++                operations,
++                "call.arange",
++                operands=operands,
++                attrs={"callee": _unparse(node.func), "extent": extent},
++                result_type=ssa.Type(
++                    kind="tensor", shape=(str(extent),), dtype="int32"
++                ),
++            )
++
++        if name == "program_id" and len(node.args) == 1 and not node.keywords:
++            axis = self._lower_expr(node.args[0], operations, env)
++            return self._emit(
++                operations,
++                "call.program_id",
++                operands=(axis.name,),
++                attrs={"callee": _unparse(node.func)},
++                result_type=ssa.Type(kind="scalar", dtype="int32"),
++            )
++
+         if name == "cast":
+             if len(node.args) != 2 or node.keywords:
+                 raise _lowering_error(
+diff --git a/src/ninetoothed/ir/operations.py b/src/ninetoothed/ir/operations.py
+index 1bc99c9..9ddfdcb 100644
+--- a/src/ninetoothed/ir/operations.py
++++ b/src/ninetoothed/ir/operations.py
+@@ -148,7 +148,15 @@ def verify_operation_types(
+     }
+     expected = None
+ 
+-    if code == "dtype.constant":
++    if code == "call.arange" and "extent" in operation.attrs:
++        expected = ssa.Type(
++            kind="tensor",
++            shape=(str(operation.attrs["extent"]),),
++            dtype="int32",
++        )
++    elif code == "call.program_id":
++        expected = ssa.Type(kind="scalar", dtype="int32")
++    elif code == "dtype.constant":
+         from ninetoothed.dtype import normalize_dtype
+ 
+         value = operation.attrs.get("value")
+diff --git a/tests/test_nvidia_aot.py b/tests/test_nvidia_aot.py
+new file mode 100644
+index 0000000..d5b006a
+--- /dev/null
++++ b/tests/test_nvidia_aot.py
+@@ -0,0 +1,461 @@
++"""Exercise the NVIDIA sm_80 Triton 3.6 dynamic AOT ABI without a Python runtime."""
++
++import os
++from pathlib import Path
++import subprocess
++
++import pytest
++
++import ninetoothed as nt
++import ninetoothed.language as ntl
++from ninetoothed.targets import default_platform_registry
++
++
++def _add_layout(lhs, rhs, out):
++    return tuple(tensor.tile((256,)) for tensor in (lhs, rhs, out))
++
++
++def _add_app(lhs, rhs, out):
++    out = lhs + rhs
++
++
++def _gemm_layout(lhs, rhs, out):
++    result = out.tile((128, 64))
++    lhs_tiles = lhs.tile((128, 32)).tile((1, -1)).expand((-1, result.shape[1]))
++    lhs_tiles.dtype = lhs_tiles.dtype.squeeze(0)
++    rhs_tiles = rhs.tile((32, 64)).tile((-1, 1)).expand((result.shape[0], -1))
++    rhs_tiles.dtype = rhs_tiles.dtype.squeeze(1)
++    return lhs_tiles, rhs_tiles, result
++
++
++def _gemm_app(lhs_tiles, rhs_tiles, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(lhs_tiles.shape[0]):
++        acc += ntl.dot(lhs_tiles[k_idx], rhs_tiles[k_idx])
++    out = acc
++
++
++def _require_nvidia_sm80():
++    cuda_root = os.environ.get("CUDA_HOME") or os.environ.get("CUDA_PATH") or "/usr/local/cuda"
++    if not Path(cuda_root, "include", "cuda.h").exists():
++        pytest.skip("CUDA Toolkit headers required")
++    import triton
++
++    target = triton.runtime.driver.active.get_current_target()
++    if (target.backend, target.arch, target.warp_size) != ("cuda", 80, 32):
++        pytest.skip("NVIDIA sm_80 GPU required")
++    return cuda_root
++
++
++def _compile_cpp(source_path, executable_path, cuda_root, extra_flags=()):
++    from ninetoothed.backends.materializers import nvidia_aot
++
++    lib_dir = Path(cuda_root, "lib64")
++    if not lib_dir.exists():
++        lib_dir = Path(cuda_root, "lib")
++    cmd = [
++        "c++",
++        "-std=c++17",
++        "-O2",
++        "-DNDEBUG",
++        "-pthread",
++        *extra_flags,
++        f"-I{Path(nvidia_aot.__file__).parent}",
++        f"-I{cuda_root}/include",
++        str(source_path),
++        f"-L{lib_dir}",
++        f"-Wl,-rpath,{lib_dir}",
++        "-lcuda",
++        "-lcudart",
++        "-o",
++        str(executable_path),
++    ]
++    subprocess.run(cmd, check=True)
++
++
++def test_nvidia_a100_platform_profile():
++    profile = default_platform_registry().get("nvidia-a100")
++    assert profile.compute_arch == "sm_80"
++    assert profile.device_types == ("cuda",)
++    assert "aot" in profile.backend_modes["triton"]
++    assert "jit" in profile.backend_modes["triton"]
++
++
++@pytest.mark.parametrize("rhs_stride", [None, 0, 1])
++def test_nvidia_dynamic_aot(tmp_path, rhs_stride):
++    cuda_root = _require_nvidia_sm80()
++    from ninetoothed.backends.materializers import nvidia_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="dynamic_add",
++        max_num_configs=1,
++    )
++    specialized = rhs_stride is not None
++    info = nvidia_aot.export_nvidia(
++        artifact,
++        tmp_path,
++        num_warps=4,
++        num_stages=1,
++        const_strides={(1, 0): rhs_stride} if specialized else {},
++        aligned_inputs=(0, 2) if specialized else (),
++    )
++    assert all(
++        arg_type == "i64"
++        for arg_name, arg_type in info["signature"].items()
++        if "_size_" in arg_name
++    )
++    assert len(info["constants"]) == 1 + int(specialized)
++
++    source = tmp_path / "main.cpp"
++    source.write_text(
++        r"""
++#include "nvidia_aot.hpp"
++
++#include <future>
++#include <vector>
++
++namespace ninetoothed::nvidia {
++#include "dynamic_add.inc"
++}
++
++using namespace ninetoothed::nvidia;
++
++void run_trial(int64_t length, int64_t stride) {
++  check(cudaSetDevice(0), "cudaSetDevice");
++  cudaStream_t stream = nullptr;
++  check(cudaStreamCreate(&stream), "cudaStreamCreate");
++
++  const size_t total = static_cast<size_t>(length * stride);
++  const size_t capacity = total + 64;
++  std::vector<uint16_t> host_in(capacity, 0x3f80);
++  std::vector<uint16_t> host_out(capacity, 0xffff);
++  const size_t bytes = capacity * sizeof(uint16_t);
++
++  void* dev_in = nullptr;
++  void* dev_out = nullptr;
++  check(cudaMalloc(&dev_in, bytes), "cudaMalloc in");
++  check(cudaMalloc(&dev_out, bytes), "cudaMalloc out");
++  if (SPECIALIZED) {
++    host_in[0] = 0x4000;
++  }
++  check(cudaMemcpy(dev_in, host_in.data(), bytes, cudaMemcpyHostToDevice),
++        "upload");
++  check(cudaMemcpy(dev_out, host_out.data(), bytes, cudaMemcpyHostToDevice),
++        "init guard");
++
++  const int64_t rhs_stride = SPECIALIZED ? RHS_STRIDE : stride;
++  const View views[] = {
++      {dev_in, &length, &stride},
++      {dev_in, &length, &rhs_stride},
++      {dev_out, &length, &stride},
++  };
++  dynamic_add(views, static_cast<uint64_t>((length + 255) / 256), stream);
++  check(cudaStreamSynchronize(stream), "sync");
++  check(cudaMemcpy(host_out.data(), dev_out, bytes, cudaMemcpyDeviceToHost),
++        "download");
++
++  for (size_t i = 0; i < capacity; ++i) {
++    uint16_t expected = 0xffff;
++    if (i < total && i % static_cast<size_t>(stride) == 0) {
++      if (SPECIALIZED) {
++        expected = (i == 0) ? 0x4080 : (RHS_STRIDE == 0 ? 0x4040 : 0x4000);
++      } else {
++        expected = 0x4000;
++      }
++    }
++    if (host_out[i] != expected) {
++      throw std::runtime_error("value or guard mismatch");
++    }
++  }
++
++  check(cudaFree(dev_in), "cudaFree in");
++  check(cudaFree(dev_out), "cudaFree out");
++  check(cudaStreamDestroy(stream), "cudaStreamDestroy");
++}
++
++int main() {
++  auto worker = std::async(std::launch::async, run_trial, 1027, 2);
++  run_trial(257, 1);
++  worker.get();
++  run_trial(2053, 2);
++  return 0;
++}
++"""
++    )
++
++    executable = tmp_path / "test_dynamic_aot"
++    _compile_cpp(
++        source,
++        executable,
++        cuda_root,
++        extra_flags=(
++            f"-DSPECIALIZED={int(specialized)}",
++            f"-DRHS_STRIDE={rhs_stride or 0}",
++        ),
++    )
++    deps = subprocess.check_output(["ldd", str(executable)], text=True).lower()
++    assert "python" not in deps and "libtorch" not in deps
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_nvidia_launch_contracts(tmp_path):
++    cuda_root = _require_nvidia_sm80()
++    from ninetoothed.backends.materializers import nvidia_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="checked_add",
++        max_num_configs=1,
++    )
++    nvidia_aot.export_nvidia(
++        artifact,
++        tmp_path,
++        num_warps=4,
++        num_stages=1,
++        const_strides={(1, 0): 0},
++        aligned_inputs=(0,),
++        divisible_by={(2, "sizes", 0): 16},
++        constexpr_params={(0, "strides", 0): 1},
++    )
++
++    source = tmp_path / "contracts.cpp"
++    source.write_text(
++        r"""
++#include "nvidia_aot.hpp"
++
++namespace ninetoothed::nvidia {
++#include "checked_add.inc"
++}
++
++int main() {
++  using namespace ninetoothed::nvidia;
++  alignas(16) unsigned char storage[32]{};
++  int64_t length = 16;
++  int64_t unit_stride = 1;
++  int64_t zero_stride = 0;
++  View views[] = {
++      {storage, &length, &unit_stride},
++      {storage + 2, &length, &zero_stride},
++      {storage, &length, &unit_stride},
++  };
++
++  auto rejected = [&]() {
++    try {
++      checked_add(views, 0, nullptr);
++    } catch (const std::invalid_argument&) {
++      return true;
++    }
++    return false;
++  };
++
++  // Input 1 is not in aligned_inputs, so storage + 2 must pass with zero grid.
++  checked_add(views, 0, nullptr);
++
++  // Unaligned input 0 must be rejected.
++  views[0].data = storage + 2;
++  if (!rejected()) return 1;
++  views[0].data = storage;
++
++  // Non-zero constant stride on input 1 must be rejected.
++  zero_stride = 1;
++  if (!rejected()) return 2;
++  zero_stride = 0;
++
++  // Non-divisible size on output must be rejected.
++  length = 17;
++  if (!rejected()) return 3;
++  length = 16;
++
++  // Mismatched constexpr stride on input 0 must be rejected.
++  unit_stride = 2;
++  return rejected() ? 0 : 4;
++}
++"""
++    )
++
++    executable = tmp_path / "contracts"
++    _compile_cpp(source, executable, cuda_root)
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_nvidia_null_context_launch(tmp_path):
++    cuda_root = _require_nvidia_sm80()
++    from ninetoothed.backends.materializers import nvidia_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="null_ctx_add",
++        max_num_configs=1,
++    )
++    nvidia_aot.export_nvidia(artifact, tmp_path, num_warps=4, num_stages=1)
++
++    source = tmp_path / "null_ctx.cpp"
++    source.write_text(
++        r"""
++#include "nvidia_aot.hpp"
++
++#include <future>
++#include <vector>
++
++namespace ninetoothed::nvidia {
++#include "null_ctx_add.inc"
++}
++
++int main() {
++  using namespace ninetoothed::nvidia;
++  check(cudaSetDevice(0), "cudaSetDevice");
++  const int64_t length = 256;
++  const int64_t stride = 1;
++  const size_t bytes = static_cast<size_t>(length) * sizeof(uint16_t);
++  std::vector<uint16_t> host_in(length, 0x3f80);
++  std::vector<uint16_t> host_out(length, 0);
++
++  void* dev_in = nullptr;
++  void* dev_out = nullptr;
++  check(cudaMalloc(&dev_in, bytes), "cudaMalloc in");
++  check(cudaMalloc(&dev_out, bytes), "cudaMalloc out");
++  check(cudaMemcpy(dev_in, host_in.data(), bytes, cudaMemcpyHostToDevice),
++        "upload");
++  check(cudaMemset(dev_out, 0, bytes), "clear");
++
++  // Launch from a fresh OS thread with no bound CUcontext.
++  auto worker = std::async(std::launch::async, [&] {
++    const View views[] = {
++        {dev_in, &length, &stride},
++        {dev_in, &length, &stride},
++        {dev_out, &length, &stride},
++    };
++    null_ctx_add(views, 1, nullptr);
++    check(cudaDeviceSynchronize(), "sync");
++  });
++  worker.get();
++
++  check(cudaMemcpy(host_out.data(), dev_out, bytes, cudaMemcpyDeviceToHost),
++        "download");
++  for (uint16_t val : host_out) {
++    if (val != 0x4000) return 1;
++  }
++
++  check(cudaFree(dev_in), "cudaFree in");
++  check(cudaFree(dev_out), "cudaFree out");
++  return 0;
++}
++"""
++    )
++
++    executable = tmp_path / "null_ctx"
++    _compile_cpp(source, executable, cuda_root)
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_nvidia_large_smem_mma_dot(tmp_path):
++    cuda_root = _require_nvidia_sm80()
++    from ninetoothed.backends.materializers import nvidia_aot
++    from ninetoothed.compiler import lower
++
++    specs = (
++        nt.Tensor(2, dtype=nt.bfloat16, other=0),
++        nt.Tensor(2, dtype=nt.bfloat16, other=0),
++        nt.Tensor(2, dtype=nt.float32, other=0),
++    )
++    artifact = lower(
++        _gemm_layout,
++        _gemm_app,
++        specs,
++        backend="triton",
++        kernel_name="smem_gemm",
++        max_num_configs=1,
++    )
++    info = nvidia_aot.export_nvidia(
++        artifact,
++        tmp_path,
++        num_warps=8,
++        num_stages=3,
++        const_strides={(0, 1): 1, (1, 1): 1, (2, 1): 1},
++        aligned_inputs=(0, 1, 2),
++    )
++    assert info["shared"] > 0
++
++    source = tmp_path / "smem_gemm.cpp"
++    source.write_text(
++        r"""
++#include "nvidia_aot.hpp"
++
++#include <cmath>
++#include <vector>
++
++namespace ninetoothed::nvidia {
++#include "smem_gemm.inc"
++}
++
++int main() {
++  using namespace ninetoothed::nvidia;
++  check(cudaSetDevice(0), "cudaSetDevice");
++  const int64_t a_sizes[2] = {128, 64};
++  const int64_t a_strides[2] = {64, 1};
++  const int64_t b_sizes[2] = {64, 64};
++  const int64_t b_strides[2] = {64, 1};
++  const int64_t c_sizes[2] = {128, 64};
++  const int64_t c_strides[2] = {64, 1};
++  std::vector<uint16_t> ones_a(128 * 64, 0x3f80);
++  std::vector<uint16_t> ones_b(64 * 64, 0x3f80);
++  std::vector<float> out_host(128 * 64, 0.0f);
++
++  void* dev_a = nullptr;
++  void* dev_b = nullptr;
++  void* dev_c = nullptr;
++  check(cudaMalloc(&dev_a, ones_a.size() * sizeof(uint16_t)), "malloc a");
++  check(cudaMalloc(&dev_b, ones_b.size() * sizeof(uint16_t)), "malloc b");
++  check(cudaMalloc(&dev_c, out_host.size() * sizeof(float)), "malloc c");
++  check(cudaMemcpy(dev_a, ones_a.data(), ones_a.size() * sizeof(uint16_t),
++                   cudaMemcpyHostToDevice),
++        "copy a");
++  check(cudaMemcpy(dev_b, ones_b.data(), ones_b.size() * sizeof(uint16_t),
++                   cudaMemcpyHostToDevice),
++        "copy b");
++  check(cudaMemset(dev_c, 0, out_host.size() * sizeof(float)), "clear c");
++
++  const View views[] = {
++      {dev_a, a_sizes, a_strides},
++      {dev_b, b_sizes, b_strides},
++      {dev_c, c_sizes, c_strides},
++  };
++  smem_gemm(views, 1, nullptr);
++  check(cudaDeviceSynchronize(), "sync");
++  check(cudaMemcpy(out_host.data(), dev_c, out_host.size() * sizeof(float),
++                   cudaMemcpyDeviceToHost),
++        "download");
++
++  for (float value : out_host) {
++    if (std::fabs(value - 64.0f) > 1e-3f) return 1;
++  }
++
++  check(cudaFree(dev_a), "free a");
++  check(cudaFree(dev_b), "free b");
++  check(cudaFree(dev_c), "free c");
++  return 0;
++}
++"""
++    )
++
++    executable = tmp_path / "smem_gemm"
++    _compile_cpp(source, executable, cuda_root)
++    deps = subprocess.check_output(["ldd", str(executable)], text=True).lower()
++    assert "python" not in deps and "libtorch" not in deps
++    subprocess.run([str(executable)], check=True, timeout=60)
