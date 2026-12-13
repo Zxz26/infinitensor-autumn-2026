@@ -173,7 +173,7 @@ index 0000000..4419503
 +}  // namespace ninetoothed::nvidia
 diff --git a/src/ninetoothed/backends/materializers/nvidia_aot.py b/src/ninetoothed/backends/materializers/nvidia_aot.py
 new file mode 100644
-index 0000000..78b5d78
+index 0000000..57f861b
 --- /dev/null
 +++ b/src/ninetoothed/backends/materializers/nvidia_aot.py
 @@ -0,0 +1,249 @@
@@ -206,11 +206,11 @@ index 0000000..78b5d78
 +
 +
 +def _verify_cuda_abi(compiled, runtime_types: list[str]) -> None:
-+    """Verify Triton 3.6 sm_80 LLIR and PTX signatures match runtime_args + 2 scratch pointers."""
++    """Check the Triton 3.6 LLIR and PTX launch ABI on Ampere or newer GPUs."""
 +    info = compiled.metadata
-+    target_tuple = (info.target.backend, info.target.arch, info.target.warp_size)
-+    if target_tuple != ("cuda", 80, 32):
-+        raise ValueError(f"expected ('cuda', 80, 32) target, got {target_tuple}")
++    target = info.target
++    if target.backend != "cuda" or target.arch < 80 or target.warp_size != 32:
++        raise ValueError(f"expected CUDA sm_80+ with 32-thread warps, got {target}")
 +    if info.global_scratch_size != 0 or info.profile_scratch_size != 0:
 +        raise ValueError(
 +            f"unexpected non-zero scratch ({info.global_scratch_size}, "
@@ -493,11 +493,11 @@ index 1bc99c9..9ddfdcb 100644
          value = operation.attrs.get("value")
 diff --git a/tests/test_nvidia_aot.py b/tests/test_nvidia_aot.py
 new file mode 100644
-index 0000000..d5b006a
+index 0000000..8e6695c
 --- /dev/null
 +++ b/tests/test_nvidia_aot.py
 @@ -0,0 +1,461 @@
-+"""Exercise the NVIDIA sm_80 Triton 3.6 dynamic AOT ABI without a Python runtime."""
++"""Exercise the NVIDIA Ampere or newer Triton 3.6 dynamic AOT ABI without a Python runtime."""
 +
 +import os
 +from pathlib import Path
@@ -519,10 +519,10 @@ index 0000000..d5b006a
 +
 +
 +def _gemm_layout(lhs, rhs, out):
-+    result = out.tile((128, 64))
-+    lhs_tiles = lhs.tile((128, 32)).tile((1, -1)).expand((-1, result.shape[1]))
++    result = out.tile((128, 128))
++    lhs_tiles = lhs.tile((128, 128)).tile((1, -1)).expand((-1, result.shape[1]))
 +    lhs_tiles.dtype = lhs_tiles.dtype.squeeze(0)
-+    rhs_tiles = rhs.tile((32, 64)).tile((-1, 1)).expand((result.shape[0], -1))
++    rhs_tiles = rhs.tile((128, 128)).tile((-1, 1)).expand((result.shape[0], -1))
 +    rhs_tiles.dtype = rhs_tiles.dtype.squeeze(1)
 +    return lhs_tiles, rhs_tiles, result
 +
@@ -534,15 +534,15 @@ index 0000000..d5b006a
 +    out = acc
 +
 +
-+def _require_nvidia_sm80():
++def _require_nvidia_ampere_plus():
 +    cuda_root = os.environ.get("CUDA_HOME") or os.environ.get("CUDA_PATH") or "/usr/local/cuda"
 +    if not Path(cuda_root, "include", "cuda.h").exists():
 +        pytest.skip("CUDA Toolkit headers required")
 +    import triton
 +
 +    target = triton.runtime.driver.active.get_current_target()
-+    if (target.backend, target.arch, target.warp_size) != ("cuda", 80, 32):
-+        pytest.skip("NVIDIA sm_80 GPU required")
++    if target.backend != "cuda" or target.arch < 80 or target.warp_size != 32:
++        pytest.skip("NVIDIA Ampere or newer GPU required")
 +    return cuda_root
 +
 +
@@ -582,7 +582,7 @@ index 0000000..d5b006a
 +
 +@pytest.mark.parametrize("rhs_stride", [None, 0, 1])
 +def test_nvidia_dynamic_aot(tmp_path, rhs_stride):
-+    cuda_root = _require_nvidia_sm80()
++    cuda_root = _require_nvidia_ampere_plus()
 +    from ninetoothed.backends.materializers import nvidia_aot
 +    from ninetoothed.compiler import lower
 +
@@ -704,7 +704,7 @@ index 0000000..d5b006a
 +
 +
 +def test_nvidia_launch_contracts(tmp_path):
-+    cuda_root = _require_nvidia_sm80()
++    cuda_root = _require_nvidia_ampere_plus()
 +    from ninetoothed.backends.materializers import nvidia_aot
 +    from ninetoothed.compiler import lower
 +
@@ -789,7 +789,7 @@ index 0000000..d5b006a
 +
 +
 +def test_nvidia_null_context_launch(tmp_path):
-+    cuda_root = _require_nvidia_sm80()
++    cuda_root = _require_nvidia_ampere_plus()
 +    from ninetoothed.backends.materializers import nvidia_aot
 +    from ninetoothed.compiler import lower
 +
@@ -864,7 +864,7 @@ index 0000000..d5b006a
 +
 +
 +def test_nvidia_large_smem_mma_dot(tmp_path):
-+    cuda_root = _require_nvidia_sm80()
++    cuda_root = _require_nvidia_ampere_plus()
 +    from ninetoothed.backends.materializers import nvidia_aot
 +    from ninetoothed.compiler import lower
 +
@@ -889,7 +889,7 @@ index 0000000..d5b006a
 +        const_strides={(0, 1): 1, (1, 1): 1, (2, 1): 1},
 +        aligned_inputs=(0, 1, 2),
 +    )
-+    assert info["shared"] > 0
++    assert info["shared"] > 48 * 1024
 +
 +    source = tmp_path / "smem_gemm.cpp"
 +    source.write_text(
@@ -906,15 +906,15 @@ index 0000000..d5b006a
 +int main() {
 +  using namespace ninetoothed::nvidia;
 +  check(cudaSetDevice(0), "cudaSetDevice");
-+  const int64_t a_sizes[2] = {128, 64};
-+  const int64_t a_strides[2] = {64, 1};
-+  const int64_t b_sizes[2] = {64, 64};
-+  const int64_t b_strides[2] = {64, 1};
-+  const int64_t c_sizes[2] = {128, 64};
-+  const int64_t c_strides[2] = {64, 1};
-+  std::vector<uint16_t> ones_a(128 * 64, 0x3f80);
-+  std::vector<uint16_t> ones_b(64 * 64, 0x3f80);
-+  std::vector<float> out_host(128 * 64, 0.0f);
++  const int64_t a_sizes[2] = {128, 128};
++  const int64_t a_strides[2] = {128, 1};
++  const int64_t b_sizes[2] = {128, 128};
++  const int64_t b_strides[2] = {128, 1};
++  const int64_t c_sizes[2] = {128, 128};
++  const int64_t c_strides[2] = {128, 1};
++  std::vector<uint16_t> ones_a(128 * 128, 0x3f80);
++  std::vector<uint16_t> ones_b(128 * 128, 0x3f80);
++  std::vector<float> out_host(128 * 128, 0.0f);
 +
 +  void* dev_a = nullptr;
 +  void* dev_b = nullptr;
@@ -942,7 +942,7 @@ index 0000000..d5b006a
 +        "download");
 +
 +  for (float value : out_host) {
-+    if (std::fabs(value - 64.0f) > 1e-3f) return 1;
++    if (std::fabs(value - 128.0f) > 1e-3f) return 1;
 +  }
 +
 +  check(cudaFree(dev_a), "free a");

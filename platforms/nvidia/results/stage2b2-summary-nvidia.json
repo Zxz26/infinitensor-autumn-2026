@@ -1,0 +1,961 @@
+{
+  "stage": "NVIDIA Stage 2B-2",
+  "device": "NVIDIA-A100-PCIE-40GB",
+  "commits": {
+    "InfiniCCL": "eed517b0a60d820984cdec86773742364665c4d9",
+    "InfiniCore": "b350edf6d06f6c312ac7eb2c115008799e05e5e6",
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "InfiniRT": "05865f0e342d7b8836665a950b3d3cba8ef815e9",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "model_sha256": {
+    "model-00001-of-00004.safetensors": "327b5e63ac7729d00b0b17233a0d648a623fc080cc1069dce9cb79478cdaf2b5",
+    "model-00002-of-00004.safetensors": "e6d7af1f12ba8c72fec16ba3f3951df5643bef24de8b0af5baec67290c07ca4f",
+    "model-00003-of-00004.safetensors": "e9ba1332c74a92b9c8af5fbc2c2da1baa8cd5ed4fd8056b98a586ff4bc3e54cf",
+    "model-00004-of-00004.safetensors": "16fcfafa8caaa67e16f9dae7cc79bf081eb59d4e248723a8e79d9678e42732fe",
+    "radar_final.png": "70c06ada634e439926167f97db1eda35ba691a238a84bb2a3ab08996b6ff1dc3"
+  },
+  "src_base_modified": false,
+  "build": {
+    "jobs": 8,
+    "type": "Release",
+    "cxx11_abi": 1,
+    "BUILD_NVIDIA_FLASH_INFERENCE": true,
+    "WITH_NINETOOTHED": true,
+    "codegen": {
+      "fingerprint": "bfa7176876853ebb187578c02b9d7b42e403853a3143d215e828288190ce0947",
+      "toolchain": {
+        "ninetoothed": "0.26.0",
+        "triton": "3.6.0",
+        "target": "cuda/80/w32",
+        "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Fri_Feb_21_20:23:50_PST_2025\nCuda compilation tools, release 12.8, V12.8.93\nBuild cuda_12.8.r12.8/compiler.35583870_0"
+      },
+      "kernels": [
+        "nt_nvidia_conv_bias_bf16",
+        "nt_nvidia_conv_plain_bf16",
+        "nt_nvidia_conv_bias_fp16",
+        "nt_nvidia_conv_plain_fp16",
+        "nt_nvidia_add_broadcast_bf16",
+        "nt_nvidia_add_residual_bf16",
+        "nt_nvidia_gelu_none_bf16",
+        "nt_nvidia_silu_and_mul_bf16",
+        "nt_nvidia_add_broadcast_fp16",
+        "nt_nvidia_add_residual_fp16",
+        "nt_nvidia_gelu_none_fp16",
+        "nt_nvidia_silu_and_mul_fp16"
+      ]
+    },
+    "cache_hit_on_rebuild": true,
+    "cache_checks": [
+      "missing inc",
+      "complete",
+      "empty kernels",
+      "complete"
+    ],
+    "cache_log": [
+      "[nvidia-nt] generated 12 kernels (bfa717687685)",
+      "[nvidia-nt] cache hit (bfa717687685), skipping codegen",
+      "[nvidia-nt] generated 12 kernels (bfa717687685)",
+      "[nvidia-nt] cache hit (bfa717687685), skipping codegen"
+    ],
+    "same_ops_binary_as_stage2b1": true,
+    "extension_sha256": "afd4d8d53e6aa039b29ae21cf5b519576e51776c815de5ecea8acf897b24db7e"
+  },
+  "libinfiniops_sha256": {
+    "installed": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+    "packaged": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+    "mapped": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614"
+  },
+  "patches": {
+    "NineToothed": {
+      "file": "ninetoothed-nvidia-triton-aot.patch",
+      "lines": 960,
+      "sha256": "a737b8f802ed997d15476ab882652af8bb6047df8129c47c7a671b7464dc313a",
+      "insertions_deletions": {
+        "production": [
+          415,
+          1
+        ],
+        "tests": [
+          461,
+          0
+        ]
+      },
+      "diff_check": true,
+      "apply_check": true
+    },
+    "InfiniOps": {
+      "file": "infiniops-nvidia-full.patch",
+      "lines": 1567,
+      "sha256": "97b629b3251e849c76d59623a07ab53c09bce30d48d7d7525c0dc74f9f92a971",
+      "insertions_deletions": {
+        "production": [
+          888,
+          15
+        ],
+        "tests": [
+          504,
+          0
+        ]
+      },
+      "diff_check": true,
+      "apply_check": true
+    },
+    "InfiniLM": {
+      "file": "infinilm-nvidia-minicpmv-opt.patch",
+      "lines": 36,
+      "sha256": "2688eace1a76f16bd967acc414b6dd40ed3f7b34f0446ea8b54ddefd75724cb1",
+      "insertions_deletions": {
+        "production": [
+          17,
+          1
+        ],
+        "tests": [
+          0,
+          0
+        ]
+      },
+      "diff_check": true,
+      "apply_check": true
+    }
+  },
+  "audit": {
+    "aot_target": "CUDA arch >= 80, warp 32. Hardware tested on sm_80 only.",
+    "smem_test": {
+      "tile": [
+        128,
+        128,
+        128
+      ],
+      "warps": 8,
+      "stages": 3,
+      "shared_bytes": 65536
+    },
+    "siglip": "NVIDIA native slot 0 in both modes, unmasked BF16/FP16, S >= 64, 0 < d <= 256 divisible by 8, QKV aligned to 16 B, active backend required."
+  },
+  "unit_tests": {
+    "ninetoothed_pass": 7,
+    "infiniops_pass": 34,
+    "alignment_cache": true,
+    "non_contiguous_rejected": true,
+    "same_process_nt_toggle": true
+  },
+  "single_op_ab": {
+    "conv": [
+      {
+        "case": "packed_10x14x14364_bias",
+        "dtype": "bf16",
+        "nat_ms": 509.9223,
+        "nt_ms": 2.7136,
+        "speedup": 187.91
+      },
+      {
+        "case": "square_10x448x448_bias",
+        "dtype": "bf16",
+        "nat_ms": 508.1764,
+        "nt_ms": 1.6548,
+        "speedup": 307.1
+      },
+      {
+        "case": "n1_square_448_bias",
+        "dtype": "bf16",
+        "nat_ms": 52.1114,
+        "nt_ms": 0.2427,
+        "speedup": 214.73
+      },
+      {
+        "case": "n2_square_448_plain",
+        "dtype": "bf16",
+        "nat_ms": 103.1701,
+        "nt_ms": 0.3686,
+        "speedup": 279.87
+      },
+      {
+        "case": "n11_oc70_non64_bias",
+        "dtype": "bf16",
+        "nat_ms": 2.8989,
+        "nt_ms": 0.1167,
+        "speedup": 24.83
+      },
+      {
+        "case": "packed_10x14x14364_bias",
+        "dtype": "fp16",
+        "nat_ms": 509.9182,
+        "nt_ms": 1.6527,
+        "speedup": 308.53
+      },
+      {
+        "case": "square_10x448x448_bias",
+        "dtype": "fp16",
+        "nat_ms": 508.4334,
+        "nt_ms": 1.6527,
+        "speedup": 307.63
+      },
+      {
+        "case": "n1_square_448_bias",
+        "dtype": "fp16",
+        "nat_ms": 52.2476,
+        "nt_ms": 0.2427,
+        "speedup": 215.29
+      },
+      {
+        "case": "n2_square_448_plain",
+        "dtype": "fp16",
+        "nat_ms": 103.1926,
+        "nt_ms": 0.3676,
+        "speedup": 280.71
+      },
+      {
+        "case": "n11_oc70_non64_bias",
+        "dtype": "fp16",
+        "nat_ms": 2.9061,
+        "nt_ms": 0.1157,
+        "speedup": 25.12
+      }
+    ],
+    "add": [
+      {
+        "case": "bc_128x1152",
+        "dtype": "bf16",
+        "nat_us": 5.571,
+        "nt_us": 4.137,
+        "speedup": 1.35
+      },
+      {
+        "case": "bc_1024x1152",
+        "dtype": "bf16",
+        "nat_us": 20.275,
+        "nt_us": 7.962,
+        "speedup": 2.55
+      },
+      {
+        "case": "bc_10260x4304",
+        "dtype": "bf16",
+        "nat_us": 793.651,
+        "nt_us": 136.397,
+        "speedup": 5.82
+      },
+      {
+        "case": "res_128x1152",
+        "dtype": "bf16",
+        "nat_us": 3.584,
+        "nt_us": 3.379,
+        "speedup": 1.06
+      },
+      {
+        "case": "res_702x3584",
+        "dtype": "bf16",
+        "nat_us": 17.331,
+        "nt_us": 6.272,
+        "speedup": 2.76
+      },
+      {
+        "case": "res_10260x1152",
+        "dtype": "bf16",
+        "nat_us": 122.214,
+        "nt_us": 56.371,
+        "speedup": 2.17
+      },
+      {
+        "case": "bc_128x1152",
+        "dtype": "fp16",
+        "nat_us": 5.53,
+        "nt_us": 4.198,
+        "speedup": 1.32
+      },
+      {
+        "case": "bc_1024x1152",
+        "dtype": "fp16",
+        "nat_us": 20.25,
+        "nt_us": 7.962,
+        "speedup": 2.54
+      },
+      {
+        "case": "bc_10260x4304",
+        "dtype": "fp16",
+        "nat_us": 805.069,
+        "nt_us": 136.499,
+        "speedup": 5.9
+      },
+      {
+        "case": "res_128x1152",
+        "dtype": "fp16",
+        "nat_us": 3.707,
+        "nt_us": 3.441,
+        "speedup": 1.08
+      },
+      {
+        "case": "res_702x3584",
+        "dtype": "fp16",
+        "nat_us": 17.203,
+        "nt_us": 6.246,
+        "speedup": 2.75
+      },
+      {
+        "case": "res_10260x1152",
+        "dtype": "fp16",
+        "nat_us": 121.754,
+        "nt_us": 56.422,
+        "speedup": 2.16
+      }
+    ],
+    "gelu": [
+      {
+        "m": 64,
+        "dtype": "bf16",
+        "nat_us": 4.71,
+        "nt_us": 4.076,
+        "speedup": 1.16
+      },
+      {
+        "m": 1026,
+        "dtype": "bf16",
+        "nat_us": 32.7,
+        "nt_us": 14.063,
+        "speedup": 2.33
+      },
+      {
+        "m": 10260,
+        "dtype": "bf16",
+        "nat_us": 453.018,
+        "nt_us": 131.277,
+        "speedup": 3.45
+      },
+      {
+        "m": 64,
+        "dtype": "fp16",
+        "nat_us": 4.71,
+        "nt_us": 4.014,
+        "speedup": 1.17
+      },
+      {
+        "m": 1026,
+        "dtype": "fp16",
+        "nat_us": 32.563,
+        "nt_us": 13.619,
+        "speedup": 2.39
+      },
+      {
+        "m": 10260,
+        "dtype": "fp16",
+        "nat_us": 456.858,
+        "nt_us": 131.123,
+        "speedup": 3.48
+      }
+    ],
+    "silu_and_mul": [
+      {
+        "m": 32,
+        "dtype": "bf16",
+        "nat_us": 9.011,
+        "nt_us": 5.243,
+        "speedup": 1.72
+      },
+      {
+        "m": 64,
+        "dtype": "bf16",
+        "nat_us": 14.694,
+        "nt_us": 7.117,
+        "speedup": 2.06
+      },
+      {
+        "m": 702,
+        "dtype": "bf16",
+        "nat_us": 184.013,
+        "nt_us": 64.307,
+        "speedup": 2.86
+      },
+      {
+        "m": 32,
+        "dtype": "fp16",
+        "nat_us": 8.909,
+        "nt_us": 5.202,
+        "speedup": 1.71
+      },
+      {
+        "m": 64,
+        "dtype": "fp16",
+        "nat_us": 14.515,
+        "nt_us": 7.066,
+        "speedup": 2.05
+      },
+      {
+        "m": 702,
+        "dtype": "fp16",
+        "nat_us": 184.064,
+        "nt_us": 64.358,
+        "speedup": 2.86
+      }
+    ]
+  },
+  "fixed": {
+    "cache": "paged (num_blocks=64, block_size=256, prefix_caching=False)",
+    "warmup": 1,
+    "repeats": 5,
+    "medians": [
+      {
+        "max_tokens": 64,
+        "Stage1": {
+          "total_ms": 2047.6,
+          "preprocess_ms": 189.44,
+          "ttft_ms": 1043.56,
+          "decode_ms": 816.42,
+          "tpot_ms": 12.96,
+          "decode_tps": 77.17
+        },
+        "NT_OFF": {
+          "total_ms": 1769.71,
+          "preprocess_ms": 186.85,
+          "ttft_ms": 767.42,
+          "decode_ms": 814.66,
+          "tpot_ms": 12.93,
+          "decode_tps": 77.33
+        },
+        "NT_ON": {
+          "total_ms": 1222.28,
+          "preprocess_ms": 192.65,
+          "ttft_ms": 208.38,
+          "decode_ms": 819.06,
+          "tpot_ms": 13.0,
+          "decode_tps": 76.92
+        },
+        "speedup_vs_Stage1": {
+          "total_ms": 1.67523,
+          "ttft_ms": 5.007966,
+          "decode_ms": 0.996777
+        },
+        "speedup_vs_NT_OFF": {
+          "total_ms": 1.447876,
+          "ttft_ms": 3.682791,
+          "decode_ms": 0.994628
+        }
+      },
+      {
+        "max_tokens": 128,
+        "Stage1": {
+          "total_ms": 2898.17,
+          "preprocess_ms": 202.7,
+          "ttft_ms": 1048.32,
+          "decode_ms": 1648.82,
+          "tpot_ms": 12.98,
+          "decode_tps": 77.02
+        },
+        "NT_OFF": {
+          "total_ms": 2592.88,
+          "preprocess_ms": 182.44,
+          "ttft_ms": 766.86,
+          "decode_ms": 1642.92,
+          "tpot_ms": 12.94,
+          "decode_tps": 77.3
+        },
+        "NT_ON": {
+          "total_ms": 2061.16,
+          "preprocess_ms": 199.33,
+          "ttft_ms": 205.46,
+          "decode_ms": 1656.28,
+          "tpot_ms": 13.04,
+          "decode_tps": 76.68
+        },
+        "speedup_vs_Stage1": {
+          "total_ms": 1.406087,
+          "ttft_ms": 5.102307,
+          "decode_ms": 0.995496
+        },
+        "speedup_vs_NT_OFF": {
+          "total_ms": 1.257971,
+          "ttft_ms": 3.732405,
+          "decode_ms": 0.991934
+        }
+      }
+    ]
+  },
+  "generalization": {
+    "cache": "paged 128x256",
+    "warmup": 1,
+    "repeats": 3,
+    "cases": [
+      {
+        "name": "1_square_448x448_64tok",
+        "total_speedup": 1.075695,
+        "reduction_pct": 7.0369,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": true
+      },
+      {
+        "name": "2_highres_1822x1314_64tok",
+        "total_speedup": 1.493629,
+        "reduction_pct": 33.049,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": false
+      },
+      {
+        "name": "3_panoramic_2000x400_64tok",
+        "total_speedup": 1.328907,
+        "reduction_pct": 24.7502,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": false
+      },
+      {
+        "name": "4_multi_image_2imgs_64tok",
+        "total_speedup": 1.575382,
+        "reduction_pct": 36.5233,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": true
+      },
+      {
+        "name": "5_text_only_128tok",
+        "total_speedup": 1.004092,
+        "reduction_pct": 0.4076,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": false
+      },
+      {
+        "name": "6a_batch2_uniform_img_64tok",
+        "total_speedup": 1.136955,
+        "reduction_pct": 12.0458,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": false
+      },
+      {
+        "name": "6b_batch4_uniform_text_64tok",
+        "total_speedup": 1.006955,
+        "reduction_pct": 0.6907,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": true
+      },
+      {
+        "name": "6c_batch2_hetero_text_64tok",
+        "total_speedup": 1.002851,
+        "reduction_pct": 0.2842,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": true
+      },
+      {
+        "name": "7_long_gen_highres_256tok",
+        "total_speedup": 1.15933,
+        "reduction_pct": 13.7433,
+        "total_win": true,
+        "tpot_win": true,
+        "same_sample_ids": false
+      }
+    ],
+    "total_wins": 9,
+    "tpot_wins": 9
+  },
+  "teacher_forcing": {
+    "NT_ON_vs_PyTorch": {
+      "radar_128": {
+        "prompt_tokens": 702,
+        "prompt_ids_verified": true,
+        "max_tokens": 128,
+        "all_finite": true,
+        "free_first_divergence_step": 40,
+        "teacher_forced_argmax_matches": 125,
+        "teacher_forced_sampler_matches": 125,
+        "total_steps": 128,
+        "min_cosine": 0.997444,
+        "mean_cosine": 0.999945,
+        "mean_mae": 0.086872,
+        "margins_by_step": {
+          "40": 0.0,
+          "52": 0.0,
+          "73": 0.125
+        }
+      },
+      "text_64": {
+        "prompt_tokens": 38,
+        "prompt_ids_verified": true,
+        "max_tokens": 64,
+        "all_finite": true,
+        "free_first_divergence_step": null,
+        "first_divergence_detail": null,
+        "teacher_forced_argmax_matches": 64,
+        "teacher_forced_sampler_matches": 64,
+        "total_steps": 64,
+        "min_cosine": 0.999808,
+        "mean_cosine": 0.999963,
+        "mean_mae": 0.05023,
+        "margins_by_step": {}
+      }
+    },
+    "NT_ON_vs_NT_OFF": {
+      "radar_128": {
+        "prompt_tokens": 702,
+        "prompt_ids_verified": true,
+        "max_tokens": 128,
+        "all_finite": true,
+        "free_first_divergence_step": 40,
+        "teacher_forced_argmax_matches": 127,
+        "teacher_forced_sampler_matches": 127,
+        "total_steps": 128,
+        "min_cosine": 0.999409,
+        "mean_cosine": 0.999974,
+        "mean_mae": 0.062264,
+        "margins_by_step": {
+          "40": 0.25
+        }
+      },
+      "text_64": {
+        "prompt_tokens": 38,
+        "prompt_ids_verified": true,
+        "max_tokens": 64,
+        "all_finite": true,
+        "free_first_divergence_step": null,
+        "first_divergence_detail": null,
+        "teacher_forced_argmax_matches": 64,
+        "teacher_forced_sampler_matches": 64,
+        "total_steps": 64,
+        "min_cosine": 0.999538,
+        "mean_cosine": 0.999971,
+        "mean_mae": 0.045971,
+        "margins_by_step": {}
+      }
+    }
+  },
+  "pytorch_reference": {
+    "device": "cuda",
+    "dtype": "BF16",
+    "attention": "sdpa",
+    "repetition_penalty": 1.0
+  },
+  "kineto_method": "CUPTI CPU+CUDA. OFF includes the warmup in the trace. Both modes measure one warmed prefill and three decode steps. Kernel times exclude memcpy.",
+  "kineto_verification": {
+    "NT_OFF": {
+      "library": {
+        "paths": {
+          "installed": "/root/rivermind-data/infinitensor-nvidia/install/lib/libinfiniops.so",
+          "packaged": "/root/rivermind-data/infinitensor-nvidia/src/InfiniLM/python/infinilm/_lib/libinfiniops.so",
+          "mapped": "/root/rivermind-data/infinitensor-nvidia/install/lib/libinfiniops.so"
+        },
+        "sha256": {
+          "installed": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+          "packaged": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+          "mapped": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614"
+        }
+      },
+      "sample_token_ids": [
+        108893,
+        116996,
+        101987,
+        107186
+      ],
+      "all_trace_nt_counts": {},
+      "all_trace_nt_total": 0,
+      "measured_4step_nt_counts": {},
+      "measured_4step_nt_total": 0,
+      "warmup": [
+        {
+          "step": "nvidia-warmup-0",
+          "wall_ms": 1075.283453,
+          "kernel_ms": 782.721805,
+          "total_kernels": 746,
+          "stream_sync_count": 24,
+          "stream_sync_host_ms": 582.22022,
+          "nt_counts": {},
+          "flash_splitkv": 55,
+          "kernels": [
+            {
+              "name": "ConvKernel",
+              "count": 1,
+              "ms": 582.150917
+            },
+            {
+              "name": "AddKernel",
+              "count": 196,
+              "ms": 63.492012
+            }
+          ]
+        },
+        {
+          "step": "nvidia-warmup-1",
+          "wall_ms": 28.609233,
+          "kernel_ms": 12.76119,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.055049,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.137024
+            }
+          ]
+        },
+        {
+          "step": "nvidia-warmup-2",
+          "wall_ms": 13.663874,
+          "kernel_ms": 12.600422,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.050065,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.128705
+            }
+          ]
+        },
+        {
+          "step": "nvidia-warmup-3",
+          "wall_ms": 13.417602,
+          "kernel_ms": 12.459926,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.051313,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.12496
+            }
+          ]
+        }
+      ],
+      "steps": [
+        {
+          "step": "nvidia-step-0",
+          "wall_ms": 776.2968490000001,
+          "kernel_ms": 708.980947,
+          "total_kernels": 746,
+          "stream_sync_count": 24,
+          "stream_sync_host_ms": 507.85551,
+          "nt_counts": {},
+          "flash_splitkv": 55,
+          "kernels": [
+            {
+              "name": "ConvKernel",
+              "count": 1,
+              "ms": 507.816904
+            },
+            {
+              "name": "AddKernel",
+              "count": 196,
+              "ms": 63.698107
+            }
+          ]
+        },
+        {
+          "step": "nvidia-step-1",
+          "wall_ms": 13.976386,
+          "kernel_ms": 12.764587,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.054039,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.138882
+            }
+          ]
+        },
+        {
+          "step": "nvidia-step-2",
+          "wall_ms": 13.732307,
+          "kernel_ms": 12.741768,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.054019,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.137025
+            }
+          ]
+        },
+        {
+          "step": "nvidia-step-3",
+          "wall_ms": 13.592649999999999,
+          "kernel_ms": 12.630498,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.053929,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.131712
+            }
+          ]
+        }
+      ]
+    },
+    "NT_ON": {
+      "library": {
+        "paths": {
+          "installed": "/root/rivermind-data/infinitensor-nvidia/install/lib/libinfiniops.so",
+          "packaged": "/root/rivermind-data/infinitensor-nvidia/src/InfiniLM/python/infinilm/_lib/libinfiniops.so",
+          "mapped": "/root/rivermind-data/infinitensor-nvidia/install/lib/libinfiniops.so"
+        },
+        "sha256": {
+          "installed": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+          "packaged": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614",
+          "mapped": "3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614"
+        }
+      },
+      "sample_token_ids": [
+        108893,
+        116996,
+        101987,
+        107186
+      ],
+      "all_trace_nt_counts": {
+        "nt_nvidia_conv_bias_bf16_kernel": 1,
+        "nt_nvidia_add_broadcast_bf16_kernel": 140,
+        "nt_nvidia_add_residual_bf16_kernel": 55,
+        "nt_nvidia_gelu_none_bf16_kernel": 27,
+        "nt_nvidia_silu_and_mul_bf16_kernel": 28
+      },
+      "all_trace_nt_total": 251,
+      "measured_4step_nt_counts": {
+        "nt_nvidia_conv_bias_bf16_kernel": 1,
+        "nt_nvidia_add_broadcast_bf16_kernel": 140,
+        "nt_nvidia_add_residual_bf16_kernel": 55,
+        "nt_nvidia_gelu_none_bf16_kernel": 27,
+        "nt_nvidia_silu_and_mul_bf16_kernel": 28
+      },
+      "measured_4step_nt_total": 251,
+      "warmup": [],
+      "steps": [
+        {
+          "step": "nvidia-step-0",
+          "wall_ms": 263.10414399999996,
+          "kernel_ms": 195.145685,
+          "total_kernels": 746,
+          "stream_sync_count": 24,
+          "stream_sync_host_ms": 3.177187,
+          "nt_counts": {
+            "nt_nvidia_conv_bias_bf16_kernel": 1,
+            "nt_nvidia_add_broadcast_bf16_kernel": 140,
+            "nt_nvidia_add_residual_bf16_kernel": 55,
+            "nt_nvidia_gelu_none_bf16_kernel": 27,
+            "nt_nvidia_silu_and_mul_bf16_kernel": 28
+          },
+          "flash_splitkv": 55,
+          "kernels": [
+            {
+              "name": "nt_nvidia_add_broadcast_bf16_kernel",
+              "count": 140,
+              "ms": 16.389565
+            },
+            {
+              "name": "nt_nvidia_gelu_none_bf16_kernel",
+              "count": 27,
+              "ms": 5.453162
+            },
+            {
+              "name": "nt_nvidia_add_residual_bf16_kernel",
+              "count": 55,
+              "ms": 3.289497
+            },
+            {
+              "name": "nt_nvidia_conv_bias_bf16_kernel",
+              "count": 1,
+              "ms": 3.071033
+            },
+            {
+              "name": "nt_nvidia_silu_and_mul_bf16_kernel",
+              "count": 28,
+              "ms": 1.660395
+            },
+            {
+              "name": "AddKernel",
+              "count": 1,
+              "ms": 0.574917
+            }
+          ]
+        },
+        {
+          "step": "nvidia-step-1",
+          "wall_ms": 14.062402,
+          "kernel_ms": 12.829991,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.055218,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.140739
+            }
+          ]
+        },
+        {
+          "step": "nvidia-step-2",
+          "wall_ms": 13.838586,
+          "kernel_ms": 12.820101,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.055039,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.140447
+            }
+          ]
+        },
+        {
+          "step": "nvidia-step-3",
+          "wall_ms": 13.593281999999999,
+          "kernel_ms": 12.649117,
+          "total_kernels": 369,
+          "stream_sync_count": 10,
+          "stream_sync_host_ms": 0.054032,
+          "nt_counts": {},
+          "flash_splitkv": 28,
+          "kernels": [
+            {
+              "name": "AddKernel",
+              "count": 28,
+              "ms": 0.131359
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "baseline_sha256": "2309863615b5381ea2654eb09698766ab7f0b8072f25ee8e8a3f4f5f2427d551",
+  "result_sha256": {
+    "minicpmv-ablation-nont-nvidia.json": "7f38158882db8dad4041ff6490ce442dae064856c143cc85548b0788ce6ae099",
+    "minicpmv-opt-nvidia.json": "1816769c14b9fefb35defa8bde8dddb1af3144f17a01345b92470399b4ce57d4",
+    "gen-matrix-NT_OFF.json": "79226f483905e487758071aec65476a65bc62e5ca73993589b80dd9b030b9755",
+    "gen-matrix-NT_ON.json": "d16c55c830d0d7e4a38808c250eee4cbde497a271899ac233061eaa9a3cface4",
+    "minicpmv-logits-verify-nvidia.json": "4551208a6991dc1c65461b94609a8db80a299396a83b394b0e7dec710a4c98ee"
+  },
+  "script_sha256": {
+    "scripts/verify-minicpmv-logits.py": "f5aa63b043bfd43d94acf5a3f441a41001385c88d935e169fb3a601736b07712",
+    "scripts/bench-minicpmv-baseline.py": "d16163fc40ff2da1e8167a00c43239bf50dc1cc3ded7934062d1c4d1b4ddcc25",
+    "scripts/bench-generalization-matrix.py": "8930b5366f5ff6b5f820532de0e2e14ff8ce25ff088cf8eeb24299031383e1d1",
+    "scripts/nvidia/capture.py": "99b9f4711877cd36891201b99b9f0af29f2b3ee1a20b950c423b3c9004de7fb4",
+    "scripts/nvidia/verify_kineto.py": "8d6adc80c5287134074a2911e6fed74a300b4be2d0a0039b80a3dbe08e7dfc00"
+  },
+  "free_gib": 31.01
+}

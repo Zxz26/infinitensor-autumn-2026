@@ -290,10 +290,10 @@ index 0000000..79c392c
 +}  // namespace infini::ops
 diff --git a/src/ninetoothed/nvidia/generate.py b/src/ninetoothed/nvidia/generate.py
 new file mode 100644
-index 0000000..709ed86
+index 0000000..ec9b442
 --- /dev/null
 +++ b/src/ninetoothed/nvidia/generate.py
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,162 @@
 +"""Generate the single-TU NineToothed NVIDIA CUDA kernel library with SHA-256 caching."""
 +
 +import hashlib
@@ -398,7 +398,11 @@ index 0000000..709ed86
 +            cached = json.loads(stamp_path.read_text())
 +        except json.JSONDecodeError:
 +            cached = {}
-+        if cached.get("fingerprint") == fingerprint:
++        if (
++            cached.get("fingerprint") == fingerprint
++            and cached.get("kernels")
++            and all((out_dir / f"{name}.inc").is_file() for name in cached["kernels"])
++        ):
 +            print(
 +                f"[nvidia-nt] cache hit ({fingerprint[:12]}), skipping codegen",
 +                flush=True,
