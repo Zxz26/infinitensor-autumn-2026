@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-13（北京时间）
-> **当前状态**：昇腾 910B2、沐曦 C500、天数智芯 BI-V150 与摩尔线程 MTT S4000 均**已封板**。摩尔线程 Stage 2B-2 已通过主控最终交叉审计（§3.14）。NVIDIA A100 Stage 2B-2 **封板待主控最终交叉审计**（§3.17）。
+> **当前状态**：昇腾 910B2、沐曦 C500、天数智芯 BI-V150、摩尔线程 MTT S4000 与 NVIDIA A100 均**已封板**。NVIDIA 已通过主控最终交叉审计和补充验收（§3.17）。海光待启动。
 
 ---
 
@@ -14,7 +14,7 @@
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | **已封板** | 7 个 slot-9 算子（含双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、3D 融合 RoPE、div16 向量化 Add/Gelu、Prefill SiluAndMul），64/128 tok Total **2.79× / 2.50×**，9 场景 **9/9 全胜**，见 §3.14 |
 | **海光（Hygon）** | `platforms/hygon/` | 待启动 | 目录已预建 |
-| **英伟达（NVIDIA）** | `platforms/nvidia/` | **封板待主控最终交叉审计** | A100-PCIE-40GB，4 个 slot-9 算子与原生视觉 FA，64/128 tok Total **1.68× / 1.41×**，9 场景 Total 与 TPOT 均 **9/9 改善**，见 §3.17 |
+| **英伟达（NVIDIA）** | `platforms/nvidia/` | **已封板** | A100-PCIE-40GB，4 个 slot-9 算子与原生视觉 FA，64/128 tok Total **1.68× / 1.41×**，9 场景 Total 与 TPOT 均 **9/9 改善**，memcheck 与 4K/8K 补验通过，见 §3.17 |
 
 ---
 
@@ -555,9 +555,9 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **取舍**。广播 Add 两档直连行 4.38× / 2.09×，优于 flat 的 1.31× / 0.97×。LayerNorm 仅 0.70–0.91×。Decode 的 RMSNorm 与 SiluAndMul 均低于 1.15×，残差 Add 单次只省 0.59 µs。RoPE 动态步长 4608，28+4 与 32 头均为单核，1.58–1.66×，每次省 1.97–2.15 µs。原位残差与 V 切片均位级无误。Decode 仅记录，未测分页注意力。
 - **估算**。仅按 §3.15 的 Conv 与 27 层视觉未融合路径占 GPU 核时间的比例，套用主扫描加速比，保持预处理与 Decode 不变。64/128 tok 的 TTFT 预计约 329/331 ms（−68.4%），Total 约 1333/2181 ms（−34.9% / −24.8%）。未计接入开销和向量收益，端到端实测见 §3.17。
 
-### 3.17 NVIDIA A100-PCIE-40GB · Stage 2B-2 权威封板数据（封板待主控最终交叉审计）
+### 3.17 NVIDIA A100-PCIE-40GB · Stage 2B-2 权威封板数据（已封板）
 
-> **配置**。A100-PCIE-40GB 单卡，`sm_80`，驱动 580.119.02，CUDA 12.8，Triton 3.6.0，NineToothed 0.26.0。Release `-j8`、CXX11 ABI 1、`BUILD_NVIDIA_FLASH_INFERENCE=ON`。MiniCPM-V-2_6 BF16，TP=1，关闭前缀缓存与图，`ignore_eos=True`。四个权重分片和输入图 SHA-256 均同 §3.15。重编安装后，SDK、LM 打包件、OFF/ON 运行映射的 `libinfiniops.so` 均为 `3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614`，与 2B-1 相同。
+> **配置**。A100-PCIE-40GB 单卡，`sm_80`，驱动 580.119.02，CUDA 12.8，Triton 3.6.0，NineToothed 0.26.0。Release `-j8`、CXX11 ABI 1、`BUILD_NVIDIA_FLASH_INFERENCE=ON`。MiniCPM-V-2_6 BF16，TP=1，关闭前缀缓存与图，`ignore_eos=True`。四个权重分片和输入图 SHA-256 均同 §3.15。下列固定基准、矩阵、双参考与 Kineto 对应 [2B-2 冻结版本](https://github.com/Zxz26/infinitensor-autumn-2026/tree/353ba9e5386f3a8440c4ba3bbb201b5723a4843f/platforms/nvidia)，当时 SDK、LM 打包件、OFF/ON 运行映射的 `libinfiniops.so` 均为 `3186aef9ebc621c0aff3cd6cfdfbe39dd22b55d887a25cc20eed09e484a90614`。补充验收后的库指纹见本节末。
 
 **固定基准与严格消融**。B=1，`radar_final.png`，702 输入 token，Paged KV 64×256，每档 1 次预热 + 5 次实测，各列独立取中位数。[A 原生冻结](platforms/nvidia/results/minicpmv-baseline-nvidia.json) 使用原始未融合视觉路径。[B 严格 0-NT](platforms/nvidia/results/minicpmv-ablation-nont-nvidia.json) 设置 `INFINI_OPS_DISABLE_NINETOOTHED=1`，与 [C 完整终版](platforms/nvidia/results/minicpmv-opt-nvidia.json) 共用原生 SigLIP slot 0 FA，B → C 单独衡量九齿贡献。
 
@@ -603,7 +603,13 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **InfiniLM**。延续[实测选型](platforms/nvidia/results/stage2b1-smoke-nvidia.json)，SigLIP 使用原生 FA。NVIDIA 要求存在活动实现、无 mask、非空批次、BF16/FP16、S≥64、0<头宽≤256 且为 8 的倍数、Q/K/V 均 16B 对齐，否则走未融合路径。移除固定头数与头宽限制，其他平台保留原派发。
 - **Kineto**。OFF 含预热共 3,706 个 GPU 核，九齿 **0 次**。ON 正式 1 Prefill + 3 Decode 共 1,853 个 GPU 核，九齿 **251 次**，全部在 Prefill（Conv 1、广播 Add 140、残差 Add 55、GELU 27、SiluAndMul 28）。两侧 Prefill 均有 55 次原生 `flash_fwd_splitkv_kernel`，四步流同步均为 **24/10/10/10**。Prefill GPU 核时间之和 708.98 → 195.15 ms（3.63×）。原始轨迹仅留远端。
 - **复核入口**。在预备盘 `$W` 运行 `pytest -v src/NineToothed/tests/test_nvidia_aot.py`、`bash src/InfiniOps/tests/nvidia/run.sh`。三份通用评测脚本均用 `--device cuda`。分别设置禁用变量为 1、取消该变量，运行 [capture.py](scripts/nvidia/capture.py) 并指定 `--output-dir logs/b2/NT_OFF --trace-warmup`、`--output-dir logs/b2/NT_ON`，再运行 [verify_kineto.py](scripts/nvidia/verify_kineto.py)。
-- **三仓终版补丁**。[NineToothed](platforms/nvidia/patches/ninetoothed-nvidia-triton-aot.patch) 960 行，[InfiniOps](platforms/nvidia/patches/infiniops-nvidia-full.patch) 1,567 行，[InfiniLM](platforms/nvidia/patches/infinilm-nvidia-minicpmv-opt.patch) 36 行，共 **2,563 行**（生产 +1,320/−17，测试 +965）。三仓 `git diff --check` 和对锁定 HEAD 的补丁应用检查通过，`InfiniOps/src/base/` 零改动。3 份补丁、6 份 JSON 和 2 份采集校验脚本已逐文件 SHA-256 核对。
+- **三仓终版补丁**。[NineToothed](platforms/nvidia/patches/ninetoothed-nvidia-triton-aot.patch) 960 行，[InfiniOps](platforms/nvidia/patches/infiniops-nvidia-full.patch) 1,568 行，[InfiniLM](platforms/nvidia/patches/infinilm-nvidia-minicpmv-opt.patch) 36 行，共 **2,564 行**（生产 +1,321/−17，测试 +965）。三仓 `git diff --check` 和对锁定 HEAD 的补丁应用检查通过，`InfiniOps/src/base/` 零改动。冻结四件套与补充验收产物均已回传并逐文件核对 SHA-256。
+
+**硬件级零越界与 4K/8K 边界验证**（[实测 JSON](platforms/nvidia/results/nvidia-sanitizer-boundary.json) · [压测脚本](scripts/nvidia/stress_boundary_check.py) · [CUDA 启动计数](scripts/nvidia/count_launches.cpp)）。
+
+- **复核与修正**。源头文件和构建副本均已显式包含 `<string>` 且无 `<cstring>`，逐字节一致，重新导出的 NineToothed 补丁哈希不变。实测 `Gelu[64,4305]` 按总元素数会误入 slot 9，改为 NVIDIA 私有实现检查末维能否被 16 整除，两种精度均回退 slot 0。重编后 34/34 原有 A/B 回归通过，安装、打包、运行映射 SHA-256 同为 `713a0d5216295e905dc28f102a690bf04f660d2a431dd6753eac951a95a5fa59`，公共接口无改动。
+- **memcheck**。AOT 7/7 通过。Compute Sanitizer 2025.1 无核过滤，3 个 dynamic_add 步长版本、64 KiB smem_gemm、单算子边界、真实图文共 6 次均为 `ERROR SUMMARY: 0 errors`。BF16/FP16 共 52 例，20 例命中 slot 9，32 例回退 slot 0（含 12 例偏移 2 B），全部算对。覆盖 oc=1/70/129、7×14 非方核、重叠步长及非零 padding，Conv 对 FP32 最大误差 0.01487 以内。NT_ON 无预热生成 2 tok，同次扫描通过 Driver/Runtime API 计数，Prefill 251 次九齿与 55 次原生 Flash 主核，Decode 0 次九齿、28 次 Flash 主核及 28 次归约。
+- **长序列**。4K/8K BF16 与 FP16共 18/18 组命中 slot 9 且快于原生，广播 Add 4.23–7.31×、残差 Add 2.18–2.22×、GELU 3.26–3.36×、SiluAndMul 3.05–3.15×。模型 BF16 中文 4,096 输入 + 16 输出，Paged KV 64×256，1 次预热 + 3 次中位数，OFF → ON 的 TTFT 324.85 → 301.12 ms，Total 539.25 → 516.35 ms。无 OOM，ID 16/16 一致，独立回放 Logits 全部有限。另存 4,097 输入的短答对照，双方第 7 个 token 均为 EOS，按 `ignore_eos=True` 继续生成至 16 个 token。
 
 ## 4. 遗留问题与待确认项
 
@@ -611,7 +617,7 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
    - 昇腾、沐曦、天数智芯、摩尔线程四平台均已完成封板归档并关机停表。
-   - NVIDIA A100 Stage 2B-2 终版产物已完成 SHA-256 校验，可关机停表，等待主控最终交叉审计。
+   - NVIDIA A100 已通过主控最终交叉审计和补充验收，终版产物已归档，可关机停表。
 
 ---
 
@@ -622,7 +628,7 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **天数智芯 BI-V150 已封板**：主控最终交叉审计通过，8 个 slot-9 算子与四件套权威数据已归档（§3.11）。
 - [x] **摩尔线程 MTT S4000 已封板**：Stage 2B-2 四件套、终版补丁与主控最终交叉审计完成（§3.14）。
 - [x] **NVIDIA A100 Stage 2B-2 全量封板完成**（§3.17）。三仓审计打磨、正式消融、泛化矩阵、双参考 Logits 和 Kineto 已归档。
-- [ ] **NVIDIA A100 主控最终交叉审计**。核对三仓补丁、严格 0-NT 归因和四件套数据。
+- [x] **NVIDIA A100 已封板**。主控最终交叉审计通过，完成硬件级 memcheck、极端边界与 4K/8K 补充验收（§3.17）。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理已封板平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
@@ -635,4 +641,4 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **2026-12-07**：完成天数智芯 BI-V150 Stage 2B-2 审计修复、6 处泛化护栏放宽（双 dtype 零倒挂）及四件套全量封板（64 tok Total 1.55× / TTFT 2.56×，128 tok Total 1.41×，9 场景 8/9 胜，Logits 127/128 & 64/64 PASS），通过主控最终交叉审计正式封板。
 - **2026-12-08**：完成摩尔线程 MTT S4000 Stage 1 原生基线冻结（64/128 tok Total `10586.74 / 16002.29 ms`、TTFT `5242.30 / 5218.29 ms`、TPOT `81.34 / 83.22 ms`）与 Stage 2A `mtgpu` Triton 3.2 动态 AOT 契约验证（`unset CC` 纯 AOT + `en_wmma=True` 4× WMMA 加速 + 纯 C++ 8/8 通过）及五大金矿微基准（Split-KV Decode `13.23×–29.45×`、Patch Conv `286×`、Vision FA `3.67×`、Paged Prefill `10.15×`、Broadcast Add `3.56×`、Prefill SiluAndMul `2.94×`）。
 - **2026-12-09**：完成摩尔线程 MTT S4000 Stage 2B-1 PR 级三仓接入与 Stage 2B-2 审计打磨及全量封板四件套（7 个 slot-9 算子、74 组双 dtype 零倒挂回归 100% PASS、`test_moore_aot.py` 7/7 PASS）；64/128 tok 正式 5 轮实现 **Total 2.79× / 2.50×（TTFT 5.08× / 4.91×、Decode 2.01× / 2.06×）**，9 场景泛化矩阵 **9/9 Total & 9/9 TPOT 全胜**（最高 3.14×），双参考 Logits 达 `126/128` & `64/64`（vs PyTorch）与 `127/128` & `63/64`（vs NT_OFF）。
-- **2026-12-12 ~ 12-13**：完成 NVIDIA A100-PCIE-40GB 原生基线冻结、动态 AOT 标定、三仓接入与 Stage 2B-2 全量封板，待主控最终交叉审计（§3.15–3.17）。
+- **2026-12-12 ~ 12-13**：完成 NVIDIA A100-PCIE-40GB 原生基线冻结、动态 AOT 标定、三仓接入与 Stage 2B-2 全量封板。主控最终交叉审计与补充验收通过（§3.15–3.17）。

@@ -243,10 +243,10 @@ index 0000000..01b43ff
 +}  // namespace infini::ops
 diff --git a/src/ninetoothed/nvidia/gelu.h b/src/ninetoothed/nvidia/gelu.h
 new file mode 100644
-index 0000000..79c392c
+index 0000000..cf5f71f
 --- /dev/null
 +++ b/src/ninetoothed/nvidia/gelu.h
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,42 @@
 +#pragma once
 +
 +#include <string>
@@ -271,7 +271,8 @@ index 0000000..79c392c
 +      return false;
 +    }
 +    const int64_t total = count(input);
-+    return total % 16 == 0 && total >= 131072 && total <= 2147475456;
++    return dim(input, -1) % 16 == 0 && total >= 131072 &&
++           total <= 2147475456;
 +  }
 +
 +  void operator()(const Tensor input, const std::string,
