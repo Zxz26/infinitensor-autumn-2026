@@ -31,7 +31,7 @@ def run_trace(mode_tag: str, case_name: str, conv, max_tokens: int, teacher_toke
     llm_device = "musa" if device in ("moore", "musa") else device
     if llm_device == "musa":
         import torch, torch_musa  # noqa: F401
-    elif device in ("metax", "iluvatar"):
+    elif device in ("metax", "iluvatar", "hygon"):
         import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm import _core as core
     from infinilm.infer_engine import InferEngine
@@ -116,7 +116,7 @@ def pytorch_reference(device):
     from PIL import Image
     from transformers import AutoModel, AutoProcessor, GenerationConfig
 
-    torch_device = "cuda" if device in ("metax", "iluvatar") else ("musa" if device in ("moore", "musa") else device)
+    torch_device = "cuda" if device in ("metax", "iluvatar", "hygon") else ("musa" if device in ("moore", "musa") else device)
     processor = AutoProcessor.from_pretrained(MODEL_DIR, trust_remote_code=True)
     model = AutoModel.from_pretrained(
         MODEL_DIR, trust_remote_code=True, torch_dtype=torch.bfloat16,

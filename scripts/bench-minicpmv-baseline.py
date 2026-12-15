@@ -12,7 +12,7 @@ def run_bench(max_tokens: int, warmup: int = 1, repeats: int = 5, device: str = 
     llm_device = "musa" if device in ("moore", "musa") else device
     if llm_device == "musa":
         import torch, torch_musa  # noqa: F401
-    elif device in ("metax", "iluvatar"):
+    elif device in ("metax", "iluvatar", "hygon"):
         import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm.llm.llm import LLM
     from infinilm.llm.sampling_params import SamplingParams

@@ -1,0 +1,1901 @@
+{
+  "hardware": {
+    "name": "BW",
+    "marketing_name": "Hygon BW1000 (BW, C-3000)",
+    "gcnArchName": "gfx936:sramecc+:xnack-",
+    "arch": "gfx936",
+    "major": 9,
+    "minor": 3,
+    "multi_processor_count": 80,
+    "warp_size": 64,
+    "total_memory_bytes": 68702699520,
+    "total_memory_MiB": 65520,
+    "l2_cache_bytes": 8388608,
+    "regs_per_multiprocessor": 196608,
+    "max_threads_per_multi_processor": 2560,
+    "shared_mem_per_block_bytes": 65536,
+    "core_clock_MHz": 1500,
+    "memory_clock_MHz": 1800,
+    "memory_bus_width_bits": 4096,
+    "theoretical_GB_s": 1843.2,
+    "nproc": 128,
+    "memory": "Mem:           503Gi       124Gi        52Gi       1.3Gi       326Gi       374Gi",
+    "cgroup_cpu_max": "1500000 100000",
+    "cgroup_memory_max": "63350767616"
+  },
+  "environment": {
+    "os": "Ubuntu 22.04.5 LTS",
+    "kernel": "5.15.0-25-generic",
+    "python": "3.11.9",
+    "dtk_root": "/opt/dtk",
+    "dtk_version": "DTK-26.04-rc4\nWed Mar 25 16:05:35 CST 2026",
+    "hyhal_version": "6.3-V1.5.3.beta 20260716-112752hal component md5sum:",
+    "hip_version": "6.3.26113",
+    "hipcc_version": [
+      "dcc version: 25.10.0-0",
+      "clang version 17.0.0 (http://10.4.0.1/dcutoolkit/driverruntime/llvm-project.git ff5bf917a679c83afe927af051a20b86fef7b07d)"
+    ],
+    "hip_runtime_libs": [
+      "/opt/dtk-26.04/hip/lib/libamdhip64.so",
+      "/opt/dtk-26.04/hip/lib/libgalaxyhip.so.5"
+    ],
+    "gcc": "11.4.0",
+    "cmake": "cmake version 3.29.0",
+    "ninja": "1.11.1.git.kitware.jobserver-1",
+    "xmake": "xmake v3.1.3+20261215",
+    "profilers": {
+      "torch_profiler_kineto": true,
+      "rocprof": "/opt/dtk/rocprofiler/bin/rocprof",
+      "rocprofv2": "/opt/dtk/rocprofiler/bin/rocprofv2",
+      "hipprof": "/opt/dtk/bin/hipprof"
+    },
+    "torch_version": "2.7.1",
+    "torch_hip": "6.3.26093",
+    "cxx11_abi": true,
+    "cuda_available": true,
+    "bf16_matmul_64x64_ones": 64.0,
+    "fp16_matmul_64x64_ones": 64.0,
+    "triton_target": "GPUTarget(backend='hip', arch='gfx936', warp_size=64)",
+    "flash_attn_path": "/usr/local/lib/python3.11/site-packages/flash_attn/__init__.py",
+    "packages": {
+      "torch": "2.7.1+das.opt1.dtk2604",
+      "triton": "3.1.0+das.opt1.dtk2604.torch271",
+      "ninetoothed": "0.26.0",
+      "transformers": "4.44.2",
+      "tokenizers": "0.19.1",
+      "safetensors": "0.7.0",
+      "pybind11": "3.0.3",
+      "pytest": "9.0.2",
+      "pillow": "12.2.0",
+      "timm": "1.0.26",
+      "einops": "0.8.2",
+      "flash-attn": "2.6.1+das.opt1.dtk2604.torch271",
+      "janus": "2.1.1",
+      "xxhash": "3.6.0"
+    },
+    "device_llm": "hygon",
+    "device_torch": "cuda",
+    "OMP_NUM_THREADS": "8"
+  },
+  "commits": {
+    "InfiniCCL": "eed517b0a60d820984cdec86773742364665c4d9",
+    "InfiniCore": "b350edf6d06f6c312ac7eb2c115008799e05e5e6",
+    "InfiniLM": "3a630d18024f781d58450ada534c9318ac3c04f9",
+    "InfiniOps": "3eceb3d2991e791591b841075ed169989fd1f16b",
+    "InfiniRT": "05865f0e342d7b8836665a950b3d3cba8ef815e9",
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b"
+  },
+  "tracked_diff": {
+    "InfiniCCL": "",
+    "InfiniCore": "",
+    "InfiniLM": "",
+    "InfiniOps": "src/linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.cc\nsrc/native/cuda/ops/argmax/kernel.cuh\nsrc/native/cuda/ops/argmax/kernel.h",
+    "InfiniRT": "",
+    "NineToothed": ""
+  },
+  "baseline_patch": {
+    "path": "platforms/hygon/patches/stage1-baseline-hygon.patch",
+    "lines": 140,
+    "src_base_changes": 0,
+    "summary": "Minimal non-invasive Stage 1 fixes: register native Hygon LayerNorm (CudaLayerNorm), replace Argmax assert() with Release-safe throw, and add 64-token zero-copy page view + block_table expansion in linked Hygon flash_attn_with_kvcache to match flash_attn_varlen_func."
+  },
+  "config": {
+    "model": "MiniCPM-V-2_6 BF16",
+    "batch": 1,
+    "tensor_parallel": 1,
+    "paged_kv": [
+      64,
+      256
+    ],
+    "prefix_caching": false,
+    "enable_graph": false,
+    "ignore_eos": true,
+    "top_k": 1,
+    "reference": "PyTorch 2.7.1 BF16 SDPA, repetition_penalty=1.0, cuda:0 (HIP)"
+  },
+  "model_sha256": {
+    "model-00001-of-00004.safetensors": "327b5e63ac7729d00b0b17233a0d648a623fc080cc1069dce9cb79478cdaf2b5",
+    "model-00002-of-00004.safetensors": "e6d7af1f12ba8c72fec16ba3f3951df5643bef24de8b0af5baec67290c07ca4f",
+    "model-00003-of-00004.safetensors": "e9ba1332c74a92b9c8af5fbc2c2da1baa8cd5ed4fd8056b98a586ff4bc3e54cf",
+    "model-00004-of-00004.safetensors": "16fcfafa8caaa67e16f9dae7cc79bf081eb59d4e248723a8e79d9678e42732fe",
+    "radar_final.png": "70c06ada634e439926167f97db1eda35ba691a238a84bb2a3ab08996b6ff1dc3"
+  },
+  "build": {
+    "configs": {
+      "InfiniRT": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_COMPILER": "/opt/dtk/cuda/cuda/bin/nvcc",
+        "CMAKE_CUDA_FLAGS": "-std=c++17 -fPIC -arch=gfx936 -D_GLIBCXX_USE_CXX11_ABI=1 -Wno-return-type -Wno-error=unused-private-field",
+        "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "DTK_ROOT": "/opt/dtk",
+        "HYGON_ARCH": "gfx936",
+        "WITH_ASCEND": "OFF",
+        "WITH_CAMBRICON": "OFF",
+        "WITH_CPU": "ON",
+        "WITH_HYGON": "ON",
+        "WITH_ILUVATAR": "OFF",
+        "WITH_MARS": "OFF",
+        "WITH_METAX": "OFF",
+        "WITH_MOORE": "OFF",
+        "WITH_NVIDIA": "OFF",
+        "WITH_THEAD": "OFF"
+      },
+      "InfiniCCL": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "WITH_ASCEND": "OFF",
+        "WITH_CAMBRICON": "OFF",
+        "WITH_CNCL": "OFF",
+        "WITH_HCCL": "OFF",
+        "WITH_HYGON": "ON",
+        "WITH_ILUVATAR": "OFF",
+        "WITH_MCCL": "OFF",
+        "WITH_METAX": "OFF",
+        "WITH_MOORE": "OFF",
+        "WITH_MPICH": "OFF",
+        "WITH_NCCL": "OFF",
+        "WITH_NVIDIA": "OFF",
+        "WITH_OMPI": "OFF",
+        "WITH_RCCL": "ON",
+        "WITH_THEAD": "OFF",
+        "WITH_CPU": "ON"
+      },
+      "InfiniOps": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_COMPILER": "/opt/dtk/cuda/cuda/bin/nvcc",
+        "CMAKE_CUDA_FLAGS": "-std=c++17 -fPIC -arch=gfx936 -D_GLIBCXX_USE_CXX11_ABI=1 -Wno-return-type -Wno-error=unused-private-field",
+        "CMAKE_CXX_FLAGS": "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "DTK_ROOT": "/opt/dtk",
+        "HYGON_ARCH": "gfx936",
+        "INFINI_OPS_OPS": "/public/home/zxz1234/infinitensor-hygon/logs/hygon-ops.json",
+        "WITH_ASCEND": "OFF",
+        "WITH_CAMBRICON": "OFF",
+        "WITH_CPU": "ON",
+        "WITH_HYGON": "ON",
+        "WITH_ILUVATAR": "OFF",
+        "WITH_LINKED": "ON",
+        "WITH_MARS": "OFF",
+        "WITH_METAX": "OFF",
+        "WITH_MOORE": "OFF",
+        "WITH_NINETOOTHED": "OFF",
+        "WITH_NVIDIA": "OFF",
+        "WITH_THEAD": "OFF",
+        "WITH_TORCH": "OFF",
+        "WITH_TRITON": "OFF"
+      }
+    },
+    "jobs": 8,
+    "InfiniLM": "xmake release --cxx11-abi=1, editable",
+    "ops_summary": {
+      "total_entries": 62,
+      "implemented_count": 34,
+      "linked_slot16_ops": [
+        "flash_attn_varlen_func",
+        "flash_attn_with_kvcache"
+      ],
+      "public_api_only_count": 28
+    },
+    "library": {
+      "paths": {
+        "installed": "/public/home/zxz1234/infinitensor-hygon/install/lib/libinfiniops.so",
+        "packaged": "/public/home/zxz1234/infinitensor-hygon/src/InfiniLM/python/infinilm/_lib/libinfiniops.so",
+        "mapped": "/public/home/zxz1234/infinitensor-hygon/install/lib/libinfiniops.so"
+      },
+      "sha256": {
+        "installed": "7a360a45d0db95fabae0d4d4850867709a9432098d8853bf1b71eaa45e1eeec2",
+        "packaged": "7a360a45d0db95fabae0d4d4850867709a9432098d8853bf1b71eaa45e1eeec2",
+        "mapped": "7a360a45d0db95fabae0d4d4850867709a9432098d8853bf1b71eaa45e1eeec2"
+      }
+    }
+  },
+  "probes": {
+    "triton_version": "3.1.0",
+    "ast_source_signature": "(fn, signature, constants=None, attrs=None) -> 'None'",
+    "attrs_descriptor": {
+      "divisible_by_16": [
+        0,
+        1,
+        2
+      ],
+      "equal_to_1": []
+    },
+    "signature": {
+      "lhs": "*bf16",
+      "rhs": "*bf16",
+      "out": "*bf16",
+      "ninetoothed_ninetoothed_tensor_0_size_0": "i64",
+      "ninetoothed_ninetoothed_tensor_0_stride_0": "constexpr",
+      "ninetoothed_ninetoothed_tensor_1_size_0": "i64",
+      "ninetoothed_ninetoothed_tensor_1_stride_0": "constexpr",
+      "ninetoothed_ninetoothed_tensor_2_size_0": "i64",
+      "ninetoothed_ninetoothed_tensor_2_stride_0": "constexpr",
+      "BLOCK": "constexpr"
+    },
+    "constants": {
+      "ninetoothed_ninetoothed_tensor_0_stride_0": 1,
+      "ninetoothed_ninetoothed_tensor_1_stride_0": 1,
+      "ninetoothed_ninetoothed_tensor_2_stride_0": 1,
+      "BLOCK": 256
+    },
+    "target": {
+      "backend": "hip",
+      "arch": "gfx936",
+      "warp_size": 64
+    },
+    "asm_keys": [
+      "amdgcn",
+      "hsaco",
+      "llir",
+      "ttgir",
+      "ttir"
+    ],
+    "binary_field": "hsaco",
+    "binary_format": "ELF64 AMDGPU hsaco",
+    "binary_bytes": 4216,
+    "ttir_entry": "  tt.func public @stage1_add_kernel(%arg0: !tt.ptr<bf16> {tt.divisibility = 16 : i32} loc(\"/public/home/zxz1234/infinitensor-hygon/build/probe/stage1_add.triton.py\":17:0), %arg1: !tt.ptr<bf16> {tt.divisibility = 16 : i32} loc(\"/public/home/zxz1234/infinitensor-hygon/build/probe/stage1_add.triton.py\":17:0), %arg2: !tt.ptr<bf16> {tt.divisibility = 16 : i32} loc(\"/public/home/zxz1234/infinitensor-hygon/build/probe/stage1_add.triton.py\":17:0), %arg3: i64 loc(\"/public/home/zxz1234/infinitensor-hygon/build/probe/stage1_add.triton.py\":17:0), %arg4: i64 loc(\"/public/home/zxz1234/infinitensor-hygon/build/probe/stage1_add.triton.py\":17:0), %arg5: i64 loc(\"/public/home/zxz1234/infinitensor-hygon/build/probe/stage1_add.triton.py\":17:0)) attributes {noinline = false} {",
+    "ttir_div16_count": 3,
+    "llir_entry": "define amdgpu_kernel void @stage1_add_kernel(ptr addrspace(1) nocapture readonly %0, ptr addrspace(1) nocapture readonly %1, ptr addrspace(1) nocapture writeonly %2, i64 %3, i64 %4, i64 %5) local_unnamed_addr #0 !dbg !4 {",
+    "llir_param_count": 6,
+    "hidden_scratch_ptrs": 0,
+    "amdgcn_kernarg_metadata": [
+      "- .address_space:  global"
+    ],
+    "global_scratch_size": null,
+    "profile_scratch_size": null,
+    "shared_bytes": 0,
+    "num_warps": 4,
+    "threads_per_block": 256,
+    "block_elems": 256,
+    "exp_input_compile": {
+      "bf16": "at 3:7:\ndef _nt_exp_input(value):\n    tensor_value = _nt_cast_like(value, value)\n    if tensor_value.dtype == tl.float16 or tensor_value.dtype == tl.bfloat16:\n       ^\nAttributeError(\"'bool' object has no attribute 'logical_or'\")",
+      "fp16": "at 3:7:\ndef _nt_exp_input(value):\n    tensor_value = _nt_cast_like(value, value)\n    if tensor_value.dtype == tl.float16 or tensor_value.dtype == tl.bfloat16:\n       ^\nAttributeError(\"'bool' object has no attribute 'logical_or'\")",
+      "fp32": "at 3:7:\ndef _nt_exp_input(value):\n    tensor_value = _nt_cast_like(value, value)\n    if tensor_value.dtype == tl.float16 or tensor_value.dtype == tl.bfloat16:\n       ^\nAttributeError(\"'bool' object has no attribute 'logical_or'\")"
+    },
+    "targets_py_hygon": [
+      {
+        "name": "hygon-bw1000",
+        "vendor": "hygon",
+        "accelerator": "bw1000",
+        "compute_arch": "gfx936",
+        "device_types": [
+          "cuda"
+        ],
+        "backend_modes": {
+          "triton": [
+            "jit"
+          ],
+          "cuda": [
+            "jit"
+          ]
+        },
+        "metadata": {
+          "cuda": {
+            "arch": "native",
+            "wmma": false
+          }
+        }
+      }
+    ],
+    "cpp_hip_aot": {
+      "compile_cmd": [
+        "g++",
+        "-std=c++17",
+        "-O2",
+        "-D_GLIBCXX_USE_CXX11_ABI=1",
+        "-I/opt/dtk/include",
+        "-I/opt/dtk/hip/include",
+        "/public/home/zxz1234/infinitensor-hygon/scripts/hygon/check_hip_aot.cpp",
+        "-L/opt/dtk/hip/lib",
+        "-Wl,-rpath,/opt/dtk/hip/lib",
+        "-lamdhip64",
+        "-o",
+        "/public/home/zxz1234/infinitensor-hygon/build/probe/check_hip_aot"
+      ],
+      "run_cmd": [
+        "/public/home/zxz1234/infinitensor-hygon/build/probe/check_hip_aot",
+        "/public/home/zxz1234/infinitensor-hygon/build/probe/stage1_add.hsaco",
+        "stage1_add_kernel",
+        "256",
+        "256",
+        "0"
+      ],
+      "ldd": [
+        "linux-vdso.so.1",
+        "libgalaxyhip.so.5",
+        "libstdc++.so.6",
+        "libgcc_s.so.1",
+        "libc.so.6",
+        "libpthread.so.0",
+        "librt.so.1",
+        "libnuma.so.1",
+        "libdl.so.2",
+        "libm.so.6",
+        "/lib64/ld-linux-x86-64.so.2"
+      ],
+      "zero_python_torch_deps": true,
+      "result": "BF16 bitwise PASS 1027/1027, guard PASS 256/256"
+    }
+  },
+  "trace": {
+    "method": "torch.profiler CPU + CUDA (ROCTracer/Kineto) over 1 warmed Prefill + 3 Decode LLMEngine.step intervals; device_pct sums GPU kernel durations excluding memcpy.",
+    "profile_token_ids": [
+      108893,
+      116996,
+      101987,
+      107186
+    ],
+    "steps": [
+      {
+        "step": 0,
+        "wall_ms": 766.843436,
+        "host": {
+          "hipStreamSynchronize": {
+            "count": 24,
+            "host_ms": 0.057082
+          },
+          "hipMemcpyAsync": {
+            "count": 47,
+            "host_ms": 711.015867,
+            "long_calls": [
+              {
+                "direction": "Memcpy HtoD (Host -> Device)",
+                "bytes": 12065760,
+                "host_ms": 1.502923,
+                "device_us": 1402.077
+              },
+              {
+                "direction": "Memcpy HtoD (Host -> Device)",
+                "bytes": 82080,
+                "host_ms": 380.903289,
+                "device_us": 76.757
+              },
+              {
+                "direction": "Memcpy DtoH (Device -> Host)",
+                "bytes": 160,
+                "host_ms": 268.96008,
+                "device_us": 51.797
+              },
+              {
+                "direction": "Memcpy HtoD (Host -> Device)",
+                "bytes": 73543680,
+                "host_ms": 7.594021,
+                "device_us": 7520.271
+              },
+              {
+                "direction": "Memcpy DtoH (Device -> Host)",
+                "bytes": 8,
+                "host_ms": 51.106758,
+                "device_us": 58.877
+              }
+            ]
+          },
+          "hipDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipGetDeviceProperties_v2": {
+            "count": 57,
+            "host_ms": 0.042812
+          }
+        },
+        "kernel_count": 1021,
+        "overlapping_pairs": 1,
+        "kernel_ms": 724.935334,
+        "families": [
+          {
+            "name": "ConvKernel",
+            "count": 1.0,
+            "ms": 380.84184,
+            "device_pct": 52.535
+          },
+          {
+            "name": "rocBLAS/Tensile GEMM/GEMV",
+            "count": 283.0,
+            "ms": 123.419573,
+            "device_pct": 17.025
+          },
+          {
+            "name": "SoftmaxInfinilmKernel",
+            "count": 28.0,
+            "ms": 95.969791,
+            "device_pct": 13.238
+          },
+          {
+            "name": "AddKernel",
+            "count": 196.0,
+            "ms": 56.318952,
+            "device_pct": 7.769
+          },
+          {
+            "name": "CopyKernel",
+            "count": 142.0,
+            "ms": 29.701103,
+            "device_pct": 4.097
+          },
+          {
+            "name": "GeluInfinilmKernel",
+            "count": 27.0,
+            "ms": 15.659158,
+            "device_pct": 2.16
+          },
+          {
+            "name": "CudaLayerNormKernel",
+            "count": 58.0,
+            "ms": 10.063775,
+            "device_pct": 1.388
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 4.985568,
+            "device_pct": 0.688
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 28.0,
+            "ms": 3.435968,
+            "device_pct": 0.474
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 2.314022,
+            "device_pct": 0.319
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.654852,
+            "device_pct": 0.09
+          },
+          {
+            "name": "ATen Copy (Linked FA)",
+            "count": 28.0,
+            "ms": 0.621251,
+            "device_pct": 0.086
+          },
+          {
+            "name": "ATen BlockTable Expand (Linked FA)",
+            "count": 84.0,
+            "ms": 0.424396,
+            "device_pct": 0.059
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.422371,
+            "device_pct": 0.058
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 2.0,
+            "ms": 0.066078,
+            "device_pct": 0.009
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.022079,
+            "device_pct": 0.003
+          },
+          {
+            "name": "Argmax",
+            "count": 3.0,
+            "ms": 0.014557,
+            "device_pct": 0.002
+          }
+        ]
+      },
+      {
+        "step": 1,
+        "wall_ms": 17.573231,
+        "host": {
+          "hipStreamSynchronize": {
+            "count": 10,
+            "host_ms": 0.01569
+          },
+          "hipMemcpyAsync": {
+            "count": 37,
+            "host_ms": 4.926991,
+            "long_calls": [
+              {
+                "direction": "Memcpy DtoH (Device -> Host)",
+                "bytes": 8,
+                "host_ms": 4.578123,
+                "device_us": 36.799
+              }
+            ]
+          },
+          "hipDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipGetDeviceProperties_v2": {
+            "count": 57,
+            "host_ms": 0.049563
+          }
+        },
+        "kernel_count": 426,
+        "overlapping_pairs": 0,
+        "kernel_ms": 15.730917,
+        "families": [
+          {
+            "name": "rocBLAS/Tensile GEMM/GEMV",
+            "count": 113.0,
+            "ms": 12.380355,
+            "device_pct": 78.701
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 1.283462,
+            "device_pct": 8.159
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 56.0,
+            "ms": 0.896583,
+            "device_pct": 5.699
+          },
+          {
+            "name": "ATen BlockTable Expand (Linked FA)",
+            "count": 84.0,
+            "ms": 0.421996,
+            "device_pct": 2.683
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.251651,
+            "device_pct": 1.6
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.163171,
+            "device_pct": 1.037
+          },
+          {
+            "name": "AddKernel",
+            "count": 28.0,
+            "ms": 0.157092,
+            "device_pct": 0.999
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 0.140452,
+            "device_pct": 0.893
+          },
+          {
+            "name": "Argmax",
+            "count": 3.0,
+            "ms": 0.014557,
+            "device_pct": 0.093
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.012159,
+            "device_pct": 0.077
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1.0,
+            "ms": 0.009439,
+            "device_pct": 0.06
+          }
+        ]
+      },
+      {
+        "step": 2,
+        "wall_ms": 17.234362,
+        "host": {
+          "hipStreamSynchronize": {
+            "count": 10,
+            "host_ms": 0.01514
+          },
+          "hipMemcpyAsync": {
+            "count": 37,
+            "host_ms": 5.019667,
+            "long_calls": [
+              {
+                "direction": "Memcpy DtoH (Device -> Host)",
+                "bytes": 8,
+                "host_ms": 4.684966,
+                "device_us": 36.959
+              }
+            ]
+          },
+          "hipDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipGetDeviceProperties_v2": {
+            "count": 57,
+            "host_ms": 0.047152
+          }
+        },
+        "kernel_count": 426,
+        "overlapping_pairs": 0,
+        "kernel_ms": 15.701638,
+        "families": [
+          {
+            "name": "rocBLAS/Tensile GEMM/GEMV",
+            "count": 113.0,
+            "ms": 12.365794,
+            "device_pct": 78.755
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 1.278183,
+            "device_pct": 8.14
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 56.0,
+            "ms": 0.894663,
+            "device_pct": 5.698
+          },
+          {
+            "name": "ATen BlockTable Expand (Linked FA)",
+            "count": 84.0,
+            "ms": 0.421675,
+            "device_pct": 2.686
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.251652,
+            "device_pct": 1.603
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.159972,
+            "device_pct": 1.019
+          },
+          {
+            "name": "AddKernel",
+            "count": 28.0,
+            "ms": 0.154052,
+            "device_pct": 0.981
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 0.140132,
+            "device_pct": 0.892
+          },
+          {
+            "name": "Argmax",
+            "count": 3.0,
+            "ms": 0.014717,
+            "device_pct": 0.094
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.011679,
+            "device_pct": 0.074
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1.0,
+            "ms": 0.009119,
+            "device_pct": 0.058
+          }
+        ]
+      },
+      {
+        "step": 3,
+        "wall_ms": 17.302134,
+        "host": {
+          "hipStreamSynchronize": {
+            "count": 10,
+            "host_ms": 0.01495
+          },
+          "hipMemcpyAsync": {
+            "count": 37,
+            "host_ms": 5.043766,
+            "long_calls": [
+              {
+                "direction": "Memcpy DtoH (Device -> Host)",
+                "bytes": 8,
+                "host_ms": 4.712707,
+                "device_us": 40.639
+              }
+            ]
+          },
+          "hipDeviceSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipEventSynchronize": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipMemcpy": {
+            "count": 0,
+            "host_ms": 0.0
+          },
+          "hipGetDeviceProperties_v2": {
+            "count": 57,
+            "host_ms": 0.04813
+          }
+        },
+        "kernel_count": 426,
+        "overlapping_pairs": 0,
+        "kernel_ms": 15.700037,
+        "families": [
+          {
+            "name": "rocBLAS/Tensile GEMM/GEMV",
+            "count": 113.0,
+            "ms": 12.359234,
+            "device_pct": 78.721
+          },
+          {
+            "name": "FusedAddRmsNormKernel",
+            "count": 56.0,
+            "ms": 1.280902,
+            "device_pct": 8.159
+          },
+          {
+            "name": "Paged FlashAttention",
+            "count": 56.0,
+            "ms": 0.896423,
+            "device_pct": 5.71
+          },
+          {
+            "name": "ATen BlockTable Expand (Linked FA)",
+            "count": 84.0,
+            "ms": 0.421195,
+            "device_pct": 2.683
+          },
+          {
+            "name": "RotaryEmbeddingKernel",
+            "count": 28.0,
+            "ms": 0.252772,
+            "device_pct": 1.61
+          },
+          {
+            "name": "ReshapeAndCacheFlashKernel",
+            "count": 28.0,
+            "ms": 0.159812,
+            "device_pct": 1.018
+          },
+          {
+            "name": "AddKernel",
+            "count": 28.0,
+            "ms": 0.155012,
+            "device_pct": 0.987
+          },
+          {
+            "name": "SiluAndMulKernel",
+            "count": 28.0,
+            "ms": 0.140292,
+            "device_pct": 0.894
+          },
+          {
+            "name": "Argmax",
+            "count": 3.0,
+            "ms": 0.014077,
+            "device_pct": 0.09
+          },
+          {
+            "name": "RmsNormKernel",
+            "count": 1.0,
+            "ms": 0.011199,
+            "device_pct": 0.071
+          },
+          {
+            "name": "EmbeddingContiguousKernel",
+            "count": 1.0,
+            "ms": 0.009119,
+            "device_pct": 0.058
+          }
+        ]
+      }
+    ],
+    "attention_paths": {
+      "basis": "Source dispatch plus matching ROCTracer/Kineto kernel symbols.",
+      "siglip": {
+        "source": "InfiniLM/csrc/models/minicpmv/siglip_vision.cpp:239-273",
+        "branch": "PAGED_ATTN enters unfused else branch (Copy x3 -> GEMM -> Softmax -> GEMM -> Copy).",
+        "slots": {
+          "Copy": 0,
+          "Gemm": 0,
+          "Softmax": 0
+        },
+        "layers": 27,
+        "nested_in_prefill_families": true,
+        "sum_ms": 162.187314,
+        "breakdown_ms": {
+          "CopyKernel": 27.300179,
+          "rocBLAS/Tensile GEMM/GEMV": 39.302143,
+          "SoftmaxInfinilmKernel": 95.584992
+        }
+      },
+      "paged": {
+        "source": "InfiniLM/csrc/layers/attention/backends/paged_attn.cpp:48-98",
+        "slots": {
+          "ReshapeAndCacheFlash": 0,
+          "FlashAttnVarlenFunc": 16,
+          "FlashAttnWithKvcache": 16
+        },
+        "evidence": "Both Prefill and Decode hit linked PyTorch flash_attn 2.6.1 slot 16 (flash_fwd_splitkv_kernel_16x64_prefetch + decode splitkv_combine) using 64-token zero-copy page views and block_table expansion."
+      }
+    },
+    "kernels_outside_steps": 0,
+    "prefill_top8": [
+      {
+        "name": "ConvKernel",
+        "count": 1.0,
+        "ms": 380.84184,
+        "device_pct": 52.535
+      },
+      {
+        "name": "rocBLAS/Tensile GEMM/GEMV",
+        "count": 283.0,
+        "ms": 123.419573,
+        "device_pct": 17.025
+      },
+      {
+        "name": "SoftmaxInfinilmKernel",
+        "count": 28.0,
+        "ms": 95.969791,
+        "device_pct": 13.238
+      },
+      {
+        "name": "AddKernel",
+        "count": 196.0,
+        "ms": 56.318952,
+        "device_pct": 7.769
+      },
+      {
+        "name": "CopyKernel",
+        "count": 142.0,
+        "ms": 29.701103,
+        "device_pct": 4.097
+      },
+      {
+        "name": "GeluInfinilmKernel",
+        "count": 27.0,
+        "ms": 15.659158,
+        "device_pct": 2.16
+      },
+      {
+        "name": "CudaLayerNormKernel",
+        "count": 58.0,
+        "ms": 10.063775,
+        "device_pct": 1.388
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "count": 28.0,
+        "ms": 4.985568,
+        "device_pct": 0.688
+      }
+    ],
+    "decode_mean": [
+      {
+        "name": "rocBLAS/Tensile GEMM/GEMV",
+        "count": 113.0,
+        "ms": 12.368461,
+        "device_pct": 78.726
+      },
+      {
+        "name": "FusedAddRmsNormKernel",
+        "count": 56.0,
+        "ms": 1.280849,
+        "device_pct": 8.153
+      },
+      {
+        "name": "Paged FlashAttention",
+        "count": 56.0,
+        "ms": 0.89589,
+        "device_pct": 5.702
+      },
+      {
+        "name": "ATen BlockTable Expand (Linked FA)",
+        "count": 84.0,
+        "ms": 0.421622,
+        "device_pct": 2.684
+      },
+      {
+        "name": "RotaryEmbeddingKernel",
+        "count": 28.0,
+        "ms": 0.252025,
+        "device_pct": 1.604
+      },
+      {
+        "name": "ReshapeAndCacheFlashKernel",
+        "count": 28.0,
+        "ms": 0.160985,
+        "device_pct": 1.025
+      },
+      {
+        "name": "AddKernel",
+        "count": 28.0,
+        "ms": 0.155385,
+        "device_pct": 0.989
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "count": 28.0,
+        "ms": 0.140292,
+        "device_pct": 0.893
+      },
+      {
+        "name": "Argmax",
+        "count": 3.0,
+        "ms": 0.01445,
+        "device_pct": 0.092
+      },
+      {
+        "name": "RmsNormKernel",
+        "count": 1.0,
+        "ms": 0.011679,
+        "device_pct": 0.074
+      },
+      {
+        "name": "EmbeddingContiguousKernel",
+        "count": 1.0,
+        "ms": 0.009226,
+        "device_pct": 0.059
+      }
+    ],
+    "decode_non_projection_top8": [
+      {
+        "name": "FusedAddRmsNormKernel",
+        "count": 56.0,
+        "ms": 1.280849,
+        "device_pct": 8.153
+      },
+      {
+        "name": "Paged FlashAttention",
+        "count": 56.0,
+        "ms": 0.89589,
+        "device_pct": 5.702
+      },
+      {
+        "name": "ATen BlockTable Expand (Linked FA)",
+        "count": 84.0,
+        "ms": 0.421622,
+        "device_pct": 2.684
+      },
+      {
+        "name": "RotaryEmbeddingKernel",
+        "count": 28.0,
+        "ms": 0.252025,
+        "device_pct": 1.604
+      },
+      {
+        "name": "ReshapeAndCacheFlashKernel",
+        "count": 28.0,
+        "ms": 0.160985,
+        "device_pct": 1.025
+      },
+      {
+        "name": "AddKernel",
+        "count": 28.0,
+        "ms": 0.155385,
+        "device_pct": 0.989
+      },
+      {
+        "name": "SiluAndMulKernel",
+        "count": 28.0,
+        "ms": 0.140292,
+        "device_pct": 0.893
+      },
+      {
+        "name": "Argmax",
+        "count": 3.0,
+        "ms": 0.01445,
+        "device_pct": 0.092
+      }
+    ],
+    "symbols": {
+      "void infini::ops::EmbeddingContiguousKernel<(infini::rt::Device::Type)7, __nv_bfloat16, long>(__nv_bfloat16*, long const*, __nv_bfloat16 const*, unsigned long, long, unsigned long, unsigned long)": {
+        "family": "EmbeddingContiguousKernel",
+        "count": [
+          2,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          66.078,
+          9.439,
+          9.119,
+          9.119
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::ConvKernel<(infini::rt::Device::Type)7, __nv_bfloat16, 256u>(__nv_bfloat16*, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, long const*, long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, long, bool)": {
+        "family": "ConvKernel",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          380841.84,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          46170,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::AddKernel<(infini::rt::Device::Type)7, __nv_bfloat16, 256u>(__nv_bfloat16*, __nv_bfloat16 const*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, unsigned long const*, long const*, long const*, long const*, unsigned long, unsigned long, bool, bool, bool, double)": {
+        "family": "AddKernel",
+        "count": [
+          196,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          56318.952,
+          157.092,
+          154.052,
+          155.012
+        ],
+        "grid": [
+          46170,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::CudaLayerNormKernel<256u, (infini::rt::Device::Type)7, __nv_bfloat16>(__nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16 const*, __nv_bfloat16*, infini::ops::CudaLayerNormLayout, float)": {
+        "family": "CudaLayerNormKernel",
+        "count": [
+          58,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          10063.775,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          10260,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT256x256x16_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW8_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW8_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU0_SUM0_SUS256_SVW4_TT16_8_TLM0_ULDSWM0_USFGRO0_USSB0_VAW1_VSn1_VW8_WG16_32_1_WGM1": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          141,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          38062.695,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          10752,
+          41,
+          1
+        ],
+        "block": [
+          768,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::CopyKernel<__nv_bfloat16, 256u>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, bool, bool)": {
+        "family": "CopyKernel",
+        "count": [
+          142,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          29701.103,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          46170,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT128x128x16_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW4_GSU1_ISA936_IU1_KME_GRCMn2_K1_KLA_LDL1_LRVW4_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR1_PGR1_PLR1_RK0_SU32_SUM0_SUS256_SVW4_TT4_8_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW4_WG32_16_1_WGM1": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          27,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          20032.909,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          4608,
+          9,
+          160
+        ],
+        "block": [
+          512,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::SoftmaxInfinilmKernel<256u, (infini::rt::Device::Type)7, __nv_bfloat16>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, unsigned long)": {
+        "family": "SoftmaxInfinilmKernel",
+        "count": [
+          28,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          95969.791,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          65535,
+          3,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Ailk_Bljk_BBH_MT64x64x64_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW4_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW4_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU0_SUM0_SUS256_SVW4_TT4_4_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW4_WG16_16_1_WGM1": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          28,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          19417.073,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          512,
+          17,
+          160
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT256x256x16_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW8_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW8_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU0_SUM0_SUS256_SVW4_TT16_8_TLM0_ULDSWM0_USFGRO0_USSB0_VAW1_VSn1_VW8_WG16_32_1_WGM4": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          82,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          42807.864,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          13056,
+          41,
+          1
+        ],
+        "block": [
+          768,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::GeluInfinilmKernel<(infini::rt::Device::Type)7, __nv_bfloat16, 256u>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, bool, bool)": {
+        "family": "GeluInfinilmKernel",
+        "count": [
+          27,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          15659.158,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          172497,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT256x128x32_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS0_FL0_GRVW8_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW8_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR1_PGR2_PLR1_RK0_SU16_SUM0_SUS256_SVW4_TT8_8_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW8_WG32_16_1_WGM8": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          2,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          228.317,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          7168,
+          5,
+          1
+        ],
+        "block": [
+          512,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT64x64x32_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW4_GSU1_ISA936_IU1_KME_GRCMn2_K1_KLA_LDL1_LRVW4_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR1_PGR1_PLR1_RK0_SU0_SUM0_SUS256_SVW4_TT4_4_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW4_WG16_16_1_WGM1": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          124.959,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          4352,
+          1,
+          280
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Ailk_Bljk_BBH_MT256x128x16_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW8_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW8_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU0_SUM0_SUS256_SVW4_TT16_8_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW8_WG16_16_1_WGM8": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          84.479,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          3584,
+          5,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::RmsNormKernel<256u, (infini::rt::Device::Type)7, float, __nv_bfloat16, __nv_bfloat16>(__nv_bfloat16*, long, long, __nv_bfloat16 const*, long, long, __nv_bfloat16 const*, unsigned long, unsigned long, float)": {
+        "family": "RmsNormKernel",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          22.079,
+          12.159,
+          11.679,
+          11.199
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::RotaryEmbeddingKernel<(infini::rt::Device::Type)7, __nv_bfloat16, __nv_bfloat16, true>(long const*, __nv_bfloat16*, __nv_bfloat16*, __nv_bfloat16 const*, long, long, long, long, long, unsigned long, unsigned long, unsigned long, unsigned long, bool)": {
+        "family": "RotaryEmbeddingKernel",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          654.852,
+          251.651,
+          251.652,
+          252.772
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::ReshapeAndCacheFlashKernel<__nv_bfloat16, 256>(__nv_bfloat16*, __nv_bfloat16*, __nv_bfloat16 const*, __nv_bfloat16 const*, long const*, unsigned long, unsigned long, unsigned long, long, long, long, long, long, long, long, long, long, long)": {
+        "family": "ReshapeAndCacheFlashKernel",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          422.371,
+          163.171,
+          159.972,
+          159.812
+        ],
+        "grid": [
+          4,
+          702,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#12}::operator()() const::{lambda(c10::BFloat16)#1} const&)::{lambda(int)#1})": {
+        "family": "ATen Copy (Linked FA)",
+        "count": [
+          28,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          621.251,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          4914,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void (anonymous namespace)::elementwise_kernel_with_index<int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>(int, at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}, function_traits<at::native::arange_cuda_out(c10::Scalar const&, c10::Scalar const&, c10::Scalar const&, at::Tensor&)::{lambda()#1}::operator()() const::{lambda()#3}::operator()() const::{lambda(long)#1}>::result_type*)": {
+        "family": "ATen BlockTable Expand (Linked FA)",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          140.292,
+          138.372,
+          138.211,
+          138.852
+        ],
+        "grid": [
+          1,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<int, int, int, at::native::binary_internal::MulFunctor<int> >, std::array<char*, 2ul> >(int, at::native::AUnaryFunctor<int, int, int, at::native::binary_internal::MulFunctor<int> >, std::array<char*, 2ul>)": {
+        "family": "ATen BlockTable Expand (Linked FA)",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          143.332,
+          142.372,
+          141.412,
+          142.051
+        ],
+        "grid": [
+          1,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<int> >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<int> const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<int> >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<int> const&)::{lambda(int)#1})": {
+        "family": "ATen BlockTable Expand (Linked FA)",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          140.772,
+          141.252,
+          142.052,
+          140.292
+        ],
+        "grid": [
+          1,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "void flash_fwd_splitkv_kernel_16x64_prefetch<Flash_fwd_kernel_16x64_splitkv_prefetch_mla_traits<128, 128, 64, 4, cutlass::bfloat16_t, 3, 128, Flash_kernel_traits<128, 128, 64, 4, cutlass::bfloat16_t> >, true, false, false, false, true, false, false, false, true>(Flash_fwd_params)": {
+        "family": "Paged FlashAttention",
+        "count": [
+          28,
+          0,
+          0,
+          0
+        ],
+        "us": [
+          3435.968,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "grid": [
+          3,
+          1,
+          28
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::FusedAddRmsNormKernel<256u, (infini::rt::Device::Type)7, float, __nv_bfloat16>(__nv_bfloat16*, long, __nv_bfloat16*, long, __nv_bfloat16 const*, unsigned long, float)": {
+        "family": "FusedAddRmsNormKernel",
+        "count": [
+          56,
+          56,
+          56,
+          56
+        ],
+        "us": [
+          2314.022,
+          1283.462,
+          1278.183,
+          1280.902
+        ],
+        "grid": [
+          702,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::SiluAndMulKernel<(infini::rt::Device::Type)7, __nv_bfloat16, 256u>(__nv_bfloat16*, __nv_bfloat16 const*, unsigned long const*, unsigned long const*, long const*, long const*, unsigned long, unsigned long, unsigned long, bool, bool)": {
+        "family": "SiluAndMulKernel",
+        "count": [
+          28,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          4985.568,
+          140.452,
+          140.132,
+          140.292
+        ],
+        "grid": [
+          51948,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT256x256x16_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW8_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW8_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU0_SUM0_SUS256_SVW4_TT16_8_TLM0_ULDSWM0_USFGRO0_USSB0_VAW1_VSn1_VW8_WG16_32_1_WGM8": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          2661.277,
+          1194.078,
+          1192.477,
+          1191.357
+        ],
+        "grid": [
+          455424,
+          3,
+          1
+        ],
+        "block": [
+          768,
+          1,
+          1
+        ]
+      },
+      "void cub::CUB_200400___CUDA_ARCH_LIST___NS::DeviceReduceKernel<cub::CUB_200400___CUDA_ARCH_LIST___NS::DeviceReducePolicy<cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>, int, cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgMax>::Policy600, cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgIndexInputIterator<__nv_bfloat16 const*, int, __nv_bfloat16>, int, cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgMax, cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>, cuda::std::__4::__identity>(cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgIndexInputIterator<__nv_bfloat16 const*, int, __nv_bfloat16>, cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>*, int, cub::CUB_200400___CUDA_ARCH_LIST___NS::GridEvenShare<int>, cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgMax, cuda::std::__4::__identity)": {
+        "family": "Argmax",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          5.439,
+          5.119,
+          5.439,
+          5.119
+        ],
+        "grid": [
+          75,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void cub::CUB_200400___CUDA_ARCH_LIST___NS::DeviceReduceSingleTileKernel<cub::CUB_200400___CUDA_ARCH_LIST___NS::DeviceReducePolicy<cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>, int, cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgMax>::Policy600, cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>*, cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>*, int, cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgMax, cub::CUB_200400___CUDA_ARCH_LIST___NS::detail::reduce::empty_problem_init_t<cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16> >, cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>, cuda::std::__4::__identity>(cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>*, cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16>*, int, cub::CUB_200400___CUDA_ARCH_LIST___NS::ArgMax, cub::CUB_200400___CUDA_ARCH_LIST___NS::detail::reduce::empty_problem_init_t<cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16> >, cuda::std::__4::__identity)": {
+        "family": "Argmax",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          5.279,
+          5.439,
+          5.279,
+          5.119
+        ],
+        "grid": [
+          1,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void infini::ops::cuda_argmax_detail::StoreIndex<__nv_bfloat16>(long*, cub::CUB_200400___CUDA_ARCH_LIST___NS::KeyValuePair<int, __nv_bfloat16> const*)": {
+        "family": "Argmax",
+        "count": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "us": [
+          3.839,
+          3.999,
+          3.999,
+          3.839
+        ],
+        "grid": [
+          1,
+          1,
+          1
+        ],
+        "block": [
+          1,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT64x16x128_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW2_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW2_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU0_SUM0_SUS256_SVW4_TT8_2_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW2_WG8_8_1_WGM1": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          0,
+          56,
+          56,
+          56
+        ],
+        "us": [
+          0.0,
+          1535.943,
+          1532.583,
+          1533.223
+        ],
+        "grid": [
+          18432,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void flash_fwd_splitkv_kernel_16x64_prefetch<Flash_fwd_kernel_16x64_splitkv_prefetch_mla_traits<128, 128, 64, 4, cutlass::bfloat16_t, 3, 128, Flash_kernel_traits<128, 128, 64, 4, cutlass::bfloat16_t> >, false, false, false, false, true, false, true, false, true>(Flash_fwd_params)": {
+        "family": "Paged FlashAttention",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          481.251,
+          478.052,
+          477.092
+        ],
+        "grid": [
+          1,
+          12,
+          4
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "void flash_fwd_splitkv_combine_kernel<Flash_fwd_kernel_16x64_traits_splitkv<128, 64, 64, 4, false, false, cutlass::bfloat16_t, 128, Flash_kernel_traits<128, 64, 64, 4, cutlass::bfloat16_t> >, 32, 4, true>(Flash_fwd_params)": {
+        "family": "Paged FlashAttention",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          415.332,
+          416.611,
+          419.331
+        ],
+        "grid": [
+          1,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT32x16x256_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW2_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW2_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU0_SUM0_SUS1024_SVW4_TT4_2_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW2_WG8_8_1_WGM1": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          6290.686,
+          6289.885,
+          6288.764
+        ],
+        "grid": [
+          303104,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      },
+      "Cijk_Alik_Bljk_BBH_MT16x16x256_SE_AMAS3_BW_DTL0_BL1_DRB16_ALT_KME0_ETSP_EPS1_FL0_GRVW2_GSU1_ISA936_IU1_KME_GRCMn1_K1_KLA_LDL1_LRVW2_MAC_MMAC_BW1_MMAC_KM0_MMAC_KME1_NLCA1_NLCB1_OLDSR0_PGR1_PLR1_RK1_SU1_SUM0_SUS1024_SVW4_TT2_2_TLM0_ULDSWM0_USFGRO0_USSB0_VAW2_VSn1_VW2_WG8_8_1_WGM1": {
+        "family": "rocBLAS/Tensile GEMM/GEMV",
+        "count": [
+          0,
+          28,
+          28,
+          28
+        ],
+        "us": [
+          0.0,
+          3359.648,
+          3350.849,
+          3345.89
+        ],
+        "grid": [
+          57344,
+          1,
+          1
+        ],
+        "block": [
+          256,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "bandwidth": {
+    "weight_GB_per_token": 14.138,
+    "peak_GB_s": 1843.2,
+    "note": "Estimated weight bandwidth using 14.138 GB/tok decoding weights. End-to-end decode uses unprofiled median TPOT from 64/128-tok runs.",
+    "blas_kernels_per_step": 113.0,
+    "blas_kernel_only": {
+      "ms_per_token": 12.3685,
+      "GB_s": 1143.069,
+      "peak_pct": 62.015
+    },
+    "decode": {
+      "64": {
+        "ms_per_token": 16.396,
+        "GB_s": 862.286,
+        "peak_pct": 46.782
+      },
+      "128": {
+        "ms_per_token": 16.4547,
+        "GB_s": 859.207,
+        "peak_pct": 46.615
+      }
+    }
+  },
+  "artifact_sha256": {
+    "minicpmv-baseline-hygon.json": "fb2ae6508d88a696458c5cb914749f31528db962237e39206bd5534a4f8a0e10",
+    "minicpmv-logits-hygon.json": "cac808b4717f7539aa931e659ac873801d6222536c958642b75f031b213b6bea",
+    "hygon-ops.json": "d0ea208f53d7b9786a81701d449f4fc175c2bebd70afb889edd4eda7859237f3",
+    "stage1-baseline-hygon.patch": "821a1c0900db013f38c2060ce43fa748c8db1a4b0450948473d4e04e0809f4c4"
+  },
+  "free_GiB": 5024593.47
+}
