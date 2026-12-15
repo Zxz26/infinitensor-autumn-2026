@@ -1,0 +1,870 @@
+{
+  "device": "Hygon BW1000 gfx936",
+  "tight_allocations": {
+    "PYTORCH_NO_CUDA_MEMORY_CACHING": 1,
+    "cases": [
+      {
+        "name": "bf16_conv_warm",
+        "slot": 9,
+        "max_abs": 0.007602214813232422
+      },
+      {
+        "name": "bf16_conv_offset2",
+        "slot": 0,
+        "max_abs": 0.007332324981689453
+      },
+      {
+        "name": "bf16_broadcast_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_broadcast_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_residual_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_residual_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_gelu_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_gelu_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_rms_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_rms_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_rope_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_rope_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_decode_warm",
+        "slot": 9,
+        "max_abs": 0.00010741874575614929
+      },
+      {
+        "name": "bf16_decode_offset2",
+        "slot": 16,
+        "max_abs": 0.0002875030040740967
+      },
+      {
+        "name": "bf16_oc1",
+        "slot": 9,
+        "max_abs": 0.003095388412475586
+      },
+      {
+        "name": "bf16_oc70",
+        "slot": 9,
+        "max_abs": 0.007430076599121094
+      },
+      {
+        "name": "bf16_oc129",
+        "slot": 9,
+        "max_abs": 0.007778167724609375
+      },
+      {
+        "name": "bf16_rectangular",
+        "slot": 9,
+        "max_abs": 0.0039033889770507812
+      },
+      {
+        "name": "bf16_overlap",
+        "slot": 0,
+        "max_abs": 0.007627010345458984
+      },
+      {
+        "name": "bf16_padding",
+        "slot": 0,
+        "max_abs": 0.007134437561035156
+      },
+      {
+        "name": "bf16_broadcast_1153",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_residual_3585",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_gelu_4305",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_rms_3585",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_rope_16",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_b1_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_b1_s256",
+        "slot": 9,
+        "max_abs": 0.0001444593071937561
+      },
+      {
+        "name": "bf16_b1_s257",
+        "slot": 9,
+        "max_abs": 0.0001542903482913971
+      },
+      {
+        "name": "bf16_b1_s8192",
+        "slot": 9,
+        "max_abs": 3.424100577831268e-05
+      },
+      {
+        "name": "bf16_b2_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_b2_s256",
+        "slot": 9,
+        "max_abs": 0.00014719367027282715
+      },
+      {
+        "name": "bf16_b2_s257",
+        "slot": 9,
+        "max_abs": 0.00015056133270263672
+      },
+      {
+        "name": "bf16_b2_s8192",
+        "slot": 9,
+        "max_abs": 3.119092434644699e-05
+      },
+      {
+        "name": "bf16_b4_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_b4_s256",
+        "slot": 9,
+        "max_abs": 0.0001581236720085144
+      },
+      {
+        "name": "bf16_b4_s257",
+        "slot": 9,
+        "max_abs": 0.0001707226037979126
+      },
+      {
+        "name": "bf16_b4_s8192",
+        "slot": 9,
+        "max_abs": 3.330223262310028e-05
+      },
+      {
+        "name": "bf16_b8_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "bf16_b8_s256",
+        "slot": 9,
+        "max_abs": 0.0001728460192680359
+      },
+      {
+        "name": "bf16_b8_s257",
+        "slot": 9,
+        "max_abs": 0.00016946345567703247
+      },
+      {
+        "name": "bf16_b8_s8192",
+        "slot": 9,
+        "max_abs": 3.6170706152915955e-05
+      },
+      {
+        "name": "bf16_b8_page512",
+        "slot": 16,
+        "max_abs": 0.00034675002098083496
+      },
+      {
+        "name": "bf16_b8_page1024",
+        "slot": 16,
+        "max_abs": 0.00035284459590911865
+      },
+      {
+        "name": "fp16_conv_warm",
+        "slot": 9,
+        "max_abs": 0.0009684562683105469
+      },
+      {
+        "name": "fp16_conv_offset2",
+        "slot": 0,
+        "max_abs": 0.0008652210235595703
+      },
+      {
+        "name": "fp16_broadcast_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_broadcast_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_residual_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_residual_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_gelu_warm",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_gelu_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_rms_warm",
+        "slot": 9,
+        "max_abs": 0.00048828125
+      },
+      {
+        "name": "fp16_rms_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_rope_warm",
+        "slot": 9,
+        "max_abs": 0.000244140625
+      },
+      {
+        "name": "fp16_rope_offset2",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_decode_warm",
+        "slot": 9,
+        "max_abs": 1.3742595911026001e-05
+      },
+      {
+        "name": "fp16_decode_offset2",
+        "slot": 16,
+        "max_abs": 3.594905138015747e-05
+      },
+      {
+        "name": "fp16_oc1",
+        "slot": 9,
+        "max_abs": 0.0004824399948120117
+      },
+      {
+        "name": "fp16_oc70",
+        "slot": 9,
+        "max_abs": 0.0009372234344482422
+      },
+      {
+        "name": "fp16_oc129",
+        "slot": 9,
+        "max_abs": 0.0009515285491943359
+      },
+      {
+        "name": "fp16_rectangular",
+        "slot": 9,
+        "max_abs": 0.0005164146423339844
+      },
+      {
+        "name": "fp16_overlap",
+        "slot": 0,
+        "max_abs": 0.0009732246398925781
+      },
+      {
+        "name": "fp16_padding",
+        "slot": 0,
+        "max_abs": 0.0009465217590332031
+      },
+      {
+        "name": "fp16_broadcast_1153",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_residual_3585",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_gelu_4305",
+        "slot": 0,
+        "max_abs": 4.76837158203125e-07
+      },
+      {
+        "name": "fp16_rms_3585",
+        "slot": 0,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_rope_16",
+        "slot": 0,
+        "max_abs": 0.000244140625
+      },
+      {
+        "name": "fp16_b1_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_b1_s256",
+        "slot": 9,
+        "max_abs": 2.210959792137146e-05
+      },
+      {
+        "name": "fp16_b1_s257",
+        "slot": 9,
+        "max_abs": 1.781061291694641e-05
+      },
+      {
+        "name": "fp16_b1_s8192",
+        "slot": 9,
+        "max_abs": 4.189088940620422e-06
+      },
+      {
+        "name": "fp16_b2_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_b2_s256",
+        "slot": 9,
+        "max_abs": 2.294778823852539e-05
+      },
+      {
+        "name": "fp16_b2_s257",
+        "slot": 9,
+        "max_abs": 2.008676528930664e-05
+      },
+      {
+        "name": "fp16_b2_s8192",
+        "slot": 9,
+        "max_abs": 3.3760443329811096e-06
+      },
+      {
+        "name": "fp16_b4_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_b4_s256",
+        "slot": 9,
+        "max_abs": 1.998618245124817e-05
+      },
+      {
+        "name": "fp16_b4_s257",
+        "slot": 9,
+        "max_abs": 2.1412968635559082e-05
+      },
+      {
+        "name": "fp16_b4_s8192",
+        "slot": 9,
+        "max_abs": 4.135072231292725e-06
+      },
+      {
+        "name": "fp16_b8_s1",
+        "slot": 9,
+        "max_abs": 0.0
+      },
+      {
+        "name": "fp16_b8_s256",
+        "slot": 9,
+        "max_abs": 2.139061689376831e-05
+      },
+      {
+        "name": "fp16_b8_s257",
+        "slot": 9,
+        "max_abs": 2.9489398002624512e-05
+      },
+      {
+        "name": "fp16_b8_s8192",
+        "slot": 9,
+        "max_abs": 4.7693029046058655e-06
+      },
+      {
+        "name": "fp16_b8_page512",
+        "slot": 16,
+        "max_abs": 4.102662205696106e-05
+      },
+      {
+        "name": "fp16_b8_page1024",
+        "slot": 16,
+        "max_abs": 4.480034112930298e-05
+      }
+    ]
+  },
+  "scratch_hip_calls": {
+    "initial": {
+      "hipMalloc": 1,
+      "hipFree": 0
+    },
+    "grow": {
+      "hipMalloc": 1,
+      "hipFree": 1
+    },
+    "reuse": {
+      "hipMalloc": 0,
+      "hipFree": 0
+    }
+  },
+  "hip_event": {
+    "warmup": 3,
+    "repeats": 7,
+    "iters": 20,
+    "cases": [
+      {
+        "name": "bf16_broadcast_4096x3584",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 244.59984302520752,
+        "nt_us": 78.04790139198303,
+        "speedup": 3.1339707879747354
+      },
+      {
+        "name": "bf16_broadcast_8192x4304",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 578.1677722930908,
+        "nt_us": 199.2238998413086,
+        "speedup": 2.902100464621108
+      },
+      {
+        "name": "bf16_residual_4096x3584",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 201.6638994216919,
+        "nt_us": 69.35194730758667,
+        "speedup": 2.907833265694489
+      },
+      {
+        "name": "bf16_residual_8192x3584",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 401.40771865844727,
+        "nt_us": 135.43994426727295,
+        "speedup": 2.963732160627014
+      },
+      {
+        "name": "bf16_gelu_4096x4304",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 240.27180671691895,
+        "nt_us": 81.27989768981934,
+        "speedup": 2.956103705172528
+      },
+      {
+        "name": "bf16_gelu_8192x4304",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 478.27162742614746,
+        "nt_us": 159.23994779586792,
+        "speedup": 3.0034651106470536
+      },
+      {
+        "name": "bf16_decode_4096",
+        "slot": 9,
+        "max_abs": 3.7884339690208435e-05,
+        "native_slot": 16,
+        "native_us": 175.59189796447754,
+        "nt_us": 33.63195061683655,
+        "speedup": 5.220984651320646
+      },
+      {
+        "name": "bf16_decode_8192",
+        "slot": 9,
+        "max_abs": 3.0008144676685333e-05,
+        "native_slot": 16,
+        "native_us": 176.34384632110596,
+        "nt_us": 55.855947732925415,
+        "speedup": 3.1571185071336014
+      },
+      {
+        "name": "bf16_decode_512_4096",
+        "slot": 9,
+        "max_abs": 0.00013725832104682922,
+        "native_slot": 16,
+        "native_us": 175.68784952163696,
+        "nt_us": 35.21600067615509,
+        "speedup": 4.988864327248721
+      },
+      {
+        "name": "fp16_broadcast_4096x3584",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 216.67184829711914,
+        "nt_us": 50.53594708442688,
+        "speedup": 4.287479720824082
+      },
+      {
+        "name": "fp16_broadcast_8192x4304",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 513.4876728057861,
+        "nt_us": 137.35990524291992,
+        "speedup": 3.7382646114795084
+      },
+      {
+        "name": "fp16_residual_4096x3584",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 201.64785385131836,
+        "nt_us": 68.67995262145996,
+        "speedup": 2.9360511496379633
+      },
+      {
+        "name": "fp16_residual_8192x3584",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 401.4237880706787,
+        "nt_us": 134.3599557876587,
+        "speedup": 2.9876743090410463
+      },
+      {
+        "name": "fp16_gelu_4096x4304",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 240.15979766845703,
+        "nt_us": 66.28795266151428,
+        "speedup": 3.6229780529621025
+      },
+      {
+        "name": "fp16_gelu_8192x4304",
+        "slot": 9,
+        "max_abs": 0.0,
+        "native_slot": 0,
+        "native_us": 478.36766242980957,
+        "nt_us": 128.52790355682373,
+        "speedup": 3.7218973405126574
+      },
+      {
+        "name": "fp16_decode_4096",
+        "slot": 9,
+        "max_abs": 5.141831934452057e-06,
+        "native_slot": 16,
+        "native_us": 175.5439043045044,
+        "nt_us": 30.81595003604889,
+        "speedup": 5.696527418403486
+      },
+      {
+        "name": "fp16_decode_8192",
+        "slot": 9,
+        "max_abs": 3.4905970096588135e-06,
+        "native_slot": 16,
+        "native_us": 176.44790410995483,
+        "nt_us": 48.791998624801636,
+        "speedup": 3.6163286826349426
+      },
+      {
+        "name": "fp16_decode_512_4096",
+        "slot": 9,
+        "max_abs": 1.4387071132659912e-05,
+        "native_slot": 16,
+        "native_us": 175.86385011672974,
+        "nt_us": 33.14400017261505,
+        "speedup": 5.306053861960686
+      }
+    ]
+  },
+  "context": {
+    "model": "models/MiniCPM-V-2_6",
+    "dtype": "bf16",
+    "num_blocks": 64,
+    "block_size": 256,
+    "ignore_eos": true,
+    "max_tokens": 16,
+    "warmup": 1,
+    "repeats": 3,
+    "NT_OFF": {
+      "mode": "OFF",
+      "library": {
+        "installed": "631a9320578d0dce01b7e62e07285d54442ca811d2af95e0caca2ebfe9f8f9d2",
+        "packaged": "631a9320578d0dce01b7e62e07285d54442ca811d2af95e0caca2ebfe9f8f9d2",
+        "mapped": "631a9320578d0dce01b7e62e07285d54442ca811d2af95e0caca2ebfe9f8f9d2"
+      },
+      "prompt_length": 4096,
+      "prompt_ids_sha256": "c354211193c0234e24fa3c5201ef41124764de5b80957955e1722aa3b2a1c86c",
+      "replay_logits_shape": [
+        16,
+        151666
+      ],
+      "replay_token_ids": [
+        82707,
+        84238,
+        241,
+        24360,
+        67338,
+        98841,
+        115424,
+        62926,
+        22243,
+        54542,
+        45139,
+        99689,
+        3837,
+        43959,
+        99200,
+        99371
+      ],
+      "untimed_replay_all_finite": true,
+      "runs": [
+        {
+          "total_ms": 533.9592853561044,
+          "ttft_ms": 258.66202265024185,
+          "decode_ms": 258.03204998373985,
+          "tpot_ms": 17.202136665582657,
+          "token_ids": [
+            82707,
+            84238,
+            241,
+            24360,
+            67338,
+            98841,
+            115424,
+            62926,
+            22243,
+            54542,
+            45139,
+            99689,
+            3837,
+            43959,
+            99200,
+            99371
+          ],
+          "text": "KV 缓存通过预填充并行处理提示词，生成各层"
+        },
+        {
+          "total_ms": 534.0252444148064,
+          "ttft_ms": 258.7608629837632,
+          "decode_ms": 259.4493869692087,
+          "tpot_ms": 17.296625797947247,
+          "token_ids": [
+            82707,
+            84238,
+            241,
+            24360,
+            67338,
+            98841,
+            115424,
+            62926,
+            22243,
+            54542,
+            45139,
+            99689,
+            3837,
+            43959,
+            99200,
+            99371
+          ],
+          "text": "KV 缓存通过预填充并行处理提示词，生成各层"
+        },
+        {
+          "total_ms": 535.1741695776582,
+          "ttft_ms": 258.39217845350504,
+          "decode_ms": 261.0348165035248,
+          "tpot_ms": 17.402321100234985,
+          "token_ids": [
+            82707,
+            84238,
+            241,
+            24360,
+            67338,
+            98841,
+            115424,
+            62926,
+            22243,
+            54542,
+            45139,
+            99689,
+            3837,
+            43959,
+            99200,
+            99371
+          ],
+          "text": "KV 缓存通过预填充并行处理提示词，生成各层"
+        }
+      ],
+      "median_ms": {
+        "total_ms": 534.0252444148064,
+        "ttft_ms": 258.66202265024185,
+        "decode_ms": 259.4493869692087,
+        "tpot_ms": 17.296625797947247
+      }
+    },
+    "NT_ON": {
+      "mode": "ON",
+      "library": {
+        "installed": "631a9320578d0dce01b7e62e07285d54442ca811d2af95e0caca2ebfe9f8f9d2",
+        "packaged": "631a9320578d0dce01b7e62e07285d54442ca811d2af95e0caca2ebfe9f8f9d2",
+        "mapped": "631a9320578d0dce01b7e62e07285d54442ca811d2af95e0caca2ebfe9f8f9d2"
+      },
+      "prompt_length": 4096,
+      "prompt_ids_sha256": "c354211193c0234e24fa3c5201ef41124764de5b80957955e1722aa3b2a1c86c",
+      "replay_logits_shape": [
+        16,
+        151666
+      ],
+      "replay_token_ids": [
+        82707,
+        84238,
+        241,
+        24360,
+        67338,
+        98841,
+        115424,
+        62926,
+        22243,
+        54542,
+        45139,
+        99689,
+        3837,
+        43959,
+        99200,
+        99371
+      ],
+      "untimed_replay_all_finite": true,
+      "runs": [
+        {
+          "total_ms": 505.22204395383596,
+          "ttft_ms": 253.2706055790186,
+          "decode_ms": 234.41745713353157,
+          "tpot_ms": 15.627830475568771,
+          "token_ids": [
+            82707,
+            84238,
+            241,
+            24360,
+            67338,
+            98841,
+            115424,
+            62926,
+            22243,
+            54542,
+            45139,
+            99689,
+            3837,
+            43959,
+            99200,
+            99371
+          ],
+          "text": "KV 缓存通过预填充并行处理提示词，生成各层"
+        },
+        {
+          "total_ms": 501.7084274441004,
+          "ttft_ms": 252.97377351671457,
+          "decode_ms": 232.69622400403023,
+          "tpot_ms": 15.513081600268682,
+          "token_ids": [
+            82707,
+            84238,
+            241,
+            24360,
+            67338,
+            98841,
+            115424,
+            62926,
+            22243,
+            54542,
+            45139,
+            99689,
+            3837,
+            43959,
+            99200,
+            99371
+          ],
+          "text": "KV 缓存通过预填充并行处理提示词，生成各层"
+        },
+        {
+          "total_ms": 502.4104807525873,
+          "ttft_ms": 253.048543818295,
+          "decode_ms": 233.3233281970024,
+          "tpot_ms": 15.554888546466827,
+          "token_ids": [
+            82707,
+            84238,
+            241,
+            24360,
+            67338,
+            98841,
+            115424,
+            62926,
+            22243,
+            54542,
+            45139,
+            99689,
+            3837,
+            43959,
+            99200,
+            99371
+          ],
+          "text": "KV 缓存通过预填充并行处理提示词，生成各层"
+        }
+      ],
+      "median_ms": {
+        "total_ms": 502.4104807525873,
+        "ttft_ms": 253.048543818295,
+        "decode_ms": 233.3233281970024,
+        "tpot_ms": 15.554888546466827
+      }
+    },
+    "token_matches": 16,
+    "speedups": {
+      "total_ms": 1.0629261627163145,
+      "ttft_ms": 1.0221834069749782,
+      "decode_ms": 1.1119736246439413,
+      "tpot_ms": 1.1119736246439413
+    }
+  }
+}

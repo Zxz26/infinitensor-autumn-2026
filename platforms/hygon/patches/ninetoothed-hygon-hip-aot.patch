@@ -71,10 +71,10 @@ index 5998619..e61eac7 100644
          return tensor_value
 diff --git a/src/ninetoothed/backends/materializers/hygon_aot.hpp b/src/ninetoothed/backends/materializers/hygon_aot.hpp
 new file mode 100644
-index 0000000..09a3b22
+index 0000000..cbf5c3c
 --- /dev/null
 +++ b/src/ninetoothed/backends/materializers/hygon_aot.hpp
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,89 @@
 +#pragma once
 +
 +#ifndef __HIP_PLATFORM_AMD__
@@ -122,17 +122,11 @@ index 0000000..09a3b22
 +    }
 +
 +    int device = 0;
-+    if (hipGetDevice(&device) != hipSuccess) {
-+      check(hipSetDevice(0), "hipSetDevice");
-+      check(hipGetDevice(&device), "hipGetDevice");
-+    }
-+
++    check(hipGetDevice(&device), "hipGetDevice");
++    // DTK may report a null current context for the implicit primary context.
++    // Keep that valid key and let hipModuleLoadData initialize on first use.
 +    hipCtx_t context = nullptr;
-+    if (hipCtxGetCurrent(&context) != hipSuccess || !context) {
-+      check(hipFree(nullptr), "init primary context");
-+      check(hipGetDevice(&device), "hipGetDevice");
-+      (void)hipCtxGetCurrent(&context);
-+    }
++    check(hipCtxGetCurrent(&context), "hipCtxGetCurrent");
 +
 +    Entry* entry = nullptr;
 +    {

@@ -125,7 +125,7 @@ def main():
     llm_device = "musa" if args.device in ("moore", "musa") else args.device
     if llm_device == "musa":
         import torch, torch_musa  # noqa: F401
-    elif args.device in ("metax", "iluvatar"):
+    elif args.device in ("metax", "iluvatar", "hygon"):
         import torch  # Initialize the vendor's linked PyTorch runtime before the native module.
     from infinilm.llm.llm import LLM
 

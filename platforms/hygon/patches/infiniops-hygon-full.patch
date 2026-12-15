@@ -335,10 +335,10 @@ index 00000000..d1c08ad5
 +}  // namespace infini::ops
 diff --git a/src/ninetoothed/hygon/build.py b/src/ninetoothed/hygon/build.py
 new file mode 100644
-index 00000000..f1534179
+index 00000000..ca190e84
 --- /dev/null
 +++ b/src/ninetoothed/hygon/build.py
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,230 @@
 +"""Generate the single-TU NineToothed Hygon HIP kernel library with SHA-256 caching."""
 +
 +import hashlib
@@ -372,16 +372,7 @@ index 00000000..f1534179
 +_SCRATCH_IMPL = """
 +float* paged_decode_scratch(void* stream, std::size_t num_floats) {
 +  int device = 0;
-+  if (hipGetDevice(&device) != hipSuccess) {
-+    check(hipSetDevice(0), "hipSetDevice");
-+    check(hipGetDevice(&device), "hipGetDevice");
-+  }
-+  hipCtx_t context = nullptr;
-+  if (hipCtxGetCurrent(&context) != hipSuccess || !context) {
-+    check(hipFree(nullptr), "init primary context");
-+    check(hipGetDevice(&device), "hipGetDevice");
-+    (void)hipCtxGetCurrent(&context);
-+  }
++  check(hipGetDevice(&device), "hipGetDevice");
 +
 +  struct Allocation {
 +    float* ptr = nullptr;
@@ -2106,10 +2097,10 @@ index 4b19415e..9e2ae34d 100644
                                               Implementations{});
 diff --git a/tests/hygon/harness.cpp b/tests/hygon/harness.cpp
 new file mode 100644
-index 00000000..e727070a
+index 00000000..5d10e95e
 --- /dev/null
 +++ b/tests/hygon/harness.cpp
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,155 @@
 +#include <cuda_runtime.h>
 +#include <infini/ops.h>
 +#include <pybind11/pybind11.h>
@@ -2148,7 +2139,9 @@ index 00000000..e727070a
 +py::object bind_op(const std::string& op, const std::vector<py::object>& objs,
 +                   int slot, bool inspect, const std::string& mode,
 +                   bool has_bias, int64_t kv_bound, double eps,
-+                   bool has_key, bool causal) {
++                   bool has_key, bool causal,
++                   const std::vector<int64_t>& stride,
++                   const std::vector<int64_t>& padding) {
 +  std::vector<Tensor> tensors;
 +  tensors.reserve(objs.size());
 +  for (const auto& obj : objs) {
@@ -2183,15 +2176,17 @@ index 00000000..e727070a
 +
 +    const std::optional<Tensor> none;
 +    if (op == "conv") {
-+      const std::vector<int64_t> step{static_cast<int64_t>(tensors[1].size(2)),
-+                                      static_cast<int64_t>(tensors[1].size(3))};
++      const std::vector<int64_t> kernel{
++          static_cast<int64_t>(tensors[1].size(2)),
++          static_cast<int64_t>(tensors[1].size(3))};
 +      const std::vector<int64_t> zero{0, 0};
 +      const std::vector<int64_t> one{1, 1};
 +      return invoke(static_cast<Convolution*>(nullptr),
 +                    make_config(static_cast<Convolution*>(nullptr)), tensors[0],
 +                    tensors[1],
-+                    has_bias ? std::optional<Tensor>{tensors[2]} : none, step,
-+                    zero, one, false, zero, int64_t{1}, tensors.back());
++                    has_bias ? std::optional<Tensor>{tensors[2]} : none,
++                    stride.empty() ? kernel : stride, padding, one, false,
++                    zero, int64_t{1}, tensors.back());
 +    }
 +    if (op == "add") {
 +      return invoke(static_cast<Add*>(nullptr),
@@ -2257,7 +2252,9 @@ index 00000000..e727070a
 +        py::arg("slot") = -1, py::arg("inspect") = false,
 +        py::arg("mode") = "none", py::arg("has_bias") = false,
 +        py::arg("kv_bound") = 0, py::arg("eps") = 1e-6,
-+        py::arg("has_key") = true, py::arg("causal") = true);
++        py::arg("has_key") = true, py::arg("causal") = true,
++        py::arg("stride") = std::vector<int64_t>{},
++        py::arg("padding") = std::vector<int64_t>{0, 0});
 +}
 diff --git a/tests/hygon/run.sh b/tests/hygon/run.sh
 new file mode 100755
