@@ -1,0 +1,94 @@
+{
+  "platform": "hygon-bw1000-gfx936",
+  "benchmark": "mmlu",
+  "split": "test",
+  "subject_arg": "abstract_algebra,college_computer_science,high_school_physics",
+  "enable_paged_attn": true,
+  "attn": "flash-attn",
+  "nt_off": {
+    "disable_nt": true,
+    "wall_seconds": 62.076,
+    "eval_latency_seconds": 44.34,
+    "total_tokens": 49388,
+    "throughput_tok_s": 1113.91,
+    "overall": {
+      "subject": "Overall",
+      "correct": 135,
+      "total": 351,
+      "accuracy_csv": 0.3846,
+      "accuracy_raw": 0.38461538461538464
+    },
+    "subjects": [
+      {
+        "subject": "abstract_algebra",
+        "correct": 36,
+        "total": 100,
+        "accuracy_csv": 0.36,
+        "accuracy_raw": 0.36
+      },
+      {
+        "subject": "college_computer_science",
+        "correct": 43,
+        "total": 100,
+        "accuracy_csv": 0.43,
+        "accuracy_raw": 0.43
+      },
+      {
+        "subject": "high_school_physics",
+        "correct": 56,
+        "total": 151,
+        "accuracy_csv": 0.3709,
+        "accuracy_raw": 0.3708609271523179
+      }
+    ]
+  },
+  "nt_on": {
+    "disable_nt": false,
+    "wall_seconds": 60.475,
+    "eval_latency_seconds": 43.53,
+    "total_tokens": 49563,
+    "throughput_tok_s": 1138.69,
+    "overall": {
+      "subject": "Overall",
+      "correct": 135,
+      "total": 351,
+      "accuracy_csv": 0.3846,
+      "accuracy_raw": 0.38461538461538464
+    },
+    "subjects": [
+      {
+        "subject": "abstract_algebra",
+        "correct": 36,
+        "total": 100,
+        "accuracy_csv": 0.36,
+        "accuracy_raw": 0.36
+      },
+      {
+        "subject": "college_computer_science",
+        "correct": 43,
+        "total": 100,
+        "accuracy_csv": 0.43,
+        "accuracy_raw": 0.43
+      },
+      {
+        "subject": "high_school_physics",
+        "correct": 56,
+        "total": 151,
+        "accuracy_csv": 0.3709,
+        "accuracy_raw": 0.3708609271523179
+      }
+    ]
+  },
+  "comparison": {
+    "accuracy_off_raw": 0.38461538461538464,
+    "accuracy_on_raw": 0.38461538461538464,
+    "accuracy_off_pct": 38.46153846153847,
+    "accuracy_on_pct": 38.46153846153847,
+    "delta_pct_points_signed": 0.0,
+    "abs_delta_pct_points": 0.0,
+    "official_threshold_pct_points": 1.0,
+    "pass_official_threshold": true,
+    "est_full_57_subjects_nt_off_min": 29.56,
+    "est_full_57_subjects_nt_on_min": 29.02
+  }
+}

@@ -1,0 +1,1300 @@
+{
+  "platform": "hygon-bw1000-gfx936",
+  "attn": "flash-attn",
+  "scenarios": {
+    "b1_i1024": {
+      "batch_size": 1,
+      "input_len": 1024,
+      "output_len": 4,
+      "nt_off": {
+        "prefill_gpu_ms": 71.41,
+        "decode_gpu_mean_ms": 15.983,
+        "decode_gpu_steps_ms": [
+          15.963,
+          16.058,
+          15.927
+        ],
+        "stream_syncs": {
+          "step-0": 10,
+          "step-1": 10,
+          "step-2": 10,
+          "step-3": 10
+        },
+        "kernel_counts": {
+          "step-0": 428,
+          "step-1": 426,
+          "step-2": 426,
+          "step-3": 426
+        },
+        "prefill_nt_hits": {},
+        "decode_step1_nt_hits": {},
+        "prefill_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 51.1542,
+            "calls_per_step": 113.0,
+            "pct_gpu": 71.63
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 7.4646,
+            "calls_per_step": 28.0,
+            "pct_gpu": 10.45
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 4.1137,
+            "calls_per_step": 28.0,
+            "pct_gpu": 5.76
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 3.6123,
+            "calls_per_step": 57.0,
+            "pct_gpu": 5.06
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 2.4079,
+            "calls_per_step": 57.0,
+            "pct_gpu": 3.37
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 1.1465,
+            "calls_per_step": 84.0,
+            "pct_gpu": 1.61
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.9144,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.28
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.5507,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.77
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0309,
+            "calls_per_step": 2.0,
+            "pct_gpu": 0.04
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.015,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.02
+          }
+        ],
+        "decode_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 12.5368,
+            "calls_per_step": 113.0,
+            "pct_gpu": 78.44
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.3173,
+            "calls_per_step": 57.0,
+            "pct_gpu": 8.24
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 0.9551,
+            "calls_per_step": 56.0,
+            "pct_gpu": 5.98
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.3034,
+            "calls_per_step": 56.0,
+            "pct_gpu": 1.9
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.2793,
+            "calls_per_step": 56.0,
+            "pct_gpu": 1.75
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2593,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.62
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1654,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.03
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1406,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.88
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0148,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.09
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0107,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.07
+          }
+        ],
+        "decode_non_gemm_top12": [
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.3173,
+            "calls_per_step": 57.0,
+            "pct_gpu": 38.23
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 0.9551,
+            "calls_per_step": 56.0,
+            "pct_gpu": 27.72
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.3034,
+            "calls_per_step": 56.0,
+            "pct_gpu": 8.8
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.2793,
+            "calls_per_step": 56.0,
+            "pct_gpu": 8.1
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2593,
+            "calls_per_step": 28.0,
+            "pct_gpu": 7.52
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1654,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.8
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1406,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.08
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0148,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.43
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0107,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.31
+          }
+        ]
+      },
+      "nt_on": {
+        "prefill_gpu_ms": 70.109,
+        "decode_gpu_mean_ms": 14.571,
+        "decode_gpu_steps_ms": [
+          14.52,
+          14.655,
+          14.539
+        ],
+        "stream_syncs": {
+          "step-0": 10,
+          "step-1": 10,
+          "step-2": 10,
+          "step-3": 10
+        },
+        "kernel_counts": {
+          "step-0": 428,
+          "step-1": 342,
+          "step-2": 342,
+          "step-3": 342
+        },
+        "prefill_nt_hits": {
+          "nt_hygon_add_broadcast_bf16_kernel": 28
+        },
+        "decode_step1_nt_hits": {
+          "nt_hygon_decode_merge_s16_bf16_kernel": 28,
+          "nt_hygon_decode_split_s16_bf16_kernel": 28,
+          "nt_hygon_fused_add_rms_norm_bf16_kernel": 56,
+          "nt_hygon_rope_neox_128_bf16_kernel": 28
+        },
+        "prefill_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 51.2005,
+            "calls_per_step": 113.0,
+            "pct_gpu": 73.03
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 7.4646,
+            "calls_per_step": 28.0,
+            "pct_gpu": 10.65
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 4.1392,
+            "calls_per_step": 28.0,
+            "pct_gpu": 5.9
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 3.6398,
+            "calls_per_step": 57.0,
+            "pct_gpu": 5.19
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 1.1575,
+            "calls_per_step": 84.0,
+            "pct_gpu": 1.65
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.9187,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.31
+          },
+          {
+            "family": "nt_hygon_add_broadcast_bf16_kernel",
+            "ms_per_step": 0.8265,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.18
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.5649,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.81
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1531,
+            "calls_per_step": 29.0,
+            "pct_gpu": 0.22
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0298,
+            "calls_per_step": 2.0,
+            "pct_gpu": 0.04
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0147,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.02
+          }
+        ],
+        "decode_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 12.5224,
+            "calls_per_step": 113.0,
+            "pct_gpu": 85.94
+          },
+          {
+            "family": "nt_hygon_fused_add_rms_norm_bf16_kernel",
+            "ms_per_step": 0.6697,
+            "calls_per_step": 56.0,
+            "pct_gpu": 4.6
+          },
+          {
+            "family": "nt_hygon_decode_split_s16_bf16_kernel",
+            "ms_per_step": 0.4627,
+            "calls_per_step": 28.0,
+            "pct_gpu": 3.18
+          },
+          {
+            "family": "nt_hygon_rope_neox_128_bf16_kernel",
+            "ms_per_step": 0.2326,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.6
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1784,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.22
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1656,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.14
+          },
+          {
+            "family": "nt_hygon_decode_merge_s16_bf16_kernel",
+            "ms_per_step": 0.1632,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.12
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1393,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.96
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0149,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.1
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 0.0118,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.08
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0105,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.07
+          }
+        ],
+        "decode_non_gemm_top12": [
+          {
+            "family": "nt_hygon_fused_add_rms_norm_bf16_kernel",
+            "ms_per_step": 0.6697,
+            "calls_per_step": 56.0,
+            "pct_gpu": 32.69
+          },
+          {
+            "family": "nt_hygon_decode_split_s16_bf16_kernel",
+            "ms_per_step": 0.4627,
+            "calls_per_step": 28.0,
+            "pct_gpu": 22.59
+          },
+          {
+            "family": "nt_hygon_rope_neox_128_bf16_kernel",
+            "ms_per_step": 0.2326,
+            "calls_per_step": 28.0,
+            "pct_gpu": 11.35
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1784,
+            "calls_per_step": 28.0,
+            "pct_gpu": 8.71
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1656,
+            "calls_per_step": 28.0,
+            "pct_gpu": 8.08
+          },
+          {
+            "family": "nt_hygon_decode_merge_s16_bf16_kernel",
+            "ms_per_step": 0.1632,
+            "calls_per_step": 28.0,
+            "pct_gpu": 7.97
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1393,
+            "calls_per_step": 28.0,
+            "pct_gpu": 6.8
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0149,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.73
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 0.0118,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.58
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0105,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.51
+          }
+        ]
+      }
+    },
+    "b16_i1024": {
+      "batch_size": 16,
+      "input_len": 1024,
+      "output_len": 4,
+      "nt_off": {
+        "prefill_gpu_ms": 950.745,
+        "decode_gpu_mean_ms": 18.276,
+        "decode_gpu_steps_ms": [
+          18.181,
+          18.328,
+          18.318
+        ],
+        "stream_syncs": {
+          "step-0": 10,
+          "step-1": 10,
+          "step-2": 10,
+          "step-3": 10
+        },
+        "kernel_counts": {
+          "step-0": 473,
+          "step-1": 471,
+          "step-2": 471,
+          "step-3": 471
+        },
+        "prefill_nt_hits": {},
+        "decode_step1_nt_hits": {},
+        "prefill_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 683.0042,
+            "calls_per_step": 113.0,
+            "pct_gpu": 71.84
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 117.4487,
+            "calls_per_step": 28.0,
+            "pct_gpu": 12.35
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 48.958,
+            "calls_per_step": 57.0,
+            "pct_gpu": 5.15
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 36.2803,
+            "calls_per_step": 28.0,
+            "pct_gpu": 3.82
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 34.6698,
+            "calls_per_step": 57.0,
+            "pct_gpu": 3.65
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 11.7232,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.23
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 11.6071,
+            "calls_per_step": 84.0,
+            "pct_gpu": 1.22
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 6.5414,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.69
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.2715,
+            "calls_per_step": 48.0,
+            "pct_gpu": 0.03
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.2405,
+            "calls_per_step": 2.0,
+            "pct_gpu": 0.03
+          }
+        ],
+        "decode_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 12.9932,
+            "calls_per_step": 113.0,
+            "pct_gpu": 71.09
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 2.5711,
+            "calls_per_step": 56.0,
+            "pct_gpu": 14.07
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2216,
+            "calls_per_step": 57.0,
+            "pct_gpu": 6.68
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.3207,
+            "calls_per_step": 56.0,
+            "pct_gpu": 1.75
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.2784,
+            "calls_per_step": 56.0,
+            "pct_gpu": 1.52
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2476,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.35
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.2347,
+            "calls_per_step": 48.0,
+            "pct_gpu": 1.28
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.206,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.13
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1923,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.05
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0102,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.06
+          }
+        ],
+        "decode_non_gemm_top12": [
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 2.5711,
+            "calls_per_step": 56.0,
+            "pct_gpu": 48.67
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2216,
+            "calls_per_step": 57.0,
+            "pct_gpu": 23.13
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.3207,
+            "calls_per_step": 56.0,
+            "pct_gpu": 6.07
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.2784,
+            "calls_per_step": 56.0,
+            "pct_gpu": 5.27
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2476,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.69
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.2347,
+            "calls_per_step": 48.0,
+            "pct_gpu": 4.44
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.206,
+            "calls_per_step": 28.0,
+            "pct_gpu": 3.9
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1923,
+            "calls_per_step": 28.0,
+            "pct_gpu": 3.64
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0102,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.19
+          }
+        ]
+      },
+      "nt_on": {
+        "prefill_gpu_ms": 926.985,
+        "decode_gpu_mean_ms": 16.996,
+        "decode_gpu_steps_ms": [
+          16.949,
+          17.05,
+          16.99
+        ],
+        "stream_syncs": {
+          "step-0": 10,
+          "step-1": 10,
+          "step-2": 10,
+          "step-3": 10
+        },
+        "kernel_counts": {
+          "step-0": 473,
+          "step-1": 387,
+          "step-2": 387,
+          "step-3": 387
+        },
+        "prefill_nt_hits": {
+          "nt_hygon_add_broadcast_bf16_kernel": 28
+        },
+        "decode_step1_nt_hits": {
+          "nt_hygon_decode_merge_s16_bf16_kernel": 28,
+          "nt_hygon_decode_split_s16_bf16_kernel": 28
+        },
+        "prefill_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 682.8522,
+            "calls_per_step": 113.0,
+            "pct_gpu": 73.66
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 117.4463,
+            "calls_per_step": 28.0,
+            "pct_gpu": 12.67
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 48.9353,
+            "calls_per_step": 57.0,
+            "pct_gpu": 5.28
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 36.2899,
+            "calls_per_step": 28.0,
+            "pct_gpu": 3.91
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 11.7164,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.26
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 11.5929,
+            "calls_per_step": 84.0,
+            "pct_gpu": 1.25
+          },
+          {
+            "family": "nt_hygon_add_broadcast_bf16_kernel",
+            "ms_per_step": 10.9643,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.18
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 6.5358,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.71
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.2389,
+            "calls_per_step": 2.0,
+            "pct_gpu": 0.03
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.2353,
+            "calls_per_step": 48.0,
+            "pct_gpu": 0.03
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1781,
+            "calls_per_step": 29.0,
+            "pct_gpu": 0.02
+          }
+        ],
+        "decode_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 13.0276,
+            "calls_per_step": 113.0,
+            "pct_gpu": 76.65
+          },
+          {
+            "family": "nt_hygon_decode_split_s16_bf16_kernel",
+            "ms_per_step": 1.4631,
+            "calls_per_step": 28.0,
+            "pct_gpu": 8.61
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2202,
+            "calls_per_step": 57.0,
+            "pct_gpu": 7.18
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2528,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.49
+          },
+          {
+            "family": "nt_hygon_decode_merge_s16_bf16_kernel",
+            "ms_per_step": 0.2453,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.44
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.2344,
+            "calls_per_step": 48.0,
+            "pct_gpu": 1.38
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1946,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.14
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1808,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.06
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1672,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.98
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0105,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.06
+          }
+        ],
+        "decode_non_gemm_top12": [
+          {
+            "family": "nt_hygon_decode_split_s16_bf16_kernel",
+            "ms_per_step": 1.4631,
+            "calls_per_step": 28.0,
+            "pct_gpu": 36.87
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2202,
+            "calls_per_step": 57.0,
+            "pct_gpu": 30.74
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2528,
+            "calls_per_step": 28.0,
+            "pct_gpu": 6.37
+          },
+          {
+            "family": "nt_hygon_decode_merge_s16_bf16_kernel",
+            "ms_per_step": 0.2453,
+            "calls_per_step": 28.0,
+            "pct_gpu": 6.18
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.2344,
+            "calls_per_step": 48.0,
+            "pct_gpu": 5.9
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1946,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.9
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1808,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.56
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1672,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.21
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0105,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.26
+          }
+        ]
+      }
+    },
+    "b1_i32": {
+      "batch_size": 1,
+      "input_len": 32,
+      "output_len": 4,
+      "nt_off": {
+        "prefill_gpu_ms": 17.144,
+        "decode_gpu_mean_ms": 15.746,
+        "decode_gpu_steps_ms": [
+          15.646,
+          15.732,
+          15.859
+        ],
+        "stream_syncs": {
+          "step-0": 10,
+          "step-1": 10,
+          "step-2": 10,
+          "step-3": 10
+        },
+        "kernel_counts": {
+          "step-0": 428,
+          "step-1": 426,
+          "step-2": 426,
+          "step-3": 426
+        },
+        "prefill_nt_hits": {},
+        "decode_step1_nt_hits": {},
+        "prefill_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 13.8743,
+            "calls_per_step": 113.0,
+            "pct_gpu": 80.93
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2275,
+            "calls_per_step": 57.0,
+            "pct_gpu": 7.16
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 0.4846,
+            "calls_per_step": 28.0,
+            "pct_gpu": 2.83
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.4306,
+            "calls_per_step": 84.0,
+            "pct_gpu": 2.51
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.3399,
+            "calls_per_step": 57.0,
+            "pct_gpu": 1.98
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.3273,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.91
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2401,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.4
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1862,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.09
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0187,
+            "calls_per_step": 2.0,
+            "pct_gpu": 0.11
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0149,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.09
+          }
+        ],
+        "decode_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 12.4766,
+            "calls_per_step": 113.0,
+            "pct_gpu": 79.24
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2944,
+            "calls_per_step": 57.0,
+            "pct_gpu": 8.22
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 0.8127,
+            "calls_per_step": 56.0,
+            "pct_gpu": 5.16
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.2988,
+            "calls_per_step": 56.0,
+            "pct_gpu": 1.9
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.2787,
+            "calls_per_step": 56.0,
+            "pct_gpu": 1.77
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2578,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.64
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1611,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.02
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.14,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.89
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0148,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.09
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0107,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.07
+          }
+        ],
+        "decode_non_gemm_top12": [
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2944,
+            "calls_per_step": 57.0,
+            "pct_gpu": 39.6
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 0.8127,
+            "calls_per_step": 56.0,
+            "pct_gpu": 24.86
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.2988,
+            "calls_per_step": 56.0,
+            "pct_gpu": 9.14
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.2787,
+            "calls_per_step": 56.0,
+            "pct_gpu": 8.52
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2578,
+            "calls_per_step": 28.0,
+            "pct_gpu": 7.89
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1611,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.93
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.14,
+            "calls_per_step": 28.0,
+            "pct_gpu": 4.28
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0148,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.45
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0107,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.33
+          }
+        ]
+      },
+      "nt_on": {
+        "prefill_gpu_ms": 16.645,
+        "decode_gpu_mean_ms": 14.401,
+        "decode_gpu_steps_ms": [
+          14.464,
+          14.316,
+          14.423
+        ],
+        "stream_syncs": {
+          "step-0": 10,
+          "step-1": 10,
+          "step-2": 10,
+          "step-3": 10
+        },
+        "kernel_counts": {
+          "step-0": 428,
+          "step-1": 342,
+          "step-2": 342,
+          "step-3": 342
+        },
+        "prefill_nt_hits": {
+          "nt_hygon_add_broadcast_bf16_kernel": 28
+        },
+        "decode_step1_nt_hits": {
+          "nt_hygon_decode_merge_s4_bf16_kernel": 28,
+          "nt_hygon_decode_split_s4_bf16_kernel": 28,
+          "nt_hygon_fused_add_rms_norm_bf16_kernel": 56,
+          "nt_hygon_rope_neox_128_bf16_kernel": 28
+        },
+        "prefill_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 13.4333,
+            "calls_per_step": 113.0,
+            "pct_gpu": 80.71
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 1.2043,
+            "calls_per_step": 57.0,
+            "pct_gpu": 7.24
+          },
+          {
+            "family": "FlashAttn (slot16)",
+            "ms_per_step": 0.4937,
+            "calls_per_step": 28.0,
+            "pct_gpu": 2.97
+          },
+          {
+            "family": "ATen Elementwise/Expand",
+            "ms_per_step": 0.438,
+            "calls_per_step": 84.0,
+            "pct_gpu": 2.63
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.3221,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.93
+          },
+          {
+            "family": "Native RotaryEmbedding",
+            "ms_per_step": 0.2398,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.44
+          },
+          {
+            "family": "nt_hygon_add_broadcast_bf16_kernel",
+            "ms_per_step": 0.1665,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.0
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.1653,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.99
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1473,
+            "calls_per_step": 29.0,
+            "pct_gpu": 0.89
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0197,
+            "calls_per_step": 2.0,
+            "pct_gpu": 0.12
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0147,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.09
+          }
+        ],
+        "decode_top12": [
+          {
+            "family": "rocBLAS/Tensile GEMM",
+            "ms_per_step": 12.5388,
+            "calls_per_step": 113.0,
+            "pct_gpu": 87.07
+          },
+          {
+            "family": "nt_hygon_fused_add_rms_norm_bf16_kernel",
+            "ms_per_step": 0.6536,
+            "calls_per_step": 56.0,
+            "pct_gpu": 4.54
+          },
+          {
+            "family": "nt_hygon_decode_split_s4_bf16_kernel",
+            "ms_per_step": 0.3367,
+            "calls_per_step": 28.0,
+            "pct_gpu": 2.34
+          },
+          {
+            "family": "nt_hygon_rope_neox_128_bf16_kernel",
+            "ms_per_step": 0.2201,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.53
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.179,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.24
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1561,
+            "calls_per_step": 28.0,
+            "pct_gpu": 1.08
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1405,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.98
+          },
+          {
+            "family": "nt_hygon_decode_merge_s4_bf16_kernel",
+            "ms_per_step": 0.1388,
+            "calls_per_step": 28.0,
+            "pct_gpu": 0.96
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0149,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.1
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 0.0118,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.08
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0106,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.07
+          }
+        ],
+        "decode_non_gemm_top12": [
+          {
+            "family": "nt_hygon_fused_add_rms_norm_bf16_kernel",
+            "ms_per_step": 0.6536,
+            "calls_per_step": 56.0,
+            "pct_gpu": 35.1
+          },
+          {
+            "family": "nt_hygon_decode_split_s4_bf16_kernel",
+            "ms_per_step": 0.3367,
+            "calls_per_step": 28.0,
+            "pct_gpu": 18.08
+          },
+          {
+            "family": "nt_hygon_rope_neox_128_bf16_kernel",
+            "ms_per_step": 0.2201,
+            "calls_per_step": 28.0,
+            "pct_gpu": 11.82
+          },
+          {
+            "family": "Native ReshapeAndCacheFlash",
+            "ms_per_step": 0.179,
+            "calls_per_step": 28.0,
+            "pct_gpu": 9.61
+          },
+          {
+            "family": "Native Add",
+            "ms_per_step": 0.1561,
+            "calls_per_step": 28.0,
+            "pct_gpu": 8.38
+          },
+          {
+            "family": "Native SiluAndMul",
+            "ms_per_step": 0.1405,
+            "calls_per_step": 28.0,
+            "pct_gpu": 7.55
+          },
+          {
+            "family": "nt_hygon_decode_merge_s4_bf16_kernel",
+            "ms_per_step": 0.1388,
+            "calls_per_step": 28.0,
+            "pct_gpu": 7.45
+          },
+          {
+            "family": "Native Argmax/CUB",
+            "ms_per_step": 0.0149,
+            "calls_per_step": 3.0,
+            "pct_gpu": 0.8
+          },
+          {
+            "family": "Native FusedAddRmsNorm",
+            "ms_per_step": 0.0118,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.63
+          },
+          {
+            "family": "Native Embedding",
+            "ms_per_step": 0.0106,
+            "calls_per_step": 1.0,
+            "pct_gpu": 0.57
+          }
+        ]
+      }
+    }
+  }
+}
