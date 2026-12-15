@@ -1,0 +1,2969 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bf0cb2f4..0d175a92 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -421,8 +421,8 @@ if(_gpu_backend_count GREATER 1)
+     message(FATAL_ERROR "`WITH_NVIDIA`, `WITH_ILUVATAR`, `WITH_HYGON`, `WITH_THEAD`, `WITH_METAX`, `WITH_MARS`, `WITH_MOORE`, and `WITH_ASCEND` are mutually exclusive. Build one GPU backend at a time.")
+ endif()
+ 
+-if(WITH_NINETOOTHED AND NOT WITH_NVIDIA)
+-    message(FATAL_ERROR "`WITH_NINETOOTHED` currently requires `WITH_NVIDIA=ON` because NineToothed AOT uses `caller=\"cuda\"`.")
++if(WITH_NINETOOTHED AND NOT (WITH_NVIDIA OR WITH_HYGON))
++    message(FATAL_ERROR "`WITH_NINETOOTHED` requires `WITH_NVIDIA=ON` or `WITH_HYGON=ON`.")
+ endif()
+ 
+ if(WITH_NINETOOTHED)
+diff --git a/scripts/generate_wrappers.py b/scripts/generate_wrappers.py
+index dc9f7bb8..3a469643 100644
+--- a/scripts/generate_wrappers.py
++++ b/scripts/generate_wrappers.py
+@@ -1839,6 +1839,14 @@ def _to_include_path(path):
+ 
+ 
+ def _matches_scan_dir(impl_path, scan_dirs):
++    nt_root = _SRC_DIR / "ninetoothed"
++    if impl_path.is_relative_to(nt_root):
++        if "ninetoothed" not in scan_dirs:
++            return False
++        rel = impl_path.relative_to(nt_root)
++        active_devices = scan_dirs - {"linked", "ninetoothed", "torch", "triton"}
++        return bool(rel.parts) and rel.parts[0] in active_devices
++
+     linked_root = _SRC_DIR / "linked"
+     try:
+         linked_path = impl_path.relative_to(linked_root)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2765ab70..2194dd52 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -210,24 +210,74 @@ if(WITH_NINETOOTHED)
+     message(STATUS "NineToothed codegen Python: ${_ninetoothed_python}")
+ 
+     set(_ninetoothed_output_dir "${CMAKE_CURRENT_BINARY_DIR}/ninetoothed")
+-    set(_ninetoothed_generator_args
+-        "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
+-        --output-dir "${_ninetoothed_output_dir}")
++    if(WITH_HYGON)
++        if(DEFINED DTK_ROOT AND NOT "${DTK_ROOT}" STREQUAL "")
++            set(_hygon_dtk_root "${DTK_ROOT}")
++        elseif(DEFINED ENV{DTK_ROOT} AND NOT "$ENV{DTK_ROOT}" STREQUAL "")
++            set(_hygon_dtk_root "$ENV{DTK_ROOT}")
++        else()
++            set(_hygon_dtk_root "/opt/dtk")
++        endif()
+ 
+-    execute_process(
+-        COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
+-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+-        RESULT_VARIABLE _ninetoothed_generation_result
+-    )
++        set(_hygon_codegen "${PROJECT_SOURCE_DIR}/src/ninetoothed/hygon")
++        set(_hygon_nt_source "${_ninetoothed_output_dir}/hygon_kernels.cpp")
++        set(INFINI_OPS_NINETOOTHED_INCLUDE_DIRS "${_ninetoothed_output_dir}")
++        set_source_files_properties("${_hygon_nt_source}" PROPERTIES GENERATED TRUE)
++
++        add_custom_target(hygon_ninetoothed_codegen
++            COMMAND "${_ninetoothed_python}" "${_hygon_codegen}/build.py"
++                    "${_ninetoothed_output_dir}"
++            BYPRODUCTS "${_hygon_nt_source}"
++                       "${_ninetoothed_output_dir}/hygon_kernels.hpp"
++                       "${_ninetoothed_output_dir}/hygon_aot.hpp"
++            VERBATIM)
+ 
+-    if(NOT _ninetoothed_generation_result EQUAL 0)
+-        message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
+-    endif()
++        # Compile hygon_kernels.cpp in its own C++ object target without DTK's
++        # CUDA compatibility headers to avoid float2/double2 collisions with HIP.
++        add_library(infini_ops_hygon_nt OBJECT "${_hygon_nt_source}")
++        add_dependencies(infini_ops_hygon_nt hygon_ninetoothed_codegen)
++        set_target_properties(infini_ops_hygon_nt PROPERTIES
++            CXX_STANDARD 17
++            CXX_STANDARD_REQUIRED ON
++            POSITION_INDEPENDENT_CODE ON)
++        target_compile_definitions(infini_ops_hygon_nt PRIVATE __HIP_PLATFORM_AMD__)
++        target_include_directories(infini_ops_hygon_nt PRIVATE
++            "${_ninetoothed_output_dir}"
++            "${_hygon_dtk_root}/include"
++            "${_hygon_dtk_root}/hip/include")
++
++        find_library(_hygon_amdhip64_lib amdhip64
++            HINTS "${_hygon_dtk_root}/lib"
++                  "${_hygon_dtk_root}/hip/lib"
++                  "${_hygon_dtk_root}/lib64"
++            REQUIRED)
++
++        add_dependencies(infiniops hygon_ninetoothed_codegen)
++        target_include_directories(infiniops PRIVATE
++            ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
++        target_sources(infiniops PRIVATE $<TARGET_OBJECTS:infini_ops_hygon_nt>)
++        target_link_libraries(infiniops PRIVATE "${_hygon_amdhip64_lib}")
++    else()
++        set(_ninetoothed_generator_args
++            "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
++            --output-dir "${_ninetoothed_output_dir}")
+ 
+-    include("${_ninetoothed_output_dir}/manifest.cmake")
+-    target_include_directories(infiniops PRIVATE
+-        ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
+-    target_sources(infiniops PRIVATE ${INFINI_OPS_NINETOOTHED_SOURCES})
++        execute_process(
++            COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
++            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
++            RESULT_VARIABLE _ninetoothed_generation_result
++        )
++
++        if(NOT _ninetoothed_generation_result EQUAL 0)
++            message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
++        endif()
++
++        include("${_ninetoothed_output_dir}/manifest.cmake")
++        target_include_directories(infiniops PRIVATE
++            ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
++        target_sources(infiniops PRIVATE ${INFINI_OPS_NINETOOTHED_SOURCES})
++    endif()
++    target_compile_definitions(infiniops PRIVATE WITH_NINETOOTHED=1)
+ endif()
+ 
+ if(WITH_TRITON OR GENERATE_PYTHON_BINDINGS)
+diff --git a/src/linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.cc b/src/linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.cc
+index 66a5ffdb..78e23b17 100644
+--- a/src/linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.cc
++++ b/src/linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.cc
+@@ -1,5 +1,7 @@
+ #include "linked/torch/hygon/ops/flash_attn_with_kvcache/flash_attn.h"
+ 
++#include <stdexcept>
++
+ #include "linked/torch/ops/flash_attn_with_kvcache.h"
+ #include "torch/hygon/c10.h"
+ 
+@@ -48,12 +50,45 @@ std::vector<at::Tensor> FlashAttnKvcache::Call(
+     float softmax_scale, bool causal, int window_size_left,
+     int window_size_right, float softcap, bool rotary_interleaved,
+     int num_splits) {
++  constexpr int64_t kPageSize = 64;
++  at::Tensor k_cache_work = k_cache;
++  at::Tensor v_cache_work = v_cache;
++  std::optional<at::Tensor> block_table_work = block_table;
++
++  // Hygon flash_attn_2_cuda gfx936 splitkv kernels index block_table in
++  // 64-token pages; expose larger contiguous blocks as zero-copy 64-token
++  // pages to match flash_attn_varlen_func.
++  if (block_table_work.has_value() && k_cache.dim() == 4 &&
++      v_cache.dim() == 4 && k_cache.size(1) != kPageSize) {
++    const int64_t num_blocks = k_cache.size(0);
++    const int64_t block_size = k_cache.size(1);
++    const int64_t num_kv_heads = k_cache.size(2);
++    const int64_t head_dim = k_cache.size(3);
++    if (block_size % kPageSize != 0) {
++      throw std::invalid_argument(
++          "Hygon FlashAttention requires paged KV block size to be divisible "
++          "by 64.");
++    }
++    const int64_t pages_per_block = block_size / kPageSize;
++    k_cache_work = k_cache.reshape(
++        {num_blocks * pages_per_block, kPageSize, num_kv_heads, head_dim});
++    v_cache_work = v_cache.reshape(
++        {num_blocks * pages_per_block, kPageSize, num_kv_heads, head_dim});
++    auto offsets = at::arange(pages_per_block, block_table_work->options())
++                       .view({1, 1, pages_per_block});
++    block_table_work =
++        (block_table_work->unsqueeze(-1) * pages_per_block + offsets)
++            .reshape({block_table_work->size(0),
++                      block_table_work->size(1) * pages_per_block})
++            .contiguous();
++  }
++
+   std::optional<at::Tensor> s_aux;
+-  return ::mha_fwd_kvcache(q, k_cache, v_cache, k, v, cache_seqlens, rotary_cos,
+-                           rotary_sin, cache_batch_idx, cache_leftpad,
+-                           block_table, alibi_slopes, out, softmax_scale,
+-                           causal, window_size_left, window_size_right, softcap,
+-                           rotary_interleaved, num_splits, s_aux);
++  return ::mha_fwd_kvcache(
++      q, k_cache_work, v_cache_work, k, v, cache_seqlens, rotary_cos,
++      rotary_sin, cache_batch_idx, cache_leftpad, block_table_work,
++      alibi_slopes, out, softmax_scale, causal, window_size_left,
++      window_size_right, softcap, rotary_interleaved, num_splits, s_aux);
+ }
+ 
+ }  // namespace infini::ops::linked::torch::hygon
+diff --git a/src/native/cuda/ops/argmax/kernel.cuh b/src/native/cuda/ops/argmax/kernel.cuh
+index b05a3a6c..780ba3c7 100644
+--- a/src/native/cuda/ops/argmax/kernel.cuh
++++ b/src/native/cuda/ops/argmax/kernel.cuh
+@@ -1,7 +1,7 @@
+ #ifndef INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ #define INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ 
+-#include <cassert>
++#include <stdexcept>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cub/device/device_reduce.cuh>
+@@ -19,7 +19,7 @@ std::size_t WorkspaceSize(std::size_t numel) {
+       nullptr, cub_workspace_size, static_cast<const T*>(nullptr),
+       static_cast<cub::KeyValuePair<int, T>*>(nullptr),
+       static_cast<int>(numel));
+-  assert(error == 0 && "`CudaArgmax` failed to query CUB workspace");
++  if (error != 0) throw std::runtime_error("CudaArgmax failed to query CUB workspace");
+ 
+   return Align256(sizeof(cub::KeyValuePair<int, T>)) + cub_workspace_size;
+ }
+@@ -41,7 +41,7 @@ void Launch(void* workspace, std::size_t workspace_size, const T* input,
+   auto error =
+       cub::DeviceReduce::ArgMax(cub_workspace, cub_workspace_size, input,
+                                 result, static_cast<int>(numel), stream);
+-  assert(error == 0 && "`CudaArgmax` CUB reduction failed");
++  if (error != 0) throw std::runtime_error("CudaArgmax CUB reduction failed");
+   StoreIndex<<<1, 1, 0, stream>>>(out, result);
+ }
+ 
+diff --git a/src/native/cuda/ops/argmax/kernel.h b/src/native/cuda/ops/argmax/kernel.h
+index ba7c45b2..c499ff6d 100644
+--- a/src/native/cuda/ops/argmax/kernel.h
++++ b/src/native/cuda/ops/argmax/kernel.h
+@@ -6,6 +6,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <optional>
++#include <stdexcept>
+ 
+ #include "base/argmax.h"
+ #include "data_type.h"
+@@ -33,7 +34,7 @@ class CudaArgmax : public Argmax {
+            "`CudaArgmax` input and output must be on the same device");
+ 
+     auto error = Backend::Malloc(&default_workspace_, workspace_size_);
+-    assert(error == 0 && "`CudaArgmax` failed to allocate workspace");
++    if (error != 0) throw std::runtime_error("CudaArgmax failed to allocate workspace");
+   }
+ 
+   ~CudaArgmax() override {
+diff --git a/src/ninetoothed/hygon/add.h b/src/ninetoothed/hygon/add.h
+new file mode 100644
+index 00000000..d1c08ad5
+--- /dev/null
++++ b/src/ninetoothed/hygon/add.h
+@@ -0,0 +1,61 @@
++#pragma once
++
++#include "base/add.h"
++#include "ninetoothed/hygon/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Add, Device::Type::kHygon, 9> : public Add {
++ public:
++  using Add::Add;
++  using Add::operator();
++
++  static bool supports(Tensor x, Tensor y, double alpha, Tensor out) {
++    using namespace hygon_nt;
++    if (alpha != 1.0 || x.ndim() == 0 || x.shape() != out.shape() ||
++        !is_compatible(x, y) || !is_compatible(x, out) || !is_aligned_16(x) ||
++        !is_aligned_16(y) || !is_aligned_16(out)) {
++      return false;
++    }
++
++    const int64_t total = count(x);
++    if (total < 131072 || total > 2147475456) {
++      return false;
++    }
++    const int64_t width = dim(x, -1);
++    if (x.shape() == y.shape()) {
++      return width % 16 == 0;
++    }
++    return is_row_broadcast(x, y) && width % 16 == 0 && width >= 1152;
++  }
++
++  static bool supports(Tensor x, Tensor y, Tensor out) {
++    return supports(x, y, 1.0, out);
++  }
++
++  void operator()(Tensor x, Tensor y, double alpha, Tensor out) const override {
++    using namespace hygon_nt;
++    using namespace ::ninetoothed::hygon;
++
++    if (x.shape() == y.shape()) {
++      const int64_t total = count(x);
++      launch_by_dtype(nt_hygon_add_residual_bf16, nt_hygon_add_residual_fp16, x,
++                      div_up(total, 2048), stream_,
++                      {Arg{x.data(), {total}, {1}}, Arg{y.data(), {total}, {1}},
++                       Arg{out.data(), {total}, {1}}});
++      return;
++    }
++
++    const int64_t width = dim(x, -1);
++    const int64_t rows = count(x) / width;
++    const uint64_t grid = static_cast<uint64_t>(rows) * div_up(width, 2048);
++    launch_by_dtype(nt_hygon_add_broadcast_bf16, nt_hygon_add_broadcast_fp16, x,
++                    grid, stream_,
++                    {Arg{x.data(), {rows, width}, {width, 1}},
++                     Arg{y.data(), {rows, width}, {0, 1}},
++                     Arg{out.data(), {rows, width}, {width, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/hygon/build.py b/src/ninetoothed/hygon/build.py
+new file mode 100644
+index 00000000..ca190e84
+--- /dev/null
++++ b/src/ninetoothed/hygon/build.py
+@@ -0,0 +1,230 @@
++"""Generate the single-TU NineToothed Hygon HIP kernel library with SHA-256 caching."""
++
++import hashlib
++import importlib.metadata
++import json
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++
++SCRIPT_DIR = Path(__file__).resolve().parent
++if str(SCRIPT_DIR) not in sys.path:
++    sys.path.insert(0, str(SCRIPT_DIR))
++
++import ninetoothed as nt
++from ninetoothed.backends.emitters import ssa as nt_ssa
++from ninetoothed.backends.emitters import triton as nt_triton
++from ninetoothed.backends.materializers import hygon_aot
++from ninetoothed.frontend import python as nt_frontend
++from ninetoothed.ir import operations as nt_ops
++import triton
++
++from recipes import attention, convolution, elementwise, normalization, rotary
++
++DTYPES = (
++    (nt.bfloat16, "bf16"),
++    (nt.float16, "fp16"),
++)
++
++_SCRATCH_IMPL = """
++float* paged_decode_scratch(void* stream, std::size_t num_floats) {
++  int device = 0;
++  check(hipGetDevice(&device), "hipGetDevice");
++
++  struct Allocation {
++    float* ptr = nullptr;
++    std::size_t capacity = 0;
++    int dev = 0;
++
++    ~Allocation() {
++      if (ptr) {
++        int prev_dev = 0;
++        const bool restored = (hipGetDevice(&prev_dev) == hipSuccess);
++        if (hipSetDevice(dev) == hipSuccess) {
++          (void)hipFree(ptr);
++        }
++        if (restored) {
++          (void)hipSetDevice(prev_dev);
++        }
++      }
++    }
++  };
++
++  static thread_local std::map<std::pair<int, void*>, Allocation> buffers;
++  auto& slot = buffers[{device, stream}];
++  if (slot.capacity < num_floats) {
++    if (slot.ptr) {
++      check(hipStreamSynchronize(static_cast<hipStream_t>(stream)),
++            "sync before scratch grow");
++      check(hipFree(slot.ptr), "free old paged decode scratch");
++      slot.ptr = nullptr;
++      slot.capacity = 0;
++    }
++    const std::size_t alloc_floats =
++        num_floats < 4 * 4 * 16 * 7 * 129 ? 4 * 4 * 16 * 7 * 129 : num_floats;
++    check(hipMalloc(reinterpret_cast<void**>(&slot.ptr),
++                    alloc_floats * sizeof(float)),
++          "alloc paged decode scratch");
++    slot.capacity = alloc_floats;
++    slot.dev = device;
++  }
++  return slot.ptr;
++}
++"""
++
++
++def _toolchain_version() -> dict:
++    dtk_root = os.environ.get("DTK_ROOT") or os.environ.get("ROCM_PATH") or "/opt/dtk"
++    hipcc_path = Path(dtk_root) / "bin" / "hipcc"
++    hipcc_ver = ""
++    if hipcc_path.exists():
++        try:
++            hipcc_ver = subprocess.check_output(
++                [str(hipcc_path), "--version"], text=True, stderr=subprocess.STDOUT
++            ).strip()
++        except OSError:
++            hipcc_ver = "unknown"
++    target = triton.runtime.driver.active.get_current_target()
++    return {
++        "ninetoothed": (
++            getattr(nt, "__version__", None)
++            or importlib.metadata.version("ninetoothed")
++        ),
++        "triton": getattr(triton, "__version__", "unknown"),
++        "target": f"{target.backend}/{target.arch}/w{target.warp_size}",
++        "hipcc": hipcc_ver,
++    }
++
++
++def _compute_fingerprint() -> str:
++    digest = hashlib.sha256()
++    digest.update(json.dumps(_toolchain_version(), sort_keys=True).encode("utf-8"))
++
++    watched_files = sorted(SCRIPT_DIR.glob("*.py")) + sorted(
++        (SCRIPT_DIR / "recipes").glob("*.py")
++    )
++    watched_files.extend(
++        [
++            Path(hygon_aot.__file__),
++            Path(hygon_aot.__file__).with_suffix(".hpp"),
++            Path(nt_triton.__file__),
++            Path(nt_ssa.__file__),
++            Path(nt_frontend.__file__),
++            Path(nt_ops.__file__),
++        ]
++    )
++    for file_path in watched_files:
++        digest.update(str(file_path.name).encode("utf-8"))
++        digest.update(b"\0")
++        digest.update(file_path.read_bytes())
++        digest.update(b"\0")
++    return digest.hexdigest()
++
++
++def _write_if_changed(path: Path, content: str) -> None:
++    if path.exists() and path.read_text(encoding="utf-8") == content:
++        return
++    path.write_text(content, encoding="utf-8")
++
++
++def main() -> None:
++    if len(sys.argv) != 2:
++        raise SystemExit("usage: build.py <output_dir>")
++
++    out_dir = Path(sys.argv[1]).resolve()
++    out_dir.mkdir(parents=True, exist_ok=True)
++
++    fingerprint = _compute_fingerprint()
++    stamp_path = out_dir / "stamp.json"
++    header_path = out_dir / "hygon_kernels.hpp"
++    source_path = out_dir / "hygon_kernels.cpp"
++    runtime_header = out_dir / "hygon_aot.hpp"
++
++    if (
++        stamp_path.exists()
++        and header_path.exists()
++        and source_path.exists()
++        and runtime_header.exists()
++    ):
++        try:
++            cached = json.loads(stamp_path.read_text(encoding="utf-8"))
++        except json.JSONDecodeError:
++            cached = {}
++        if (
++            cached.get("fingerprint") == fingerprint
++            and cached.get("kernels")
++            and all((out_dir / f"{name}.inc").is_file() for name in cached["kernels"])
++        ):
++            print(
++                f"[hygon-nt] cache hit ({fingerprint[:12]}), skipping codegen",
++                flush=True,
++            )
++            return
++
++    shutil.copy2(Path(hygon_aot.__file__).with_suffix(".hpp"), runtime_header)
++
++    kernel_names = []
++    kernel_names.extend(convolution.emit(out_dir, DTYPES))
++    kernel_names.extend(attention.emit(out_dir, DTYPES))
++    kernel_names.extend(elementwise.emit(out_dir, DTYPES))
++    kernel_names.extend(normalization.emit(out_dir, DTYPES))
++    kernel_names.extend(rotary.emit(out_dir, DTYPES))
++
++    declarations = "\n".join(
++        f"void {name}(const View* views, uint64_t grid, void* stream);"
++        for name in kernel_names
++    )
++    # Deliberately free of <hip/hip_runtime_api.h> to prevent vector-type
++    # collisions with DTK's <cuda_runtime.h> in InfiniOps translation units.
++    header_content = (
++        "#pragma once\n\n"
++        "#include <cstddef>\n"
++        "#include <cstdint>\n\n"
++        "namespace ninetoothed::hygon {\n\n"
++        "#ifndef NINETOOTHED_HYGON_VIEW_DEFINED\n"
++        "#define NINETOOTHED_HYGON_VIEW_DEFINED\n"
++        "struct View {\n"
++        "  const void* data;\n"
++        "  const int64_t* sizes;\n"
++        "  const int64_t* strides;\n"
++        "};\n"
++        "#endif\n\n"
++        "float* paged_decode_scratch(void* stream, std::size_t num_floats);\n\n"
++        f"{declarations}\n\n"
++        "}  // namespace ninetoothed::hygon\n"
++    )
++
++    includes = "\n".join(f'#include "{name}.inc"' for name in kernel_names)
++    source_content = (
++        '#include "hygon_kernels.hpp"\n'
++        '#include "hygon_aot.hpp"\n\n'
++        "namespace ninetoothed::hygon {\n"
++        f"{_SCRATCH_IMPL}\n"
++        f"{includes}\n\n"
++        "}  // namespace ninetoothed::hygon\n"
++    )
++
++    _write_if_changed(header_path, header_content)
++    _write_if_changed(source_path, source_content)
++    stamp_path.write_text(
++        json.dumps(
++            {
++                "fingerprint": fingerprint,
++                "toolchain": _toolchain_version(),
++                "kernels": kernel_names,
++            },
++            indent=2,
++        )
++        + "\n",
++        encoding="utf-8",
++    )
++    print(
++        f"[hygon-nt] generated {len(kernel_names)} kernels ({fingerprint[:12]})",
++        flush=True,
++    )
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/ninetoothed/hygon/convolution.h b/src/ninetoothed/hygon/convolution.h
+new file mode 100644
+index 00000000..ad73b2d1
+--- /dev/null
++++ b/src/ninetoothed/hygon/convolution.h
+@@ -0,0 +1,97 @@
++#pragma once
++
++#include <optional>
++#include <vector>
++
++#include "base/convolution.h"
++#include "ninetoothed/hygon/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Convolution, Device::Type::kHygon, 9> : public Convolution {
++ public:
++  using Convolution::Convolution;
++  using Convolution::operator();
++
++  static bool supports(Tensor x, Tensor weight, std::optional<Tensor> bias,
++                       const std::vector<int64_t> stride,
++                       const std::vector<int64_t> pad,
++                       const std::vector<int64_t> dilation, bool transposed,
++                       const std::vector<int64_t> outpad, int64_t groups,
++                       Tensor out) {
++    using namespace hygon_nt;
++    if (x.ndim() != 4 || weight.ndim() != 4 || out.ndim() != 4 ||
++        !is_compatible(x, weight) || !is_compatible(x, out) ||
++        !is_aligned_16(x) || !is_aligned_16(weight) || !is_aligned_16(out) ||
++        transposed || groups != 1 || stride.size() != 2 ||
++        pad != std::vector<int64_t>{0, 0} || outpad != pad ||
++        dilation != std::vector<int64_t>{1, 1}) {
++      return false;
++    }
++
++    const int64_t kh = dim(weight, 2);
++    const int64_t kw = dim(weight, 3);
++    if (kh <= 0 || kw <= 0 || dim(x, 0) < 1 || dim(x, 1) < 1 ||
++        dim(weight, 0) < 1 || dim(x, 2) <= 0 || dim(x, 3) <= 0) {
++      return false;
++    }
++
++    const bool shape_ok =
++        dim(x, 1) * kh * kw >= 72 && stride[0] == kh && stride[1] == kw &&
++        dim(x, 2) % kh == 0 && dim(x, 3) % kw == 0 &&
++        dim(x, 1) == dim(weight, 1) && dim(out, 0) == dim(x, 0) &&
++        dim(out, 1) == dim(weight, 0) && dim(out, 2) == dim(x, 2) / kh &&
++        dim(out, 3) == dim(x, 3) / kw;
++    if (!shape_ok) {
++      return false;
++    }
++
++    if (bias) {
++      return is_compatible(x, *bias) && is_aligned_16(*bias) &&
++             bias->ndim() == 1 && dim(*bias, 0) == dim(weight, 0);
++    }
++    return true;
++  }
++
++  void operator()(Tensor x, Tensor weight, std::optional<Tensor> bias,
++                  const std::vector<int64_t> stride,
++                  const std::vector<int64_t> pad,
++                  const std::vector<int64_t> dilation, bool transposed,
++                  const std::vector<int64_t> outpad, int64_t groups,
++                  Tensor out) const override {
++    using namespace hygon_nt;
++    using namespace ::ninetoothed::hygon;
++
++    const int64_t n = dim(x, 0);
++    const int64_t c = dim(x, 1);
++    const int64_t h = dim(x, 2);
++    const int64_t w = dim(x, 3);
++    const int64_t oc = dim(weight, 0);
++    const int64_t kh = dim(weight, 2);
++    const int64_t kw = dim(weight, 3);
++    const int64_t oh = h / kh;
++    const int64_t ow = w / kw;
++    const int64_t rows = n * oh * ow;
++    const int64_t inner = c * kh * kw;
++
++    const Arg patch{x.data(),
++                    {n, oh, ow, c, kh, kw},
++                    {c * h * w, kh * w, kw, h * w, w, 1}};
++    const Arg filt{weight.data(), {inner, oc}, {1, inner}};
++    const Arg dst{out.data(), {n, oh, ow, oc}, {oc * oh * ow, ow, 1, oh * ow}};
++    const uint64_t grid = div_up(oc, 128) * div_up(rows, 64);
++
++    if (bias) {
++      launch_by_dtype(nt_hygon_conv_bias_bf16, nt_hygon_conv_bias_fp16, x, grid,
++                      stream_,
++                      {patch, filt, Arg{bias->data(), {oc, rows}, {1, 0}},
++                       Arg{&oc}, dst});
++    } else {
++      launch_by_dtype(nt_hygon_conv_plain_bf16, nt_hygon_conv_plain_fp16, x,
++                      grid, stream_, {patch, filt, dst});
++    }
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/hygon/flash_attn_with_kvcache.h b/src/ninetoothed/hygon/flash_attn_with_kvcache.h
+new file mode 100644
+index 00000000..a439ef05
+--- /dev/null
++++ b/src/ninetoothed/hygon/flash_attn_with_kvcache.h
+@@ -0,0 +1,176 @@
++#pragma once
++
++#include <cmath>
++#include <cstddef>
++#include <optional>
++#include <stdexcept>
++#include <vector>
++
++#include "base/flash_attn_with_kvcache.h"
++#include "ninetoothed/hygon/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FlashAttnWithKvcache, Device::Type::kHygon, 9>
++    : public FlashAttnWithKvcache {
++ public:
++  using FlashAttnWithKvcache::FlashAttnWithKvcache;
++
++  static bool supports(const Tensor q, Tensor k_cache, Tensor v_cache,
++                       const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const int64_t cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    return false;
++  }
++
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor> k, const std::optional<Tensor> v,
++                  const std::optional<Tensor> rotary_cos,
++                  const std::optional<Tensor> rotary_sin,
++                  const int64_t cache_seqlens,
++                  const std::optional<Tensor> cache_batch_idx,
++                  const std::optional<Tensor> cache_leftpad,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool rotary_interleaved, const int64_t num_splits,
++                  const bool return_softmax_lse, Tensor out,
++                  std::optional<Tensor> softmax_lse) const override {
++    throw std::invalid_argument(
++        "hygon NineToothed FlashAttnWithKvcache does not support scalar "
++        "cache_seqlens");
++  }
++
++  static bool supports(const Config& config, const Tensor q, Tensor k_cache,
++                       Tensor v_cache, const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const std::optional<Tensor> cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    using namespace hygon_nt;
++    if (!FlashAttnWithKvcache::supports(
++            q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
++            cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
++            softmax_scale, causal, window_size, softcap, rotary_interleaved,
++            num_splits, return_softmax_lse, out, softmax_lse)) {
++      return false;
++    }
++
++    // Strictly paged causal decode so dense vision FA falls through to slot 16.
++    if (!block_table || !cache_seqlens || !causal || k || v || rotary_cos ||
++        rotary_sin || cache_batch_idx || cache_leftpad || alibi_slopes ||
++        softcap != 0.0 || num_splits != 0 || return_softmax_lse ||
++        softmax_lse || window_size != std::vector<int64_t>{-1, -1} ||
++        !is_supported_dtype(q.dtype())) {
++      return false;
++    }
++
++    const int64_t bound = FlashAttnWithKvcacheConfig::BoundFrom(config);
++    return q.size(0) >= 1 && q.size(1) == 1 && q.size(2) == 28 &&
++           q.size(3) == 128 && k_cache.size(1) == 256 &&
++           k_cache.size(2) == 4 && k_cache.size(3) == 128 &&
++           k_cache.shape() == v_cache.shape() && q.stride(3) == 1 &&
++           q.stride(2) == 128 && (q.size(0) == 1 || q.stride(0) >= 3584) &&
++           out.stride(3) == 1 && out.stride(2) == 128 &&
++           (out.size(0) == 1 || out.stride(0) == 3584) &&
++           k_cache.IsContiguous() && v_cache.IsContiguous() &&
++           block_table->IsContiguous() && cache_seqlens->IsContiguous() &&
++           block_table->dtype() == DataType::kInt32 &&
++           cache_seqlens->dtype() == DataType::kInt32 &&
++           is_aligned_16(q) && is_aligned_16(k_cache) &&
++           is_aligned_16(v_cache) && is_aligned_16(out) &&
++           (bound == 0 ||
++            static_cast<int64_t>(block_table->size(1)) * 256 >= bound) &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1.0 / std::sqrt(128.0)) < 1e-8);
++  }
++
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor> k, const std::optional<Tensor> v,
++                  const std::optional<Tensor> rotary_cos,
++                  const std::optional<Tensor> rotary_sin,
++                  const std::optional<Tensor> cache_seqlens,
++                  const std::optional<Tensor> cache_batch_idx,
++                  const std::optional<Tensor> cache_leftpad,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor> alibi_slopes,
++                  const std::optional<double> softmax_scale, const bool causal,
++                  const std::vector<int64_t> window_size, const double softcap,
++                  const bool rotary_interleaved, const int64_t num_splits,
++                  const bool return_softmax_lse, Tensor out,
++                  std::optional<Tensor> softmax_lse) const override {
++    using namespace hygon_nt;
++    using namespace ::ninetoothed::hygon;
++
++    const int64_t batch = dim(q, 0);
++    const int64_t table_pitch = dim(*block_table, 1);
++    const int64_t bound =
++        config_ptr_ ? FlashAttnWithKvcacheConfig::BoundFrom(*config_ptr_) : 0;
++    const int64_t s16_bound = (batch >= 8) ? 512 : 256;
++    const int64_t s16_pitch = (batch >= 8) ? 2 : 1;
++    const bool use_s16 =
++        (bound > 0) ? (bound > s16_bound) : (table_pitch > s16_pitch);
++    const int64_t split_count = use_s16 ? 16 : 4;
++    const int64_t programs = batch * 4 * split_count;
++    const int64_t q_pitch = q.stride(0);
++
++    // 7 Q heads/KV group * (128 partial + 1 lse) floats per split program.
++    const std::size_t needed_floats =
++        static_cast<std::size_t>(programs) * 7 * 129;
++    float* partial = paged_decode_scratch(stream_, needed_floats);
++    float* stats = partial + programs * 7 * 128;
++
++    auto ptr_slot = [&](const Tensor& tensor) -> Arg {
++      return {tensor.data(), {programs, 1, 1}, {0, 0, 0}};
++    };
++
++    const KernelFn split_bf16 =
++        use_s16 ? nt_hygon_decode_split_s16_bf16 : nt_hygon_decode_split_s4_bf16;
++    const KernelFn split_fp16 =
++        use_s16 ? nt_hygon_decode_split_s16_fp16 : nt_hygon_decode_split_s4_fp16;
++    const KernelFn merge_bf16 =
++        use_s16 ? nt_hygon_decode_merge_s16_bf16 : nt_hygon_decode_merge_s4_bf16;
++    const KernelFn merge_fp16 =
++        use_s16 ? nt_hygon_decode_merge_s16_fp16 : nt_hygon_decode_merge_s4_fp16;
++
++    launch_by_dtype(split_bf16, split_fp16, q, static_cast<uint64_t>(programs),
++                    stream_,
++                    {ptr_slot(q), ptr_slot(k_cache), ptr_slot(v_cache),
++                     ptr_slot(*block_table), ptr_slot(*cache_seqlens),
++                     Arg{&table_pitch}, Arg{&q_pitch},
++                     Arg{partial, {programs, 7, 128}, {896, 128, 1}},
++                     Arg{stats, {programs, 7, 1}, {7, 1, 1}}});
++
++    launch_by_dtype(merge_bf16, merge_fp16, q,
++                    static_cast<uint64_t>(batch * 28), stream_,
++                    {Arg{partial, {batch * 28, 128}, {0, 0}},
++                     Arg{stats, {batch * 28, 128}, {0, 0}},
++                     Arg{out.data(), {batch * 28, 128}, {128, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/hygon/fused_add_rms_norm.h b/src/ninetoothed/hygon/fused_add_rms_norm.h
+new file mode 100644
+index 00000000..59016650
+--- /dev/null
++++ b/src/ninetoothed/hygon/fused_add_rms_norm.h
+@@ -0,0 +1,55 @@
++#pragma once
++
++#include <optional>
++
++#include "base/fused_add_rms_norm.h"
++#include "ninetoothed/hygon/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FusedAddRmsNorm, Device::Type::kHygon, 9>
++    : public FusedAddRmsNorm {
++ public:
++  using FusedAddRmsNorm::FusedAddRmsNorm;
++  using FusedAddRmsNorm::operator();
++
++  static bool supports(Tensor input, Tensor residual,
++                       const std::optional<Tensor> weight, float epsilon) {
++    using namespace hygon_nt;
++    if (!weight || input.ndim() < 2 || input.shape() != residual.shape() ||
++        weight->ndim() != 1 || !is_compatible(input, residual) ||
++        !is_compatible(input, *weight) || !is_aligned_16(input) ||
++        !is_aligned_16(residual) || !is_aligned_16(*weight) || epsilon < 0.0f) {
++      return false;
++    }
++
++    const int64_t width = dim(input, -1);
++    if (width <= 2048 || width > 4096 || width % 16 != 0 ||
++        dim(*weight, 0) != width) {
++      return false;
++    }
++    const int64_t rows = count(input) / width;
++    return rows >= 1;
++  }
++
++  void operator()(Tensor input, Tensor residual,
++                  const std::optional<Tensor> weight,
++                  float epsilon) const override {
++    using namespace hygon_nt;
++    using namespace ::ninetoothed::hygon;
++
++    const int64_t width = dim(input, -1);
++    const int64_t rows = count(input) / width;
++    const Arg row_in{input.data(), {rows, width}, {width, 1}};
++    const Arg row_res{residual.data(), {rows, width}, {width, 1}};
++    const Arg row_w{weight->data(), {rows, width}, {0, 1}};
++    launch_by_dtype(nt_hygon_fused_add_rms_norm_bf16,
++                    nt_hygon_fused_add_rms_norm_fp16, input,
++                    static_cast<uint64_t>(rows), stream_,
++                    {row_in, row_res, row_w, Arg{&width}, Arg{&epsilon}, row_in,
++                     row_res});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/hygon/gelu.h b/src/ninetoothed/hygon/gelu.h
+new file mode 100644
+index 00000000..99eff0b2
+--- /dev/null
++++ b/src/ninetoothed/hygon/gelu.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++#include <string>
++
++#include "base/gelu.h"
++#include "ninetoothed/hygon/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Gelu, Device::Type::kHygon, 9> : public Gelu {
++ public:
++  using Gelu::Gelu;
++  using Gelu::operator();
++
++  static bool supports(const Tensor input, const std::string approximate,
++                       Tensor out) {
++    using namespace hygon_nt;
++    if (approximate != "none" || input.ndim() == 0 ||
++        input.shape() != out.shape() || !is_compatible(input, out) ||
++        !is_aligned_16(input) || !is_aligned_16(out)) {
++      return false;
++    }
++    const int64_t total = count(input);
++    return dim(input, -1) % 16 == 0 && total >= 131072 &&
++           total <= 2147475456;
++  }
++
++  void operator()(const Tensor input, const std::string,
++                  Tensor out) const override {
++    using namespace hygon_nt;
++    using namespace ::ninetoothed::hygon;
++
++    const int64_t total = count(input);
++    launch_by_dtype(
++        nt_hygon_gelu_none_bf16, nt_hygon_gelu_none_fp16, input,
++        div_up(total, 2048), stream_,
++        {Arg{input.data(), {total}, {1}}, Arg{out.data(), {total}, {1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/hygon/recipes/__init__.py b/src/ninetoothed/hygon/recipes/__init__.py
+new file mode 100644
+index 00000000..3746a2e4
+--- /dev/null
++++ b/src/ninetoothed/hygon/recipes/__init__.py
+@@ -0,0 +1 @@
++"""NineToothed operator recipes targeting Hygon BW1000 (gfx936)."""
+diff --git a/src/ninetoothed/hygon/recipes/attention.py b/src/ninetoothed/hygon/recipes/attention.py
+new file mode 100644
+index 00000000..aa04f489
+--- /dev/null
++++ b/src/ninetoothed/hygon/recipes/attention.py
+@@ -0,0 +1,212 @@
++"""Split-KV paged decode attention recipes for Hygon BW1000 (gfx936).
++
++Input layout and formula:
++  - q:           [B, 1, 28, 128] (7 Q heads per KV head, dynamic batch stride q_pitch)
++  - k_cache, v_cache: [num_blocks, 256, 4, 128] contiguous paged KV cache
++  - block_table: [B, pitch] int32 physical block IDs (promoted to int64 before indexing)
++  - cache_seqlens: [B] int32 active KV lengths per request
++  - Split stage computes partial online-softmax outputs + LSE across num_splits in {4, 16};
++    Merge stage combines splits into out[B, 1, 28, 128].
++"""
++
++import importlib.util
++from pathlib import Path
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import hygon_aot
++from ninetoothed.compiler import lower
++
++_SPLIT_TEMPLATE = '''
++import ninetoothed.language as ntl
++
++
++def split_layout(q, k, v, tab, lens, pitch, q_pitch, part, lse):
++    def tiled(tensor):
++        tiled_t = tensor.tile((1, 16, 128))
++        tiled_t.dtype = tiled_t.dtype.squeeze(0)
++        return tiled_t
++
++    return (
++        tiled(q),
++        tiled(k),
++        tiled(v),
++        tiled(tab),
++        tiled(lens),
++        pitch,
++        q_pitch,
++        tiled(part),
++        tiled(lse),
++    )
++
++
++def split_decode(q, k, v, tab, lens, pitch, q_pitch, part, lse):
++    pid = ntl.program_id(0)
++    batch_idx = pid // {programs_per_batch}
++    head = (pid // {num_splits}) % 4
++    split = pid % {num_splits}
++    rows = ntl.arange(0, 16)
++    ds = ntl.arange(0, 128)
++    cols = ntl.arange(0, 32)
++    length = ntl.load(lens.source.data_ptr() + batch_idx)
++    query = ntl.load(
++        q.source.data_ptr()
++        + (batch_idx * q_pitch + (head * 7 + ntl.minimum(rows, 6))[:, None] * 128 + ds[None, :])
++    )
++    peak = ntl.full((16,), -1e20, dtype=ntl.float32)
++    den = ntl.zeros((16,), dtype=ntl.float32)
++    acc = ntl.zeros((16, 128), dtype=ntl.float32)
++    total_tiles = (length + 31) // 32
++    steps = ntl.maximum(0, (total_tiles + {num_splits_minus_1} - split) // {num_splits})
++    for step in range(0, steps):
++        tile_idx = split + step * {num_splits}
++        pos = tile_idx * 32
++        page_id = ntl.load(tab.source.data_ptr() + batch_idx * pitch + pos // 256).to(ntl.int64)
++        base = (page_id * 256 * 4 + head) * 128
++        offsets = (pos % 256) + cols
++        kt = ntl.load(k.source.data_ptr() + base + ds[:, None] + offsets[None, :] * 512)
++        val = ntl.load(v.source.data_ptr() + base + offsets[:, None] * 512 + ds[None, :])
++        score = ntl.dot(query, kt) * 0.08838834764831845
++        valid = (pos + cols[None, :]) < length
++        score = ntl.where(valid, score, -1e20)
++        maximum = ntl.maximum(peak, ntl.max(score, 1))
++        prob = ntl.where(valid, ntl.exp2((score - maximum[:, None]) * 1.44269504089), 0.0)
++        alpha = ntl.exp2((peak - maximum) * 1.44269504089)
++        acc = acc * alpha[:, None] + ntl.dot(prob.to(ntl.{ntl_dtype}), val)
++        den = den * alpha + ntl.sum(prob, 1)
++        peak = maximum
++    part = ntl.where(den[:, None] > 0.0, acc / ntl.maximum(den, 1e-20)[:, None], 0.0)
++    lse_vec = ntl.where(
++        den > 0.0,
++        peak + ntl.log2(ntl.maximum(den, 1e-20)) * 0.6931471805599453,
++        -1e20,
++    )
++    lse = lse_vec[:, None] + ntl.zeros((16, 128), dtype=ntl.float32)
++'''
++
++_MERGE_TEMPLATE = '''
++import ninetoothed.language as ntl
++
++
++def merge_layout(part, stats, out):
++    def tiled(tensor):
++        tiled_t = tensor.tile((1, 128))
++        tiled_t.dtype = tiled_t.dtype.squeeze(0)
++        return tiled_t
++
++    return tiled(part), tiled(stats), tiled(out)
++
++
++def merge_splits(part, stats, out):
++    head_idx = ntl.program_id(0)
++    kv_group = head_idx // 7
++    q_in_group = head_idx % 7
++    ds = ntl.arange(0, 128)
++    peak = ntl.full((), -1e20, dtype=ntl.float32)
++    den = ntl.full((), 0.0, dtype=ntl.float32)
++    acc = ntl.zeros((128,), dtype=ntl.float32)
++    for sp in range(0, {num_splits}):
++        row = (kv_group * {num_splits} + sp) * 7 + q_in_group
++        ls = ntl.load(stats.source.data_ptr() + row)
++        ys = ntl.load(part.source.data_ptr() + row * 128 + ds)
++        new_peak = ntl.maximum(peak, ls)
++        a_old = ntl.where(den > 0.0, ntl.exp2((peak - new_peak) * 1.44269504089), 0.0)
++        a_new = ntl.where(ls > -1e19, ntl.exp2((ls - new_peak) * 1.44269504089), 0.0)
++        acc = acc * a_old + ys * a_new
++        den = den * a_old + a_new
++        peak = new_peak
++    out = acc / ntl.maximum(den, 1e-20)
++'''
++
++
++def _materialize_recipe(out_dir: Path, name: str, source: str):
++    path = out_dir / f"_{name}_recipe.py"
++    path.write_text(source, encoding="utf-8")
++    spec = importlib.util.spec_from_file_location(path.stem, path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 Split-KV paged decode split and merge kernels (S4 & S16)."""
++    out_path = Path(out_dir)
++    shared_dim = nt.Tensor(1).shape[0]
++    exported = []
++
++    def make_tensor(shape, dtype):
++        return nt.Tensor(shape=shape, dtype=dtype, other=0)
++
++    for num_splits in (4, 16):
++        merge_mod = _materialize_recipe(
++            out_path,
++            f"decode_merge_s{num_splits}",
++            _MERGE_TEMPLATE.format(num_splits=num_splits),
++        )
++        for nt_dtype, suffix in dtypes:
++            ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++            split_mod = _materialize_recipe(
++                out_path,
++                f"decode_split_s{num_splits}_{suffix}",
++                _SPLIT_TEMPLATE.format(
++                    num_splits=num_splits,
++                    programs_per_batch=4 * num_splits,
++                    num_splits_minus_1=num_splits - 1,
++                    ntl_dtype=ntl_dtype,
++                ),
++            )
++
++            split_name = f"nt_hygon_decode_split_s{num_splits}_{suffix}"
++            split_specs = [
++                make_tensor((shared_dim, 1, 1), dt)
++                for dt in (nt_dtype, nt_dtype, nt_dtype, nt.int32, nt.int32)
++            ] + [
++                make_tensor((), nt.int64),
++                make_tensor((), nt.int64),
++                make_tensor((shared_dim, 7, 128), nt.float32),
++                make_tensor((shared_dim, 7, 1), nt.float32),
++            ]
++            split_const_strides = {(i, axis): 0 for i in range(5) for axis in range(3)}
++            split_const_strides.update({(7, 2): 1, (8, 1): 1, (8, 2): 1})
++            split_artifact = lower(
++                split_mod.split_layout,
++                split_mod.split_decode,
++                split_specs,
++                backend="triton",
++                kernel_name=split_name,
++                max_num_configs=1,
++            )
++            hygon_aot.export_hygon(
++                split_artifact,
++                out_path,
++                num_warps=2,
++                num_stages=1,
++                const_strides=split_const_strides,
++                aligned_inputs=(0, 1, 2, 7, 8),
++            )
++            exported.append(split_name)
++
++            merge_name = f"nt_hygon_decode_merge_s{num_splits}_{suffix}"
++            merge_specs = [
++                make_tensor((shared_dim, 128), dt)
++                for dt in (nt.float32, nt.float32, nt_dtype)
++            ]
++            merge_artifact = lower(
++                merge_mod.merge_layout,
++                merge_mod.merge_splits,
++                merge_specs,
++                backend="triton",
++                kernel_name=merge_name,
++                max_num_configs=1,
++            )
++            hygon_aot.export_hygon(
++                merge_artifact,
++                out_path,
++                block=128,
++                num_warps=2,
++                num_stages=1,
++                const_strides={(0, 0): 0, (0, 1): 0, (1, 0): 0, (1, 1): 0, (2, 1): 1},
++                aligned_inputs=(0, 1, 2),
++            )
++            exported.append(merge_name)
++
++    return exported
+diff --git a/src/ninetoothed/hygon/recipes/convolution.py b/src/ninetoothed/hygon/recipes/convolution.py
+new file mode 100644
+index 00000000..90e126ce
+--- /dev/null
++++ b/src/ninetoothed/hygon/recipes/convolution.py
+@@ -0,0 +1,120 @@
++"""Declarative 6D zero-copy patch convolution recipes for Hygon BW1000 (gfx936).
++
++Input layout and formula:
++  - patch_input: [N, OH, OW, C, KH, KW] zero-copy view over NCHW input x
++  - weight:      [C * KH * KW, OC] zero-copy transposed view over [OC, C, KH, KW]
++  - out:         [N, OH, OW, OC] view writing directly into NCHW output
++  - Y[oc, row] = sum_k W^T[oc, k] * Patch[k, row] (+ clamped 1D bias[oc])
++"""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import hygon_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++BLOCK_M = 128
++BLOCK_N = 64
++BLOCK_K = 32
++
++
++def _make_patch_tiles(patch_input, weight, out):
++    result = out.flatten(end_dim=3).permute((1, 0)).tile((BLOCK_M, BLOCK_N))
++    patches = patch_input.flatten(end_dim=3).flatten(start_dim=1).permute((1, 0))
++
++    weight_tiles = (
++        weight.permute((1, 0))
++        .tile((BLOCK_M, BLOCK_K))
++        .tile((1, -1))
++        .expand((-1, result.shape[1]))
++    )
++    weight_tiles.dtype = weight_tiles.dtype.squeeze(0)
++
++    patch_tiles = (
++        patches.tile((BLOCK_K, BLOCK_N))
++        .tile((-1, 1))
++        .expand((result.shape[0], -1))
++    )
++    patch_tiles.dtype = patch_tiles.dtype.squeeze(1)
++    return patch_tiles, weight_tiles, result
++
++
++def patch_layout_bias(patch_input, weight, bias, out_channels, out):
++    patch_tiles, weight_tiles, result = _make_patch_tiles(patch_input, weight, out)
++    return patch_tiles, weight_tiles, bias.tile((BLOCK_M, BLOCK_N)), out_channels, result
++
++
++def patch_conv_bias(patch_tiles, weight_tiles, bias, out_channels, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight_tiles.shape[0]):
++        acc += ntl.dot(weight_tiles[k_idx], patch_tiles[k_idx])
++    # Clamp 1D bias offsets so arbitrary out_channels never read past bias.
++    safe_channel = ntl.minimum(bias.offsets(0), out_channels - 1)
++    bias_vec = ntl.load(bias.source.data_ptr() + safe_channel).to(ntl.float32)
++    out = acc + bias_vec[:, None]
++
++
++def patch_layout_plain(patch_input, weight, out):
++    return _make_patch_tiles(patch_input, weight, out)
++
++
++def patch_conv_plain(patch_tiles, weight_tiles, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight_tiles.shape[0]):
++        acc += ntl.dot(weight_tiles[k_idx], patch_tiles[k_idx])
++    out = acc
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 bias and plain 6D patch convolution kernels."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        def make_spec(ndim, dtype=nt_dtype):
++            return nt.Tensor(ndim, dtype=dtype, other=0)
++
++        bias_name = f"nt_hygon_conv_bias_{suffix}"
++        bias_specs = [
++            make_spec(6),
++            make_spec(2),
++            make_spec(2),
++            nt.Tensor(0, dtype=nt.int64),
++            make_spec(4),
++        ]
++        bias_artifact = lower(
++            patch_layout_bias,
++            patch_conv_bias,
++            bias_specs,
++            backend="triton",
++            kernel_name=bias_name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            bias_artifact,
++            out_dir,
++            num_warps=8,
++            num_stages=2,
++            const_strides={(0, 5): 1, (1, 0): 1, (2, 0): 1, (2, 1): 0, (4, 2): 1},
++            aligned_inputs=(0, 1, 2, 4),
++        )
++        exported.append(bias_name)
++
++        plain_name = f"nt_hygon_conv_plain_{suffix}"
++        plain_specs = [make_spec(6), make_spec(2), make_spec(4)]
++        plain_artifact = lower(
++            patch_layout_plain,
++            patch_conv_plain,
++            plain_specs,
++            backend="triton",
++            kernel_name=plain_name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            plain_artifact,
++            out_dir,
++            num_warps=8,
++            num_stages=2,
++            const_strides={(0, 5): 1, (1, 0): 1, (2, 2): 1},
++            aligned_inputs=(0, 1, 2),
++        )
++        exported.append(plain_name)
++
++    return exported
+diff --git a/src/ninetoothed/hygon/recipes/elementwise.py b/src/ninetoothed/hygon/recipes/elementwise.py
+new file mode 100644
+index 00000000..e2e7d11f
+--- /dev/null
++++ b/src/ninetoothed/hygon/recipes/elementwise.py
+@@ -0,0 +1,163 @@
++"""High-ROI elementwise recipes for Hygon BW1000 (Add, Gelu, SiluAndMul).
++
++Input layouts and formulas:
++  - broadcast_add: declarative 2D lhs [rows, width] + rhs [rows, width] (stride 0 on dim 0)
++                   -> out[r, c] = lhs[r, c] + rhs[c] (128-bit vectorized, BLOCK=2048, w4)
++  - residual_add:  contiguous flat [total] -> out[i] = lhs[i] + rhs[i] (BLOCK=2048, w8)
++  - gelu_none:     contiguous flat [total] -> out[i] = 0.5 * x * (1 + erf(x / sqrt(2)))
++  - silu_and_mul:  declarative 2D gate/up [rows, hidden] (stride 2*hidden on dim 0)
++                   -> out[r, c] = (gate / (1 + exp(-gate))) * up (128-bit, BLOCK=4096, w8)
++"""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import hygon_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++
++def broadcast_add_layout(lhs, rhs, out):
++    return lhs.tile((1, 2048)), rhs.tile((1, 2048)), out.tile((1, 2048))
++
++
++def broadcast_add_app(lhs, rhs, out):
++    out = lhs + rhs
++
++
++def residual_add_layout(lhs, rhs, out):
++    return lhs.tile((2048,)), rhs.tile((2048,)), out.tile((2048,))
++
++
++def residual_add_app(lhs, rhs, out):
++    out = lhs + rhs
++
++
++def gelu_none_layout(src, out):
++    return src.tile((2048,)), out.tile((2048,))
++
++
++def gelu_none_app(src, out):
++    val = src.to(ntl.float32)
++    out = (val * 0.5) * (1.0 + ntl.erf(val * 0.7071067811865475))
++
++
++def silu_and_mul_layout(gate, up, out):
++    return gate.tile((1, 4096)), up.tile((1, 4096)), out.tile((1, 4096))
++
++
++def silu_and_mul_app(gate, up, out):
++    g = gate.to(ntl.float32)
++    out = (g / (1.0 + ntl.exp(-g))) * up.to(ntl.float32)
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 Broadcast Add, Residual Add, Gelu (none), and SiluAndMul."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        def vec1(dtype=nt_dtype):
++            return nt.Tensor(1, dtype=dtype, other=0)
++
++        def mat2(dtype=nt_dtype):
++            return nt.Tensor(2, dtype=dtype, other=0)
++
++        bc_name = f"nt_hygon_add_broadcast_{suffix}"
++        bc_artifact = lower(
++            broadcast_add_layout,
++            broadcast_add_app,
++            [mat2(), mat2(), mat2()],
++            backend="triton",
++            kernel_name=bc_name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            bc_artifact,
++            out_dir,
++            block=2048,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 1): 1, (1, 0): 0, (1, 1): 1, (2, 1): 1},
++            aligned_inputs=(0, 1, 2),
++            divisible_by={
++                (0, "sizes", 1): 16,
++                (0, "strides", 0): 16,
++                (1, "sizes", 1): 16,
++                (2, "sizes", 1): 16,
++                (2, "strides", 0): 16,
++            },
++        )
++        exported.append(bc_name)
++
++        res_name = f"nt_hygon_add_residual_{suffix}"
++        res_artifact = lower(
++            residual_add_layout,
++            residual_add_app,
++            [vec1(), vec1(), vec1()],
++            backend="triton",
++            kernel_name=res_name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            res_artifact,
++            out_dir,
++            block=2048,
++            num_warps=8,
++            num_stages=1,
++            const_strides={(0, 0): 1, (1, 0): 1, (2, 0): 1},
++            aligned_inputs=(0, 1, 2),
++            divisible_by={
++                (0, "sizes", 0): 16,
++                (1, "sizes", 0): 16,
++                (2, "sizes", 0): 16,
++            },
++        )
++        exported.append(res_name)
++
++        gelu_name = f"nt_hygon_gelu_none_{suffix}"
++        gelu_artifact = lower(
++            gelu_none_layout,
++            gelu_none_app,
++            [vec1(), vec1()],
++            backend="triton",
++            kernel_name=gelu_name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            gelu_artifact,
++            out_dir,
++            block=2048,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 0): 1, (1, 0): 1},
++            aligned_inputs=(0, 1),
++            divisible_by={(0, "sizes", 0): 16, (1, "sizes", 0): 16},
++        )
++        exported.append(gelu_name)
++
++        silu_name = f"nt_hygon_silu_and_mul_{suffix}"
++        silu_artifact = lower(
++            silu_and_mul_layout,
++            silu_and_mul_app,
++            [mat2(), mat2(), mat2()],
++            backend="triton",
++            kernel_name=silu_name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            silu_artifact,
++            out_dir,
++            block=4096,
++            num_warps=8,
++            num_stages=1,
++            const_strides={(0, 1): 1, (1, 1): 1, (2, 1): 1},
++            aligned_inputs=(0, 1, 2),
++            divisible_by={
++                (0, "sizes", 1): 16,
++                (0, "strides", 0): 16,
++                (1, "sizes", 1): 16,
++                (1, "strides", 0): 16,
++                (2, "sizes", 1): 16,
++                (2, "strides", 0): 16,
++            },
++        )
++        exported.append(silu_name)
++
++    return exported
+diff --git a/src/ninetoothed/hygon/recipes/normalization.py b/src/ninetoothed/hygon/recipes/normalization.py
+new file mode 100644
+index 00000000..7859103e
+--- /dev/null
++++ b/src/ninetoothed/hygon/recipes/normalization.py
+@@ -0,0 +1,116 @@
++"""In-place FusedAddRmsNorm recipes for Hygon BW1000 (gfx936).
++
++Input layout and formula:
++  - src, residual: [rows, width] contiguous BF16/FP16 (2048 < width <= 4096)
++  - weight:        [width] row-broadcast BF16/FP16
++  - residual_sum = cast_to_dtype(float32(src) + float32(residual))
++  - out          = float32(residual_sum) * rsqrt(mean(residual_sum^2) + eps) * float32(weight)
++"""
++
++import importlib.util
++from pathlib import Path
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import hygon_aot
++from ninetoothed.compiler import lower
++
++BLOCK = 4096
++
++_RMS_TEMPLATE = '''
++import ninetoothed.language as ntl
++
++
++def rms_layout(src, residual, weight, width, eps, out, summed):
++    return (
++        src.tile((1, {block})),
++        residual.tile((1, {block})),
++        weight.tile((1, {block})),
++        width,
++        eps,
++        out.tile((1, {block})),
++        summed.tile((1, {block})),
++    )
++
++
++def rms_app(src, residual, weight, width, eps, out, summed):
++    residual_sum = (src.to(ntl.float32) + residual.to(ntl.float32)).to(ntl.{ntl_dtype})
++    values = residual_sum.to(ntl.float32)
++    inv = ntl.rsqrt(ntl.sum(values * values, axis=1) / width + eps)
++    out = values * inv[:, None] * weight.to(ntl.float32)
++    summed = residual_sum
++'''
++
++
++def _materialize_recipe(out_dir: Path, name: str, source: str):
++    path = out_dir / f"_{name}_recipe.py"
++    path.write_text(source, encoding="utf-8")
++    spec = importlib.util.spec_from_file_location(path.stem, path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 in-place FusedAddRmsNorm kernels (BLOCK=4096, nw=4)."""
++    out_path = Path(out_dir)
++    exported = []
++
++    for nt_dtype, suffix in dtypes:
++        ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++        mod = _materialize_recipe(
++            out_path,
++            f"fused_add_rms_norm_{suffix}",
++            _RMS_TEMPLATE.format(block=BLOCK, ntl_dtype=ntl_dtype),
++        )
++
++        def mat2(dtype=nt_dtype):
++            return nt.Tensor(2, dtype=dtype, other=0)
++
++        name = f"nt_hygon_fused_add_rms_norm_{suffix}"
++        specs = [
++            mat2(),
++            mat2(),
++            mat2(),
++            nt.Tensor(0, dtype=nt.int64),
++            nt.Tensor(0, dtype=nt.float32),
++            mat2(),
++            mat2(),
++        ]
++        artifact = lower(
++            mod.rms_layout,
++            mod.rms_app,
++            specs,
++            backend="triton",
++            kernel_name=name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            artifact,
++            out_path,
++            block=BLOCK,
++            num_warps=4,
++            num_stages=1,
++            const_strides={
++                (0, 1): 1,
++                (1, 1): 1,
++                (2, 0): 0,
++                (2, 1): 1,
++                (5, 1): 1,
++                (6, 1): 1,
++            },
++            aligned_inputs=(0, 1, 2, 5, 6),
++            divisible_by={
++                (0, "sizes", 1): 16,
++                (0, "strides", 0): 16,
++                (1, "sizes", 1): 16,
++                (1, "strides", 0): 16,
++                (2, "sizes", 1): 16,
++                (5, "sizes", 1): 16,
++                (5, "strides", 0): 16,
++                (6, "sizes", 1): 16,
++                (6, "strides", 0): 16,
++            },
++        )
++        exported.append(name)
++
++    return exported
+diff --git a/src/ninetoothed/hygon/recipes/rotary.py b/src/ninetoothed/hygon/recipes/rotary.py
+new file mode 100644
+index 00000000..7e7752a2
+--- /dev/null
++++ b/src/ninetoothed/hygon/recipes/rotary.py
+@@ -0,0 +1,106 @@
++"""3D dynamic token-stride fused Q+K RotaryEmbedding recipes for Hygon BW1000.
++
++Input layout and formula:
++  - first_half, second_half: [tokens, heads, 64] views into Q (or adjacent Q+K)
++  - cos_sin_cache: [max_pos, 128] contiguous (cos[0..63], sin[64..127])
++  - positions: [tokens] contiguous int64
++  - NeoX split-half rotation: (x, y) -> (x*cos - y*sin, y*cos + x*sin)
++"""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import hygon_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++
++def rope_layout(
++    first_half, second_half, cos_sin_cache, positions, num_heads, out_first, out_second
++):
++    def tile_head(tensor):
++        tiled = tensor.tile((1, 1, 64))
++        tiled.dtype = tiled.dtype.squeeze((0, 1))
++        return tiled
++
++    return (
++        tile_head(first_half),
++        tile_head(second_half),
++        tile_head(cos_sin_cache),
++        tile_head(positions),
++        num_heads,
++        tile_head(out_first),
++        tile_head(out_second),
++    )
++
++
++def rope_app(
++    first_half, second_half, cos_sin_cache, positions, num_heads, out_first, out_second
++):
++    token_idx = ntl.program_id(0) // num_heads
++    position = ntl.load(positions.source.data_ptr() + token_idx)
++    half_idx = ntl.arange(0, 64)
++    cos_val = ntl.load(
++        cos_sin_cache.source.data_ptr() + position * 128 + half_idx
++    ).to(ntl.float32)
++    sin_val = ntl.load(
++        cos_sin_cache.source.data_ptr() + position * 128 + half_idx + 64
++    ).to(ntl.float32)
++    x_first = first_half.to(ntl.float32)
++    x_second = second_half.to(ntl.float32)
++    out_first = x_first * cos_val - x_second * sin_val
++    out_second = x_second * cos_val + x_first * sin_val
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 3D dynamic token-stride NeoX RoPE kernels (head_dim=128, w1)."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        def tensor3(dtype=nt_dtype):
++            return nt.Tensor(3, dtype=dtype, other=0)
++
++        name = f"nt_hygon_rope_neox_128_{suffix}"
++        specs = [
++            tensor3(),
++            tensor3(),
++            tensor3(),
++            nt.Tensor(3, dtype=nt.int64, other=0),
++            nt.Tensor(0, dtype=nt.int64),
++            tensor3(),
++            tensor3(),
++        ]
++        artifact = lower(
++            rope_layout,
++            rope_app,
++            specs,
++            backend="triton",
++            kernel_name=name,
++            max_num_configs=1,
++        )
++        hygon_aot.export_hygon(
++            artifact,
++            out_dir,
++            block=64,
++            num_warps=1,
++            num_stages=1,
++            const_strides={
++                (0, 2): 1,
++                (1, 2): 1,
++                (2, 0): 0,
++                (2, 1): 0,
++                (2, 2): 0,
++                (3, 0): 0,
++                (3, 1): 0,
++                (3, 2): 0,
++                (5, 2): 1,
++                (6, 2): 1,
++            },
++            constexpr_params={
++                (0, "strides", 1): 128,
++                (1, "strides", 1): 128,
++                (5, "strides", 1): 128,
++                (6, "strides", 1): 128,
++            },
++            aligned_inputs=(0, 1, 2, 5, 6),
++        )
++        exported.append(name)
++
++    return exported
+diff --git a/src/ninetoothed/hygon/rotary_embedding.h b/src/ninetoothed/hygon/rotary_embedding.h
+new file mode 100644
+index 00000000..dc1bc91e
+--- /dev/null
++++ b/src/ninetoothed/hygon/rotary_embedding.h
+@@ -0,0 +1,166 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++
++#include "base/rotary_embedding.h"
++#include "ninetoothed/hygon/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<RotaryEmbedding, Device::Type::kHygon, 9>
++    : public RotaryEmbedding {
++ public:
++  using RotaryEmbedding::RotaryEmbedding;
++  using RotaryEmbedding::operator();
++
++  static bool supports(const Tensor positions, Tensor query,
++                       std::optional<Tensor> key, const Tensor cos_sin_cache,
++                       int64_t head_size, bool is_neox,
++                       int64_t rope_dim_offset = 0, bool inverse = false) {
++    using namespace hygon_nt;
++    if (head_size != 128 || !is_neox || rope_dim_offset != 0 || inverse ||
++        query.device().type() != Device::Type::kHygon ||
++        positions.device() != query.device() ||
++        cos_sin_cache.device() != query.device() ||
++        !is_supported_dtype(query.dtype()) ||
++        cos_sin_cache.dtype() != query.dtype() ||
++        positions.dtype() != DataType::kInt64 || !positions.IsContiguous() ||
++        !cos_sin_cache.IsContiguous() ||
++        (positions.ndim() != 1 && positions.ndim() != 2) ||
++        cos_sin_cache.ndim() != 2 || dim(cos_sin_cache, 1) != 128 ||
++        !is_aligned_16(query) || !is_aligned_16(cos_sin_cache)) {
++      return false;
++    }
++
++    const int64_t tokens = count(positions);
++    if (tokens < 1 || tokens > 4) {
++      return false;
++    }
++
++    int64_t q_heads = 0;
++    int64_t q_token_stride = 0;
++    if (!parse_qk(positions, query, tokens, q_heads, q_token_stride)) {
++      return false;
++    }
++
++    if (key) {
++      if (key->device() != query.device() || key->dtype() != query.dtype() ||
++          !is_aligned_16(*key)) {
++        return false;
++      }
++      int64_t k_heads = 0;
++      int64_t k_token_stride = 0;
++      if (!parse_qk(positions, *key, tokens, k_heads, k_token_stride)) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  void operator()(const Tensor positions, Tensor query,
++                  std::optional<Tensor> key, const Tensor cos_sin_cache,
++                  int64_t head_size, bool is_neox,
++                  int64_t rope_dim_offset = 0,
++                  bool inverse = false) const override {
++    using namespace hygon_nt;
++
++    const int64_t tokens = count(positions);
++    int64_t q_heads = 0;
++    int64_t q_token_stride = 0;
++    parse_qk(positions, query, tokens, q_heads, q_token_stride);
++
++    if (key) {
++      int64_t k_heads = 0;
++      int64_t k_token_stride = 0;
++      parse_qk(positions, *key, tokens, k_heads, k_token_stride);
++
++      // Fuse adjacent packed Q+K slices into a single 3D launch without touching V.
++      const auto* q_bytes = static_cast<const uint8_t*>(query.data());
++      const auto* k_bytes = static_cast<const uint8_t*>(key->data());
++      const std::ptrdiff_t expected_offset =
++          static_cast<std::ptrdiff_t>(q_heads * 128 * 2);
++      if ((tokens == 1 || q_token_stride == k_token_stride) &&
++          k_bytes == q_bytes + expected_offset) {
++        launch_heads(query, positions, cos_sin_cache, tokens, q_heads + k_heads,
++                     q_token_stride);
++        return;
++      }
++      launch_heads(query, positions, cos_sin_cache, tokens, q_heads,
++                   q_token_stride);
++      launch_heads(*key, positions, cos_sin_cache, tokens, k_heads,
++                   k_token_stride);
++      return;
++    }
++
++    launch_heads(query, positions, cos_sin_cache, tokens, q_heads,
++                 q_token_stride);
++  }
++
++ private:
++  static bool parse_qk(const Tensor& positions, const Tensor& tensor,
++                       int64_t tokens, int64_t& heads, int64_t& token_stride) {
++    const std::size_t pos_ndim = positions.ndim();
++    if (tensor.ndim() != pos_ndim + 1 && tensor.ndim() != pos_ndim + 2) {
++      return false;
++    }
++    if (tensor.stride(-1) != 1) {
++      return false;
++    }
++    if (pos_ndim == 1) {
++      if (tensor.size(0) != positions.size(0)) {
++        return false;
++      }
++    } else {
++      if (tensor.size(0) != positions.size(0) ||
++          tensor.size(1) != positions.size(1)) {
++        return false;
++      }
++      if (tensor.size(0) > 1 &&
++          tensor.stride(0) !=
++              static_cast<int64_t>(tensor.size(1)) * tensor.stride(1)) {
++        return false;
++      }
++    }
++
++    if (tensor.ndim() == pos_ndim + 2) {
++      if (tensor.size(-1) != 128 || tensor.stride(-2) != 128) {
++        return false;
++      }
++      heads = static_cast<int64_t>(tensor.size(-2));
++    } else {
++      const int64_t hidden = static_cast<int64_t>(tensor.size(-1));
++      if (hidden <= 0 || hidden % 128 != 0) {
++        return false;
++      }
++      heads = hidden / 128;
++    }
++
++    token_stride = tensor.stride(pos_ndim - 1);
++    return heads > 0 && (tokens == 1 || token_stride >= heads * 128);
++  }
++
++  void launch_heads(const Tensor& target, const Tensor& positions,
++                    const Tensor& cos_sin_cache, int64_t tokens, int64_t heads,
++                    int64_t token_stride) const {
++    using namespace hygon_nt;
++    using namespace ::ninetoothed::hygon;
++
++    const auto* base = static_cast<const uint8_t*>(target.data());
++    const void* first_ptr = base;
++    const void* second_ptr = base + 64 * 2;
++    const Arg first_half{first_ptr, {tokens, heads, 64}, {token_stride, 128, 1}};
++    const Arg second_half{
++        second_ptr, {tokens, heads, 64}, {token_stride, 128, 1}};
++    const Arg cache_view{cos_sin_cache.data(), {tokens, heads, 64}, {0, 0, 0}};
++    const Arg pos_view{positions.data(), {tokens, heads, 64}, {0, 0, 0}};
++
++    launch_by_dtype(nt_hygon_rope_neox_128_bf16, nt_hygon_rope_neox_128_fp16,
++                    target, static_cast<uint64_t>(tokens * heads), stream_,
++                    {first_half, second_half, cache_view, pos_view, Arg{&heads},
++                     first_half, second_half});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/hygon/silu_and_mul.h b/src/ninetoothed/hygon/silu_and_mul.h
+new file mode 100644
+index 00000000..d9c76ead
+--- /dev/null
++++ b/src/ninetoothed/hygon/silu_and_mul.h
+@@ -0,0 +1,55 @@
++#pragma once
++
++#include <cstdint>
++
++#include "base/silu_and_mul.h"
++#include "ninetoothed/hygon/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<SiluAndMul, Device::Type::kHygon, 9> : public SiluAndMul {
++ public:
++  using SiluAndMul::SiluAndMul;
++  using SiluAndMul::operator();
++
++  static bool supports(const Tensor input, Tensor out) {
++    using namespace hygon_nt;
++    if (input.ndim() < 2 || input.ndim() != out.ndim() ||
++        !is_compatible(input, out) || !is_aligned_16(input) ||
++        !is_aligned_16(out)) {
++      return false;
++    }
++
++    const int64_t hidden = dim(out, -1);
++    if (hidden < 1024 || hidden % 16 != 0 || dim(input, -1) != 2 * hidden) {
++      return false;
++    }
++    for (std::size_t i = 0; i + 1 < out.ndim(); ++i) {
++      if (input.size(i) != out.size(i)) {
++        return false;
++      }
++    }
++
++    const int64_t rows = count(out) / hidden;
++    return rows >= 32;
++  }
++
++  void operator()(const Tensor input, Tensor out) const override {
++    using namespace hygon_nt;
++    using namespace ::ninetoothed::hygon;
++
++    const int64_t hidden = dim(out, -1);
++    const int64_t rows = count(out) / hidden;
++    const auto* base = static_cast<const uint8_t*>(input.data());
++    const Arg gate{base, {rows, hidden}, {2 * hidden, 1}};
++    const Arg up{base + hidden * 2, {rows, hidden}, {2 * hidden, 1}};
++    const Arg dst{out.data(), {rows, hidden}, {hidden, 1}};
++    const uint64_t grid_x =
++        static_cast<uint64_t>(rows) * ((static_cast<uint64_t>(hidden) + 4095) / 4096);
++    launch_by_dtype(nt_hygon_silu_and_mul_bf16, nt_hygon_silu_and_mul_fp16,
++                    input, grid_x, stream_, {gate, up, dst});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/hygon/views.hpp b/src/ninetoothed/hygon/views.hpp
+new file mode 100644
+index 00000000..be4bfb58
+--- /dev/null
++++ b/src/ninetoothed/hygon/views.hpp
+@@ -0,0 +1,114 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <initializer_list>
++#include <stdexcept>
++
++#include "data_type.h"
++#include "device.h"
++#include "hygon_kernels.hpp"
++#include "tensor.h"
++
++namespace infini::ops::hygon_nt {
++
++using KernelFn = void (*)(const ::ninetoothed::hygon::View*, uint64_t, void*);
++
++struct Arg {
++  static constexpr std::size_t kMaxRank = 6;
++  const void* data = nullptr;
++  std::size_t ndim = 0;
++  std::array<int64_t, kMaxRank> sizes{};
++  std::array<int64_t, kMaxRank> strides{};
++
++  Arg(const void* ptr, std::initializer_list<int64_t> s = {},
++      std::initializer_list<int64_t> st = {})
++      : data(ptr), ndim(s.size()) {
++    if (s.size() > kMaxRank || st.size() > kMaxRank) {
++      throw std::invalid_argument("hygon NineToothed view rank exceeds limit");
++    }
++    std::size_t idx = 0;
++    for (int64_t val : s) {
++      sizes[idx++] = val;
++    }
++    idx = 0;
++    for (int64_t val : st) {
++      strides[idx++] = val;
++    }
++  }
++
++  ::ninetoothed::hygon::View view() const {
++    return {data, ndim == 0 ? nullptr : sizes.data(),
++            ndim == 0 ? nullptr : strides.data()};
++  }
++};
++
++inline bool is_supported_dtype(DataType dtype) {
++  return dtype == DataType::kBFloat16 || dtype == DataType::kFloat16;
++}
++
++inline bool is_aligned_16(const Tensor& tensor) {
++  return reinterpret_cast<uintptr_t>(tensor.data()) % 16 == 0;
++}
++
++inline bool is_compatible(const Tensor& lhs, const Tensor& rhs) {
++  return lhs.device().type() == Device::Type::kHygon &&
++         lhs.device() == rhs.device() && lhs.dtype() == rhs.dtype() &&
++         is_supported_dtype(lhs.dtype()) && lhs.IsContiguous() &&
++         rhs.IsContiguous();
++}
++
++inline int64_t dim(const Tensor& tensor, int axis) {
++  const int resolved =
++      axis < 0 ? static_cast<int>(tensor.ndim()) + axis : axis;
++  return static_cast<int64_t>(tensor.size(resolved));
++}
++
++inline int64_t count(const Tensor& tensor) {
++  return static_cast<int64_t>(tensor.numel());
++}
++
++inline uint64_t div_up(int64_t total, int64_t tile) {
++  return static_cast<uint64_t>((total + tile - 1) / tile);
++}
++
++inline bool is_row_broadcast(const Tensor& lhs, const Tensor& rhs) {
++  if (rhs.ndim() == 0 || rhs.ndim() > lhs.ndim()) {
++    return false;
++  }
++  const int64_t width = dim(lhs, -1);
++  if (dim(rhs, -1) != width) {
++    return false;
++  }
++  for (std::size_t axis = 0; axis + 1 < rhs.ndim(); ++axis) {
++    if (rhs.size(axis) != 1) {
++      return false;
++    }
++  }
++  return true;
++}
++
++inline void launch_by_dtype(KernelFn bf16_kernel, KernelFn fp16_kernel,
++                            const Tensor& reference, uint64_t grid,
++                            void* stream, std::initializer_list<Arg> args) {
++  constexpr std::size_t kMaxArgs = 12;
++  if (args.size() > kMaxArgs) {
++    throw std::invalid_argument("hygon NineToothed view count exceeds limit");
++  }
++  std::array<::ninetoothed::hygon::View, kMaxArgs> views{};
++  std::size_t idx = 0;
++  for (const auto& arg : args) {
++    views[idx++] = arg.view();
++  }
++  if (reference.dtype() == DataType::kBFloat16) {
++    bf16_kernel(views.data(), grid, stream);
++  } else if (reference.dtype() == DataType::kFloat16) {
++    fp16_kernel(views.data(), grid, stream);
++  } else {
++    throw std::invalid_argument(
++        "hygon NineToothed kernels require BF16 or FP16 tensors");
++  }
++}
++
++}  // namespace infini::ops::hygon_nt
+diff --git a/src/operator.h b/src/operator.h
+index 4b19415e..9e2ae34d 100644
+--- a/src/operator.h
++++ b/src/operator.h
+@@ -87,7 +87,26 @@ struct CacheKey {
+   }
+ 
+  private:
++  void AbsorbAlignment(const Tensor& t) {
++#if defined(WITH_HYGON) && defined(WITH_NINETOOTHED)
++    if (t.device().type() == Device::Type::kHygon) {
++      const bool aligned = reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
++      HashCombine(hash, aligned);
++      HashCombine(scalar_hash, aligned);
++    }
++#endif
++  }
++
++  void Absorb(const std::optional<Tensor>& t) {
++    HashCombine(hash, t);
++    HashCombine(scalar_hash, t);
++    if (t) {
++      AbsorbAlignment(*t);
++    }
++  }
++
+   void Absorb(const Tensor& t) {
++    AbsorbAlignment(t);
+     HashCombine(hash, t);
+     tensors.push_back(t);
+   }
+@@ -95,8 +114,7 @@ struct CacheKey {
+   void Absorb(const std::vector<Tensor>& ts) {
+     HashCombine(hash, ts.size());
+     for (const auto& t : ts) {
+-      HashCombine(hash, t);
+-      tensors.push_back(t);
++      Absorb(t);
+     }
+   }
+ 
+@@ -123,7 +141,7 @@ std::vector<std::size_t> ListToVector(List<values...>) {
+ }
+ 
+ template <typename ValueType, auto... values>
+-bool ListContains(ValueType value, List<values...>) {
++constexpr bool ListContains(ValueType value, List<values...>) {
+   return ((value == static_cast<ValueType>(values)) || ...);
+ }
+ 
+@@ -196,6 +214,11 @@ class HasMakeReturnValue
+     : public HasMakeReturnValueImpl<Key, std::decay_t<TensorLike>,
+                                     std::tuple<Args...>> {};
+ 
++inline bool DisableHygonNineToothed() {
++  const char* value = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++  return value && std::string_view(value) == "1";
++}
++
+ inline bool TraceOperatorCallsEnabled() {
+   static const bool enabled = [] {
+     const char* value = std::getenv("INFINI_OPS_TRACE_CALLS");
+@@ -476,6 +499,17 @@ class Operator : public OperatorBase {
+         cache;
+     static thread_local std::size_t generation{0};
+ 
++    if constexpr (detail::ListContains(
++                      std::size_t{9},
++                      typename ActiveImplementations<Key, Device::Type::kHygon>::type{})) {
++      static thread_local bool previous_disabled = false;
++      const bool disabled = detail::DisableHygonNineToothed();
++      if (disabled != previous_disabled) {
++        cache.clear();
++        previous_disabled = disabled;
++      }
++    }
++
+     const auto cache_generation =
+         cache_generation_.load(std::memory_order_relaxed);
+     if (generation != cache_generation) {
+@@ -576,6 +610,13 @@ class Operator : public OperatorBase {
+ 
+   static Config DefaultConfig(Device::Type dev_type) {
+     const auto default_index = DefaultImplementationIndex(dev_type);
++    if constexpr (detail::ListContains(
++                      std::size_t{9},
++                      typename ActiveImplementations<Key, Device::Type::kHygon>::type{})) {
++      if (dev_type == Device::Type::kHygon) {
++        return Config::Automatic();
++      }
++    }
+     if constexpr (detail::AutomaticDefault<Key>::value) {
+       return Config::Automatic();
+     }
+@@ -714,7 +755,12 @@ class Operator : public OperatorBase {
+           constexpr Device::Type kDev = decltype(device_tag)::value;
+           using Implementations =
+               typename ActiveImplementations<Key, kDev>::type;
++          const bool disable_nt =
++              kDev == Device::Type::kHygon &&
++              detail::ListContains(std::size_t{9}, Implementations{}) &&
++              detail::DisableHygonNineToothed();
+           const bool automatic =
++              (disable_nt && config.implementation_index() == 9) ||
+               config.implementation_index() == Config::kAutomaticImplementation;
+           const auto construct = [&](auto implementation_tag) {
+             constexpr std::size_t kImplementationIndex =
+@@ -757,7 +803,19 @@ class Operator : public OperatorBase {
+           if (automatic) {
+             // Selection has no kernel side effects. A constructor failure is
+             // propagated, never treated as permission to try another provider.
++            if constexpr (kDev == Device::Type::kHygon &&
++                          detail::ListContains(std::size_t{9}, Implementations{})) {
++              if (!disable_nt) {
++                construct(ValueTag<std::size_t{9}>{});
++              }
++              if (matched) {
++                return;
++              }
++            }
+             for (const auto index : detail::ListToVector(Implementations{})) {
++              if (kDev == Device::Type::kHygon && index == 9) {
++                continue;
++              }
+               detail::DispatchImplementation(index, construct,
+                                              "Operator::Make(automatic)",
+                                              Implementations{});
+diff --git a/tests/hygon/harness.cpp b/tests/hygon/harness.cpp
+new file mode 100644
+index 00000000..3385d2aa
+--- /dev/null
++++ b/tests/hygon/harness.cpp
+@@ -0,0 +1,160 @@
++#include <cuda_runtime.h>
++#include <infini/ops.h>
++#include <pybind11/pybind11.h>
++#include <pybind11/stl.h>
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <typeinfo>
++#include <vector>
++
++namespace py = pybind11;
++using namespace infini::ops;
++
++namespace {
++
++DataType parse_dtype(const std::string& name) {
++  if (name == "torch.bfloat16") return DataType::kBFloat16;
++  if (name == "torch.float16") return DataType::kFloat16;
++  if (name == "torch.float32") return DataType::kFloat32;
++  if (name == "torch.int32") return DataType::kInt32;
++  if (name == "torch.int64") return DataType::kInt64;
++  throw std::invalid_argument("unsupported dtype: " + name);
++}
++
++Tensor wrap_tensor(py::object obj) {
++  const auto data_ptr = obj.attr("data_ptr")().cast<uintptr_t>();
++  const auto shape = obj.attr("shape").cast<std::vector<std::size_t>>();
++  const auto strides = obj.attr("stride")().cast<std::vector<std::ptrdiff_t>>();
++  const auto dtype = parse_dtype(py::str(obj.attr("dtype")).cast<std::string>());
++  const Device device(Device::Type::kHygon, 0);
++  return Tensor(reinterpret_cast<void*>(data_ptr), shape, dtype, device, strides);
++}
++
++py::object bind_op(const std::string& op, const std::vector<py::object>& objs,
++                   int slot, bool inspect, const std::string& mode,
++                   bool has_bias, int64_t kv_bound, double eps,
++                   bool has_key, bool causal,
++                   const std::vector<int64_t>& stride,
++                   const std::vector<int64_t>& padding) {
++  std::vector<Tensor> tensors;
++  tensors.reserve(objs.size());
++  for (const auto& obj : objs) {
++    tensors.push_back(wrap_tensor(obj));
++  }
++
++  Handle handle;
++  cudaStream_t current_stream = nullptr;
++  handle.set_stream(current_stream);
++
++  return py::cpp_function([=]() -> std::string {
++    (void)objs;
++    auto invoke = [&](auto* tag, const Config& resolved,
++                      const auto&... args) -> std::string {
++      using OpType = std::remove_pointer_t<decltype(tag)>;
++      if (inspect) {
++        return typeid(*OpType::Make(resolved, args...)).name();
++      }
++      OpType::Call(handle, resolved, args...);
++      return {};
++    };
++
++    auto make_config = [&](auto* tag) -> Config {
++      using OpType = std::remove_pointer_t<decltype(tag)>;
++      if (slot >= 0) {
++        Config cfg;
++        cfg.set_implementation_index(static_cast<std::size_t>(slot));
++        return cfg;
++      }
++      return OpType::DefaultConfig(Device::Type::kHygon);
++    };
++
++    const std::optional<Tensor> none;
++    if (op == "conv") {
++      const std::vector<int64_t> kernel{
++          static_cast<int64_t>(tensors[1].size(2)),
++          static_cast<int64_t>(tensors[1].size(3))};
++      const std::vector<int64_t> zero{0, 0};
++      const std::vector<int64_t> one{1, 1};
++      return invoke(static_cast<Convolution*>(nullptr),
++                    make_config(static_cast<Convolution*>(nullptr)), tensors[0],
++                    tensors[1],
++                    has_bias ? std::optional<Tensor>{tensors[2]} : none,
++                    stride.empty() ? kernel : stride, padding, one, false,
++                    zero, int64_t{1}, tensors.back());
++    }
++    if (op == "add") {
++      return invoke(static_cast<Add*>(nullptr),
++                    make_config(static_cast<Add*>(nullptr)), tensors[0],
++                    tensors[1], 1.0, tensors[2]);
++    }
++    if (op == "silu_and_mul") {
++      return invoke(static_cast<SiluAndMul*>(nullptr),
++                    make_config(static_cast<SiluAndMul*>(nullptr)), tensors[0],
++                    tensors[1]);
++    }
++    if (op == "gelu") {
++      return invoke(static_cast<Gelu*>(nullptr),
++                    make_config(static_cast<Gelu*>(nullptr)), tensors[0], mode,
++                    tensors[1]);
++    }
++    if (op == "fused_add_rms_norm") {
++      return invoke(static_cast<FusedAddRmsNorm*>(nullptr),
++                    make_config(static_cast<FusedAddRmsNorm*>(nullptr)),
++                    tensors[0], tensors[1],
++                    std::optional<Tensor>{tensors[2]}, static_cast<float>(eps));
++    }
++    if (op == "rope") {
++      const std::optional<Tensor> key_opt =
++          has_key ? std::optional<Tensor>{tensors[2]} : none;
++      const Tensor& cos_sin = has_key ? tensors[3] : tensors[2];
++      return invoke(static_cast<RotaryEmbedding*>(nullptr),
++                    make_config(static_cast<RotaryEmbedding*>(nullptr)),
++                    tensors[0], tensors[1], key_opt, cos_sin, int64_t{128},
++                    true, int64_t{0}, false);
++    }
++    if (op == "paged_decode") {
++      FlashAttnWithKvcacheConfig cfg(kv_bound);
++      if (slot >= 0) {
++        cfg.set_implementation_index(static_cast<std::size_t>(slot));
++      } else {
++        cfg.set_implementation_index(Config::kAutomaticImplementation);
++      }
++      return invoke(static_cast<FlashAttnWithKvcache*>(nullptr), cfg,
++                    tensors[0], tensors[1], tensors[2], none, none, none, none,
++                    std::optional<Tensor>{tensors[3]}, none, none,
++                    std::optional<Tensor>{tensors[4]}, none,
++                    std::optional<double>{}, causal,
++                    std::vector<int64_t>{-1, -1}, 0.0, true, int64_t{0}, false,
++                    tensors[5], none);
++    }
++    if (op == "dense_vision_fa") {
++      FlashAttnWithKvcacheConfig cfg(0);
++      if (slot >= 0) {
++        cfg.set_implementation_index(static_cast<std::size_t>(slot));
++      } else {
++        cfg.set_implementation_index(Config::kAutomaticImplementation);
++      }
++      return invoke(static_cast<FlashAttnWithKvcache*>(nullptr), cfg,
++                    tensors[0], tensors[1], tensors[2], none, none, none, none,
++                    none, none, none, none, none, std::optional<double>{},
++                    false, std::vector<int64_t>{-1, -1}, 0.0, true, int64_t{0},
++                    false, tensors[3], none);
++    }
++    throw std::invalid_argument("unknown operator: " + op);
++  });
++}
++
++}  // namespace
++
++PYBIND11_MODULE(hygon_ops_harness, m) {
++  m.def("bind", &bind_op, py::arg("op"), py::arg("tensors"),
++        py::arg("slot") = -1, py::arg("inspect") = false,
++        py::arg("mode") = "none", py::arg("has_bias") = false,
++        py::arg("kv_bound") = 0, py::arg("eps") = 1e-6,
++        py::arg("has_key") = true, py::arg("causal") = true,
++        py::arg("stride") = std::vector<int64_t>{},
++        py::arg("padding") = std::vector<int64_t>{0, 0});
++}
+diff --git a/tests/hygon/run.sh b/tests/hygon/run.sh
+new file mode 100755
+index 00000000..2c816be2
+--- /dev/null
++++ b/tests/hygon/run.sh
+@@ -0,0 +1,27 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
++BUILD_DIR="${HYGON_TEST_BUILD_DIR:-${TMPDIR:-/tmp}/infiniops-hygon-tests}"
++INFINI_ROOT="${INFINI_ROOT:-${ROOT_DIR}/../../install}"
++DTK_ROOT="${DTK_ROOT:-${ROCM_PATH:-/opt/dtk}}"
++CUDA_ROOT="${CUDA_HOME:-${DTK_ROOT}/cuda}"
++PYTHON_BIN="${PYTHON_BIN:-python}"
++
++mkdir -p "${BUILD_DIR}"
++
++PY_INC="$("${PYTHON_BIN}" -c 'import sysconfig, pybind11; print("-I" + sysconfig.get_path("include") + " -I" + pybind11.get_include())')"
++EXT_SUFFIX="$("${PYTHON_BIN}" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')"
++
++g++ -std=c++17 -O2 -shared -fPIC -DNDEBUG -D_GLIBCXX_USE_CXX11_ABI=1 \
++  ${PY_INC} \
++  -I"${INFINI_ROOT}/include" \
++  -I"${CUDA_ROOT}/include" \
++  "${SCRIPT_DIR}/harness.cpp" \
++  -L"${INFINI_ROOT}/lib" -L"${DTK_ROOT}/lib" -L"${CUDA_ROOT}/lib64" \
++  -Wl,-rpath,"${INFINI_ROOT}/lib:${DTK_ROOT}/lib:${CUDA_ROOT}/lib64" \
++  -linfiniops -linfinirt -lamdhip64 \
++  -o "${BUILD_DIR}/hygon_ops_harness${EXT_SUFFIX}"
++
++PYTHONPATH="${BUILD_DIR}:${PYTHONPATH:-}" "${PYTHON_BIN}" "${SCRIPT_DIR}/test_hygon_ops.py" "$@"
+diff --git a/tests/hygon/test_hygon_ops.py b/tests/hygon/test_hygon_ops.py
+new file mode 100644
+index 00000000..95e10e8a
+--- /dev/null
++++ b/tests/hygon/test_hygon_ops.py
+@@ -0,0 +1,590 @@
++"""Regression and zero-inversion A/B suite for Hygon BW1000 NineToothed ops."""
++
++import argparse
++import json
++import os
++from pathlib import Path
++import statistics
++
++import torch
++import torch.nn.functional as F
++
++import hygon_ops_harness as harness
++
++DTYPES = (("bf16", torch.bfloat16), ("fp16", torch.float16))
++_SLEEP_SCRATCH = None
++
++
++def is_slot9(rtti_name: str) -> bool:
++    return "ELm9E" in rtti_name
++
++
++def is_slot16(rtti_name: str) -> bool:
++    return "ELm16E" in rtti_name
++
++
++def rejected_by_slot9(inspect_fn) -> bool:
++    """Return True if slot 9 declines (fallback to native or no provider matches)."""
++    try:
++        return not is_slot9(inspect_fn())
++    except ValueError:
++        return True
++
++
++def _queue_delay():
++    global _SLEEP_SCRATCH
++    if _SLEEP_SCRATCH is None:
++        _SLEEP_SCRATCH = torch.ones((256, 256), device="cuda", dtype=torch.bfloat16)
++    _ = _SLEEP_SCRATCH @ _SLEEP_SCRATCH
++
++
++def measure_us(fn, *, iters: int = 1, warmup: int = 3, repeats: int = 7, reset=None) -> float:
++    for _ in range(warmup):
++        if reset:
++            reset()
++        fn()
++    torch.cuda.synchronize()
++    samples = []
++    for _ in range(repeats):
++        if reset:
++            reset()
++        if iters >= 10:
++            _queue_delay()
++        start = torch.cuda.Event(enable_timing=True)
++        end = torch.cuda.Event(enable_timing=True)
++        start.record()
++        for _ in range(iters):
++            fn()
++        end.record()
++        end.synchronize()
++        samples.append(start.elapsed_time(end) * 1000.0 / iters)
++    return statistics.median(samples)
++
++
++def unaligned_view(shape, dtype, seed=0):
++    """Allocate a contiguous tensor shifted by 2 bytes so ptr % 16 != 0."""
++    torch.manual_seed(seed)
++    numel = 1
++    for dim_size in shape:
++        numel *= dim_size
++    backing = torch.randn(numel + 8, device="cuda", dtype=dtype) * 0.25
++    view = backing[1 : 1 + numel].view(shape)
++    assert view.data_ptr() % 16 != 0
++    return backing, view
++
++
++def run_dual_addr_ab(
++    op,
++    make_case,
++    *,
++    tol,
++    native_slot=0,
++    iters=1,
++    warmup=3,
++    repeats=7,
++    mode="none",
++    has_bias=False,
++    kv_bound=0,
++    eps=1e-6,
++    has_key=True,
++    causal=True,
++    reset_fn=None,
++    extra_check=None,
++):
++    """Verify slot-9 accuracy on two simultaneously live allocations and run A/B timing."""
++    live = [make_case(addr_idx) for addr_idx in range(2)]
++    max_err = 0.0
++    for addr_idx, case in enumerate(live):
++        args, out, ref = case[:3]
++        ctx = case[3] if len(case) > 3 else None
++        rtti = harness.bind(
++            op,
++            args,
++            slot=-1,
++            inspect=True,
++            mode=mode,
++            has_bias=has_bias,
++            kv_bound=kv_bound,
++            eps=eps,
++            has_key=has_key,
++            causal=causal,
++        )()
++        assert is_slot9(rtti), f"{op} addr={addr_idx} expected slot 9, got {rtti}"
++        fn = harness.bind(
++            op,
++            args,
++            slot=-1,
++            mode=mode,
++            has_bias=has_bias,
++            kv_bound=kv_bound,
++            eps=eps,
++            has_key=has_key,
++            causal=causal,
++        )
++        if reset_fn:
++            reset_fn(ctx)
++        else:
++            out.fill_(float("nan"))
++        fn()
++        torch.cuda.synchronize()
++        err = float((out.float() - ref.float()).abs().max().item())
++        assert err <= tol, f"{op} addr={addr_idx} max_err={err} > tol={tol}"
++        if extra_check:
++            extra_check(ctx)
++        max_err = max(max_err, err)
++
++    args0, _, _ = live[0][:3]
++    ctx0 = live[0][3] if len(live[0]) > 3 else None
++    rst = (lambda: reset_fn(ctx0)) if reset_fn else None
++    nt_fn = harness.bind(
++        op,
++        args0,
++        slot=9,
++        mode=mode,
++        has_bias=has_bias,
++        kv_bound=kv_bound,
++        eps=eps,
++        has_key=has_key,
++        causal=causal,
++    )
++    nat_fn = harness.bind(
++        op,
++        args0,
++        slot=native_slot,
++        mode=mode,
++        has_bias=has_bias,
++        kv_bound=kv_bound,
++        eps=eps,
++        has_key=has_key,
++        causal=causal,
++    )
++    for _ in range(warmup):
++        if rst:
++            rst()
++        nat_fn()
++        if rst:
++            rst()
++        nt_fn()
++    torch.cuda.synchronize()
++    nat_samples, nt_samples = [], []
++    for _ in range(repeats):
++        for target_fn, bucket in ((nat_fn, nat_samples), (nt_fn, nt_samples)):
++            if rst:
++                rst()
++            if iters >= 10:
++                _queue_delay()
++            start = torch.cuda.Event(enable_timing=True)
++            end = torch.cuda.Event(enable_timing=True)
++            start.record()
++            for _ in range(iters):
++                target_fn()
++            end.record()
++            end.synchronize()
++            bucket.append(start.elapsed_time(end) * 1000.0 / iters)
++    nat_us = statistics.median(nat_samples)
++    nt_us = statistics.median(nt_samples)
++    speedup = nat_us / nt_us
++    assert speedup >= 1.0, (
++        f"{op} inverted: native={nat_us:.2f}us vs nt={nt_us:.2f}us ({speedup:.2f}x)"
++    )
++    return {
++        "max_err": round(max_err, 6),
++        "native_us": round(nat_us, 2),
++        "nt_us": round(nt_us, 2),
++        "speedup": round(speedup, 3),
++    }
++
++
++def test_conv_ab():
++    results = {}
++    cases = [
++        ("packed_10x3x14x14364_bias", (10, 3, 14, 14364), 1152, 14, True, 1),
++        ("square_10x3x448x448_bias", (10, 3, 448, 448), 1152, 14, True, 1),
++        ("single_1x3x448x448_plain", (1, 3, 448, 448), 1152, 14, False, 5),
++        ("oc1_2x3x112x112_bias", (2, 3, 112, 112), 1, 14, True, 20),
++        ("oc70_2x3x112x112_bias", (2, 3, 112, 112), 70, 14, True, 20),
++        ("oc129_2x3x112x112_bias", (2, 3, 112, 112), 129, 14, True, 20),
++    ]
++    for label, x_shape, oc, k, has_bias, iters in cases:
++        for dt_name, dtype in DTYPES:
++            def make_case(seed, xs=x_shape, c_out=oc, ks=k, hb=has_bias, dt=dtype):
++                torch.manual_seed(100 + seed)
++                x = torch.randn(xs, device="cuda", dtype=dt) * 0.25
++                w = torch.randn((c_out, xs[1], ks, ks), device="cuda", dtype=dt) * 0.1
++                b = torch.randn((c_out,), device="cuda", dtype=dt) * 0.1 if hb else None
++                ref = F.conv2d(
++                    x.float(), w.float(), b.float() if hb else None, stride=ks
++                ).to(dt)
++                out = torch.empty_like(ref)
++                args = [x, w, b, out] if hb else [x, w, out]
++                return args, out, ref
++
++            tol = 0.04 if dtype == torch.bfloat16 else 0.01
++            results[f"{label}_{dt_name}"] = run_dual_addr_ab(
++                "conv", make_case, tol=tol, iters=iters, has_bias=has_bias
++            )
++    return results
++
++
++def test_elementwise_ab():
++    results = {}
++    # Residual Add
++    for label, shape, iters in (
++        ("add_res_10260x1152", (10260, 1152), 20),
++        ("add_res_702x3584", (702, 3584), 50),
++    ):
++        for dt_name, dtype in DTYPES:
++            def make_case(seed, shp=shape, dt=dtype):
++                torch.manual_seed(200 + seed)
++                x = torch.randn(shp, device="cuda", dtype=dt) * 0.25
++                y = torch.randn(shp, device="cuda", dtype=dt) * 0.25
++                out = torch.empty_like(x)
++                return [x, y, out], out, x + y
++
++            results[f"{label}_{dt_name}"] = run_dual_addr_ab(
++                "add", make_case, tol=0.0, iters=iters
++            )
++
++    # Broadcast Add
++    for label, shape, iters in (
++        ("add_bc_10260x4304", (10260, 4304), 10),
++        ("add_bc_1026x4304", (1026, 4304), 30),
++        ("add_bc_1024x1152", (1024, 1152), 50),
++    ):
++        for dt_name, dtype in DTYPES:
++            def make_case(seed, shp=shape, dt=dtype):
++                torch.manual_seed(250 + seed)
++                x = torch.randn(shp, device="cuda", dtype=dt) * 0.25
++                b = torch.randn((shp[-1],), device="cuda", dtype=dt) * 0.25
++                out = torch.empty_like(x)
++                return [x, b, out], out, x + b
++
++            results[f"{label}_{dt_name}"] = run_dual_addr_ab(
++                "add", make_case, tol=0.0, iters=iters
++            )
++
++    # Gelu (none)
++    for label, shape, iters in (
++        ("gelu_10260x4304", (10260, 4304), 10),
++        ("gelu_1026x4304", (1026, 4304), 30),
++    ):
++        for dt_name, dtype in DTYPES:
++            def make_case(seed, shp=shape, dt=dtype):
++                torch.manual_seed(300 + seed)
++                x = torch.randn(shp, device="cuda", dtype=dt) * 0.5
++                out = torch.empty_like(x)
++                ref = F.gelu(x.float(), approximate="none").to(dt)
++                return [x, out], out, ref
++
++            tol = 0.016 if dtype == torch.bfloat16 else 0.004
++            results[f"{label}_{dt_name}"] = run_dual_addr_ab(
++                "gelu", make_case, tol=tol, iters=iters, mode="none"
++            )
++    # SiluAndMul (2D div16 Prefill, rows=32, 1024, 16384)
++    for label, shape, iters in (
++        ("silu_32x18944", (32, 37888), 30),
++        ("silu_1024x18944", (1024, 37888), 20),
++        ("silu_16384x18944", (16384, 37888), 5),
++    ):
++        for dt_name, dtype in DTYPES:
++            def make_case(seed, shp=shape, dt=dtype):
++                torch.manual_seed(350 + seed + shp[0])
++                x = torch.randn(shp, device="cuda", dtype=dt) * 0.5
++                half = shp[-1] // 2
++                out = torch.empty((shp[0], half), device="cuda", dtype=dt)
++                ref = (F.silu(x[:, :half].float()) * x[:, half:].float()).to(dt)
++                return [x, out], out, ref
++
++            tol = 0.016 if dtype == torch.bfloat16 else 0.004
++            results[f"{label}_{dt_name}"] = run_dual_addr_ab(
++                "silu_and_mul", make_case, tol=tol, iters=iters
++            )
++    return results
++
++
++
++def test_rms_and_rope_ab():
++    results = {}
++    # FusedAddRmsNorm (Decode rows=1, 2, 4, 8)
++    for rows in (1, 4, 8, 16, 1024):
++        for dt_name, dtype in DTYPES:
++            def make_case(seed, r=rows, dt=dtype):
++                torch.manual_seed(400 + seed + r)
++                src = torch.randn((1, r, 3584), device="cuda", dtype=dt) * 0.25
++                skip = torch.randn((1, r, 3584), device="cuda", dtype=dt) * 0.25
++                w = torch.randn((3584,), device="cuda", dtype=dt) * 0.25 + 1.0
++                work_x = src.clone()
++                work_res = skip.clone()
++                summed = (src.float() + skip.float()).to(dt)
++                ref = F.rms_norm(summed.float(), (3584,), w.float(), 1e-6).to(dt)
++                return (
++                    [work_x, work_res, w],
++                    work_x,
++                    ref,
++                    (work_x, work_res, src, skip, summed),
++                )
++
++            def reset_rms(ctx):
++                work_x, work_res, src, skip, _ = ctx
++                work_x.copy_(src)
++                work_res.copy_(skip)
++
++            def check_rms(ctx):
++                _, work_res, _, _, summed = ctx
++                res_err = float((work_res.float() - summed.float()).abs().max().item())
++                assert res_err == 0.0, f"in-place residual error {res_err} != 0"
++
++            tol = 0.016 if dtype == torch.bfloat16 else 0.004
++            results[f"rms_m{rows}_{dt_name}"] = run_dual_addr_ab(
++                "fused_add_rms_norm",
++                make_case,
++                tol=tol,
++                iters=50,
++                eps=1e-6,
++                reset_fn=reset_rms,
++                extra_check=check_rms,
++            )
++
++    # RotaryEmbedding (packed 28+4 adjacent Q+K + contiguous 32 Q-only, tokens=1,2,4)
++    for tokens in (1, 2, 4):
++        for packed_qk in (True, False):
++            tag = "packed28p4" if packed_qk else "contig32"
++            for dt_name, dtype in DTYPES:
++                def make_case(seed, t=tokens, pqk=packed_qk, dt=dtype):
++                    torch.manual_seed(500 + seed + t)
++                    pos = torch.randperm(t + 17, device="cuda", dtype=torch.int64)[:t]
++                    angles = torch.randn((t + 17, 64), device="cuda", dtype=torch.float32) * 0.5
++                    cache = torch.cat((angles.cos(), angles.sin()), dim=-1).to(dt)
++                    if pqk:
++                        orig = torch.randn((t, 36, 128), device="cuda", dtype=dt) * 0.25
++                        work = orig.clone()
++                        q = work[:, :28, :]
++                        k = work[:, 28:32, :]
++                        first, second = orig[:, :32, :].chunk(2, -1)
++                        cos, sin = cache[pos, None].float().chunk(2, -1)
++                        ref = torch.cat(
++                            (
++                                first.float() * cos - second.float() * sin,
++                                second.float() * cos + first.float() * sin,
++                            ),
++                            dim=-1,
++                        ).to(dt)
++                        return [pos, q, k, cache], work[:, :32, :], ref, (work, orig, True)
++                    orig = torch.randn((t, 32, 128), device="cuda", dtype=dt) * 0.25
++                    work = orig.clone()
++                    first, second = orig.chunk(2, -1)
++                    cos, sin = cache[pos, None].float().chunk(2, -1)
++                    ref = torch.cat(
++                        (
++                            first.float() * cos - second.float() * sin,
++                            second.float() * cos + first.float() * sin,
++                        ),
++                        dim=-1,
++                    ).to(dt)
++                    return [pos, work, cache], work, ref, (work, orig, False)
++
++                def reset_rope(ctx):
++                    work, orig, _ = ctx
++                    work.copy_(orig)
++
++                def check_rope(ctx):
++                    work, orig, pqk = ctx
++                    if pqk:
++                        v_err = float((work[:, 32:, :] - orig[:, 32:, :]).abs().max().item())
++                        assert v_err == 0.0, f"V-slice polluted: {v_err}"
++
++                tol = 0.008 if dtype == torch.bfloat16 else 0.004
++                results[f"rope_{tag}_m{tokens}_{dt_name}"] = run_dual_addr_ab(
++                    "rope",
++                    make_case,
++                    tol=tol,
++                    iters=50,
++                    has_key=packed_qk,
++                    reset_fn=reset_rope,
++                    extra_check=check_rope,
++                )
++    return results
++
++
++def test_paged_decode_ab():
++    results = {}
++    cases = [
++        ("b1_s1", [1], 64, 50),
++        ("b1_s64", [64], 64, 50),
++        ("b1_s512", [512], 512, 50),
++        ("b1_s1024", [1024], 1024, 50),
++        ("b1_s4096", [4096], 4096, 20),
++        ("b2_hetero_1_512", [1, 512], 512, 50),
++        ("b4_hetero_1_64_512_1024", [1, 64, 512, 1024], 1024, 30),
++        ("b16_s32", [32] * 16, 32, 30),
++        ("b16_s512", [512] * 16, 512, 20),
++        ("b16_s1024", [1024] * 16, 1024, 15),
++    ]
++    for label, seqlens_list, bound, iters in cases:
++        batch = len(seqlens_list)
++        max_len = max(seqlens_list)
++        pitch = (max_len + 255) // 256
++        num_blocks = max(64, batch * pitch + 8)
++        for dt_name, dtype in DTYPES:
++            def make_case(seed, sl=seqlens_list, b=batch, p=pitch, nb=num_blocks, dt=dtype):
++                torch.manual_seed(600 + seed + sum(sl))
++                q = torch.randn((b, 1, 28, 128), device="cuda", dtype=dt) * 0.25
++                k_cache = torch.randn((nb, 256, 4, 128), device="cuda", dtype=dt) * 0.25
++                v_cache = torch.randn((nb, 256, 4, 128), device="cuda", dtype=dt) * 0.25
++                perm = torch.randperm(nb, device="cuda", dtype=torch.int32)[: b * p]
++                block_table = perm.view(b, p).contiguous()
++                seqlens = torch.tensor(sl, device="cuda", dtype=torch.int32)
++                refs = []
++                for req in range(b):
++                    seq_l = sl[req]
++                    k_ref = (
++                        k_cache[block_table[req].long()]
++                        .reshape(-1, 4, 128)[:seq_l]
++                        .repeat_interleave(7, dim=1)
++                        .transpose(0, 1)
++                        .cpu()
++                        .float()
++                    )
++                    v_ref = (
++                        v_cache[block_table[req].long()]
++                        .reshape(-1, 4, 128)[:seq_l]
++                        .repeat_interleave(7, dim=1)
++                        .transpose(0, 1)
++                        .cpu()
++                        .float()
++                    )
++                    q_ref = q[req].transpose(0, 1).cpu().float()
++                    ref_i = (
++                        F.scaled_dot_product_attention(q_ref, k_ref, v_ref)
++                        .transpose(0, 1)
++                        .unsqueeze(0)
++                    )
++                    refs.append(ref_i)
++                ref = torch.cat(refs, dim=0).cuda().to(dt)
++                out = torch.empty_like(q)
++                return [q, k_cache, v_cache, seqlens, block_table, out], out, ref
++
++            tol = 0.005 if dtype == torch.bfloat16 else 0.003
++            results[f"paged_{label}_{dt_name}"] = run_dual_addr_ab(
++                "paged_decode",
++                make_case,
++                tol=tol,
++                native_slot=16,
++                iters=iters,
++                kv_bound=bound,
++                causal=True,
++            )
++    return results
++
++
++def test_guardrails_and_ablation():
++    checks = {}
++
++    # 1. CacheKey::AbsorbAlignment: warm up aligned slot 9 -> 2B-shifted falls back cleanly
++    x_ok = torch.randn((702, 3584), device="cuda", dtype=torch.bfloat16) * 0.25
++    y_ok = torch.randn((702, 3584), device="cuda", dtype=torch.bfloat16) * 0.25
++    out_ok = torch.empty_like(x_ok)
++    assert is_slot9(harness.bind("add", [x_ok, y_ok, out_ok], slot=-1, inspect=True)())
++    harness.bind("add", [x_ok, y_ok, out_ok], slot=-1)()
++    backing, x_shift = unaligned_view((702, 3584), torch.bfloat16, seed=99)
++    out_shift = torch.empty_like(x_ok)
++    rtti_shift = harness.bind("add", [x_shift, y_ok, out_shift], slot=-1, inspect=True)()
++    assert not is_slot9(rtti_shift), f"2B shifted tensor must not hit slot 9: {rtti_shift}"
++    harness.bind("add", [x_shift, y_ok, out_shift], slot=-1)()
++    torch.cuda.synchronize()
++    assert float((out_shift.float() - (x_shift + y_ok).float()).abs().max().item()) == 0.0
++    del backing
++    checks["absorb_alignment_add"] = True
++
++    # 2. Non-contiguous rejection
++    x_nc = torch.randn((3584, 702), device="cuda", dtype=torch.bfloat16).t()
++    assert not x_nc.is_contiguous()
++    assert rejected_by_slot9(harness.bind("add", [x_nc, y_ok, out_ok], slot=-1, inspect=True))
++    checks["non_contiguous_rejected"] = True
++
++    # 3. Gelu mode="tanh" fallback to slot 0
++    gx = torch.randn((1026, 4304), device="cuda", dtype=torch.bfloat16) * 0.25
++    gout = torch.empty_like(gx)
++    assert not is_slot9(
++        harness.bind("gelu", [gx, gout], slot=-1, inspect=True, mode="tanh")()
++    )
++    checks["gelu_tanh_fallback"] = True
++
++    # 4. FusedAddRmsNorm width=1152 fallback & SiluAndMul rows=16 / RoPE tokens=64 fallbacks
++    rx = torch.randn((1, 16, 1152), device="cuda", dtype=torch.bfloat16) * 0.25
++    rres = torch.randn((1, 16, 1152), device="cuda", dtype=torch.bfloat16) * 0.25
++    rw = torch.randn((1152,), device="cuda", dtype=torch.bfloat16) * 0.25
++    assert not is_slot9(
++        harness.bind("fused_add_rms_norm", [rx, rres, rw], slot=-1, inspect=True)()
++    )
++    sx_small = torch.randn((16, 37888), device="cuda", dtype=torch.bfloat16) * 0.25
++    sout_small = torch.empty((16, 18944), device="cuda", dtype=torch.bfloat16)
++    assert not is_slot9(
++        harness.bind("silu_and_mul", [sx_small, sout_small], slot=-1, inspect=True)()
++    )
++    _, sx_shift = unaligned_view((32, 37888), torch.bfloat16, seed=101)
++    sout_shift = torch.empty((32, 18944), device="cuda", dtype=torch.bfloat16)
++    assert not is_slot9(
++        harness.bind("silu_and_mul", [sx_shift, sout_shift], slot=-1, inspect=True)()
++    )
++    pos64 = torch.arange(16, device="cuda", dtype=torch.int64)
++    q64 = torch.randn((16, 32, 128), device="cuda", dtype=torch.bfloat16) * 0.25
++    cs64 = torch.randn((128, 128), device="cuda", dtype=torch.bfloat16) * 0.25
++    assert not is_slot9(
++        harness.bind("rope", [pos64, q64, cs64], slot=-1, inspect=True, has_key=False)()
++    )
++    checks["width_and_size_guardrails"] = True
++
++    # 5. Dense SigLIP vision FA penetrates slot 9 and lands on slot 16
++    qkv = torch.randn((2, 512, 48, 72), device="cuda", dtype=torch.bfloat16) * 0.25
++    q_vis = qkv[:, :, :16, :]
++    k_vis = qkv[:, :, 16:32, :]
++    v_vis = qkv[:, :, 32:, :]
++    out_vis = torch.empty((2, 512, 16, 72), device="cuda", dtype=torch.bfloat16)
++    vis_rtti = harness.bind(
++        "dense_vision_fa", [q_vis, k_vis, v_vis, out_vis], slot=-1, inspect=True
++    )()
++    assert not is_slot9(vis_rtti) and is_slot16(vis_rtti), (
++        f"SigLIP dense FA must fall through slot 9 to slot 16, got {vis_rtti}"
++    )
++    checks["dense_vision_fa_slot16"] = True
++
++    # 6. In-process INFINI_OPS_DISABLE_NINETOOTHED=1 dynamic toggle (ON -> OFF -> ON)
++    os.environ.pop("INFINI_OPS_DISABLE_NINETOOTHED", None)
++    assert is_slot9(harness.bind("add", [x_ok, y_ok, out_ok], slot=-1, inspect=True)())
++    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "1"
++    off_rtti = harness.bind("add", [x_ok, y_ok, out_ok], slot=-1, inspect=True)()
++    assert not is_slot9(off_rtti), f"Expected slot 0 when disabled, got {off_rtti}"
++    os.environ.pop("INFINI_OPS_DISABLE_NINETOOTHED", None)
++    assert is_slot9(harness.bind("add", [x_ok, y_ok, out_ok], slot=-1, inspect=True)())
++    checks["dynamic_ablation_toggle"] = True
++
++    return checks
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--json-out", type=Path, default=None)
++    args = parser.parse_args()
++
++    summary = {
++        "conv": test_conv_ab(),
++        "elementwise": test_elementwise_ab(),
++        "rms_and_rope": test_rms_and_rope_ab(),
++        "paged_decode": test_paged_decode_ab(),
++        "guardrails": test_guardrails_and_ablation(),
++    }
++    total_ab = sum(
++        len(summary[k]) for k in ("conv", "elementwise", "rms_and_rope", "paged_decode")
++    )
++    print(
++        f"[hygon-ops] ALL PASS: {total_ab}/{total_ab} BF16+FP16 A/B cases "
++        f"(0 inversions) + {len(summary['guardrails'])}/{len(summary['guardrails'])} guardrails"
++    )
++    if args.json_out:
++        args.json_out.parent.mkdir(parents=True, exist_ok=True)
++        args.json_out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
++
++
++if __name__ == "__main__":
++    main()

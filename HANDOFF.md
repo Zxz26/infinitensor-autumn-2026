@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
-> **最后更新**：2026-12-15（北京时间）
-> **当前状态**。六大平台（昇腾、天数智芯、沐曦、摩尔线程、NVIDIA、海光 BW1000）Stage 2B-2 均**已封板**（海光已通过主控最终交叉审计，见 §3.20）；已完成海光官方评分口径探路（8 测试点、B=1/B=16 Kineto 与 MMLU 摸底，见 §4）。
+> **最后更新**：2026-12-16（北京时间）
+> **当前状态**。六大平台 Stage 2B-2 均**已封板**；海光 BW1000 已完成基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）的**终版冲分与全量验收**：带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU **`|Δacc| = 0.1496 pp`**（远优于 `<= 1.0 pp`），详见 §4。
 
 ---
 
@@ -13,7 +13,7 @@
 | **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **已封板** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套、三仓终版补丁与主控最终交叉审计通过，见 §3.11 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | **已封板** | 7 个 slot-9 算子（含双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、3D 融合 RoPE、div16 向量化 Add/Gelu、Prefill SiluAndMul），64/128 tok Total **2.79× / 2.50×**，9 场景 **9/9 全胜**，见 §3.14 |
-| **海光（Hygon）** | `platforms/hygon/` | **已封板** | BW1000（`gfx936`），主控最终交叉审计通过；64/128 tok Total 加速 **1.40× / 1.28×**，泛化 **9/9** 改善，官方口径 8 点探路 **+7.9**（§3.20、§4） |
+| **海光（Hygon）** | `platforms/hygon/` | **官方终版已验收** | BW1000（`gfx936`），7 个 slot-9 算子（24 核），官方带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU `|Δacc|=0.1496 pp` PASS（§3.20、§4） |
 | **英伟达（NVIDIA）** | `platforms/nvidia/` | **已封板** | A100-PCIE-40GB，4 个 slot-9 算子与原生视觉 FA，64/128 tok Total **1.68× / 1.41×**，9 场景 Total 与 TPOT 均 **9/9 改善**，memcheck 与 4K/8K 补验通过，见 §3.17 |
 
 ---
@@ -728,13 +728,15 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 2. **赛题 1-1 正式评测待完成**。[赛题原文](<2026 秋季人工智能大赛【九齿方向】.pdf>)和[评分标准说明](赛题1-1：使用九齿（NineToothed）优化九源大模型推理框架（InfiniLM）推理性能评分标准说明.pdf)已换为 PDF。官方指定的 InfiniLM、InfiniOps 版本与工程基线不同，NineToothed 一致，详见 [CONTEXT.md §3.2](CONTEXT.md)。保留现有封板数据供工程验证，正式评测须先在指定版本上复验补丁。
    - 六个平台均须用 `test/bench/test_benchmark.py` 比较 MMLU 总准确率，优化版与基线绝对差不得超过 1 个百分点。每平台用 `examples/bench.py` 测试批量 `{1, 16}`、输入长度 `{32, 1024}`、输出长度 `{32, 1024}` 的 8 种组合，按 Prefill 与 Decode 吞吐量分别计分。
    - 评分标准第 4 页的分支命名表与示例有差异，第 5 页性能结果表右侧被截断。提交前请核对[官方原文](https://gxtctab8no8.feishu.cn/docx/VTYbdreADoqD0nx1lLFcRp15n3c?from=from_copylink)及最终 PR 截止时间。
-   - **海光官方评分口径探路（2026-12-15 完成）**：将 `InfiniOps` 切至 `c81cd471`、`InfiniLM` 切至 `aad7f151`（`NineToothed` 已为 `4295e9c7`），两份封板补丁均 **0 冲突**合入，`src/base/` 0 改动；复编后 `libinfiniops.so` 三方 SHA-256 仍与 §3.20 一致（`631a9320…`）。
-     * **8 测试点原始得分**（[hygon-bench8-probe.json](platforms/hygon/results/official-eval/hygon-bench8-probe.json)，`examples/bench.py --attn flash-attn --enable-paged-attn`，纯文本）：`B=1` 四点 `(32,32)/(32,1024)/(1024,32)/(1024,1024)` 分别为 **`+0.908 / +0.481 / +1.440 / +1.399`**，`B=16` 四点分别为 **`+0.656 / +0.622 / +1.082 / +1.344`**；Prefill 合计 `+0.409`、Decode 合计 `+7.522`，**8 点原始总分 `+7.9312`（展示 `+7.9`）**。
-     * **`B=1 / B=16` 逐核剖析**（[hygon-bench8-profile.json](platforms/hygon/results/official-eval/hygon-bench8-profile.json)）：纯文本 `B=16, I=1024` 下，① **`B=16` Decode 护栏漏接**：`FusedAddRmsNorm`（`rows<=8` 跳过，原生 `1.220 ms/步` 占 Decode 7.2%）与 `RotaryEmbedding`（`tokens<=4` 跳过，原生 `0.253 ms/步` 占 1.5%）均未触发，仅 Split-KV Paged Decode 生效（`3.003 → 1.708 ms/步`，1.76×）；② **纯文本 Prefill 新金矿**：`Native SiluAndMul` 占 `B=16, I=1024` Prefill **`117.446 ms`（12.7%，有效带宽仅 ~444 GB/s）**、`B=1, I=1024` 占 **`7.465 ms`（10.7%）**；`Native FusedAddRmsNorm` 占 `B=16, I=1024` Prefill **`48.935 ms`（5.3%）**；`FlashAttn (slot16) + ATen` 占 **`47.883 ms`（5.1%）**；`Native RotaryEmbedding` 占 `11.716 ms`（1.3%）；③ `B=1, I=32` Kineto GPU 耗时实际 `NT_ON` 更快（`17.144 → 16.645 ms`），单次墙钟 TTFT `-2.4%/-3.4%` 属 17 ms 短耗时主机抖动。
-     * **MMLU 摸底**（[hygon-mmlu-probe.json](platforms/hygon/results/official-eval/hygon-mmlu-probe.json)，`--enable-paged-attn --attn flash-attn`，离线缓存）：`abstract_algebra`、`college_computer_science`、`high_school_physics` 共 351 题，`NT_OFF` 与 `NT_ON` 均为 **`135/351 = 38.4615%`（`|Δacc| = 0.0000 pp`，远优于 `<= 1.0 pp` 红线）**；单轮全量 57 学科（14,042 题）外推耗时约 **29.6 min（OFF）/ 29.0 min（ON）**（超过 20 min 阈值，留待正式跑分阶段执行全量）。
+   - **海光官方评分口径终版验收（2026-12-16 完成，基于 `4295e9c7` / `c81cd471` / `aad7f151`）**：
+     * **B=16 与 Prefill 终版补强**（[hygon-task1-microbench.json](platforms/hygon/results/official-eval/hygon-task1-microbench.json) · [hygon-ops-regression-final.json](platforms/hygon/results/official-eval/hygon-ops-regression-final.json)）：新增 slot-9 128-bit 向量化 2D `div16` `SiluAndMul`（`BLOCK=4096, nw=8`，护栏 `rows>=32, hidden>=1024, hidden%16==0`，实测 BF16 `1.21×–1.69×` 误差 `0.0` / FP16 `1.25×–1.96×`）；`FusedAddRmsNorm` 切至 `nw=4` 并放宽为 `rows>=1`（`rows=1..16384` BF16 `1.41×–2.13×` / FP16 `1.49×–1.80×`）；`Split-KV Paged Decode` 零新增核优化 `B>=8` 时 `bound>512` 才切 `S16`；`RotaryEmbedding` 经零开销实测 `t=16` 为 `0.95×/0.81×` 故维持 `tokens<=4`。共 **7 个 slot-9 算子 / 24 核**，`libinfiniops.so` 三方 SHA-256 为 `cbcb0f13…`，`test_hygon_aot.py` **7/7 PASS**，`tests/hygon/run.sh` **74/74 A/B（0 倒挂）+ 6/6 护栏 PASS**。终版三仓补丁已归档至 `platforms/hygon/patches/official/`（`NineToothed` 980 行、`InfiniOps` 2,969 行、`InfiniLM` 41 行，`src/base/` 0 改动，`git apply --cached --check` 全通过）。
+     * **统一测试图显存核验**：在最重点 `B=16, I=1024, O=1024` 上，`radar_final.png`（10 切片）峰值显存 **`38.62 / 38.66 GiB`**（Base/Opt），中心裁剪单切片 [bench_image_448.png](scripts/common/bench_image_448.png)（`448×448`，SHA-256 `4a4afc74…`）为 **`37.77 GiB`**，纯文本为 **`28.50 GiB`**——证实额外 `~8.5 GiB` 来自上游 `MiniCPMV` 在 `--image` 长解码（`O=1024`）下的显存增长而非 10 切片视觉特征；两图均在 40 GiB 内（略超 34 GiB 预警线），A100-40GB 实测前需留意 O=1024 显存余量。
+     * **带图正式 8 测试点（`radar_final.png`，stock `aad7f151` + `NT_OFF` 真实原生基线 vs 终版，[hygon-bench8-image-final.json](platforms/hygon/results/official-eval/hygon-bench8-image-final.json)）**：全部 8 点 Prefill 加速 **+198.7%–+246.2%** 均触及 `+10.0` 上限（合计 **`+80.0`**），Decode 提升 **+9.5%–+15.5%**（合计 **`+9.3353`**）；8 点得分依次为 `10.953 / 11.021 / 10.988 / 11.044 / 11.547 / 11.236 / 11.198 / 11.348`，**总分 `+89.3353`（展示 `+89.3`）**。
+     * **纯文本 8 测试点对照（[hygon-bench8-text-final.json](platforms/hygon/results/official-eval/hygon-bench8-text-final.json)）**：由探路 `+7.9312` 跃升至 **`+13.5843`（展示 `+13.6`，+71%）**，全部 8 点 Prefill（合计 `+4.9628`）与 Decode（合计 `+8.6215`）均严格为正，点 7/8 分别达 **`+2.212 / +2.571`**（Prefill `+10.1% / +10.3%`，Decode `+12.1% / +15.4%`）。
+     * **全量 57 学科 MMLU 正式正确性验收（14,042 题，离线缓存，[hygon-mmlu-full57-final.json](platforms/hygon/results/official-eval/hygon-mmlu-full57-final.json)）**：Baseline **`8,300/14,042 = 59.1084%`**（`42.19 min`），优化版 **`8,279/14,042 = 58.9588%`**（`39.45 min`），**原始绝对差 `|Δacc| = 0.1496` 个百分点**（远优于 `<= 1.0 pp` 官方硬门槛，**PASS**）。
 3. **算力券余额与实例状态**：
    - 昇腾、沐曦、天数智芯、摩尔线程、NVIDIA 五平台均已完成封板归档并关机停表。
-   - 海光 BW1000 封板与官方口径探路产物均已回传并校验，`$W` 占用 `25 GiB`，可立即关机停表（实际关机状态待用户确认）。
+   - 海光 BW1000 官方终版全部补丁、8 点带图/纯文本结果与全量 57 学科 MMLU 已回传并 SHA-256 校验完毕，`$W` 占用 `25 GiB`，可立即关机停表（实际关机状态待用户确认）。
 
 ---
 
@@ -747,8 +749,8 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **NVIDIA A100 Stage 2B-2 全量封板完成**（§3.17）。三仓审计打磨、正式消融、泛化矩阵、双参考 Logits 和 Kineto 已归档。
 - [x] **NVIDIA A100 已封板**。主控最终交叉审计通过，完成硬件级 memcheck、极端边界与 4K/8K 补充验收（§3.17）。
 - [x] **海光 BW1000 Stage 2B-2 验收归档完成**（§3.20）。
-- [x] **海光 BW1000 已封板**。主控最终交叉审计通过（§3.20），并完成官方指定版本（`c81cd471`/`aad7f151`/`4295e9c7`）8 测试点探路（`+7.9312`）、`B=1/B=16` Kineto 瓶颈剖析与 3 学科 MMLU 摸底（`|Δacc| = 0.0000 pp`）（§4）。
-- [ ] **六平台官方口径冲分优化与合 PR**：基于海光探路定位的纯文本与 `B=16` 金矿（`SiluAndMul`、`FusedAddRmsNorm` 全尺寸/放宽至 `B=16`、`RoPE` 放宽、`Split-KV` 按批量调优等）制定多平台冲分方案并跑齐官方 8 点 + 全量 MMLU。
+- [x] **海光 BW1000 官方终版验收完成**（§3.20、§4）：基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）完成 `SiluAndMul`/`FusedAddRmsNorm`/`Split-KV` 冲分补强与 74/74 零倒挂回归，带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU **`|Δacc| = 0.1496 pp`** PASS，三仓官方补丁归档 `platforms/hygon/patches/official/`。
+- [ ] **其余 5 平台官方口径复验与冲分合 PR**：复用海光沉淀的官方 8 点（带图/纯文本）+ 全量 57 学科 MMLU 脚本与 `B=16`/Prefill 补强打法，完成其余 5 平台官方跑分并按规范提交关联 PR。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理已封板平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---

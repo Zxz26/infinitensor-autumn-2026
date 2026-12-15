@@ -85,32 +85,55 @@ def _run_one(
         cmd.extend(["--cache-dir", str(cache_dir)])
 
     t0 = time.perf_counter()
-    proc = subprocess.run(
+    proc = subprocess.Popen(
         cmd,
         cwd=str(infinilm_root),
         env=env,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
         text=True,
-        check=False,
+        bufsize=1,
     )
+    tail_lines = []
+    lat_val = None
+    tok_val = None
+    tps_val = None
+    done_count = 0
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        tail_lines.append(line)
+        if len(tail_lines) > 200:
+            tail_lines.pop(0)
+        if "Subject '" in line and "completed:" in line:
+            done_count += 1
+            print(f"    [{done_count:02d}] {line.strip()}", flush=True)
+        elif "Total Latency:" in line:
+            m = re.search(r"Total Latency:\s+([0-9.]+)\s+seconds", line)
+            if m:
+                lat_val = float(m.group(1))
+        elif "Total Tokens Processed:" in line:
+            m = re.search(r"Total Tokens Processed:\s+([0-9]+)\s+tokens", line)
+            if m:
+                tok_val = int(m.group(1))
+        elif "Overall Throughput:" in line:
+            m = re.search(r"Overall Throughput:\s+([0-9.]+)\s+tokens/s", line)
+            if m:
+                tps_val = float(m.group(1))
+    rc = proc.wait()
     wall_s = time.perf_counter() - t0
-    combined = proc.stdout + "\n" + proc.stderr
-    if proc.returncode != 0:
+    if rc != 0:
         raise RuntimeError(
-            f"test_benchmark.py failed (rc={proc.returncode}, disable_nt={disable_nt}):\n"
-            f"{combined[-2000:]}"
+            f"test_benchmark.py failed (rc={rc}, disable_nt={disable_nt}):\n"
+            + "".join(tail_lines[-60:])
         )
 
     subjects, overall = _parse_csv(csv_out)
-    lat_m = re.search(r"Total Latency:\s+([0-9.]+)\s+seconds", combined)
-    tok_m = re.search(r"Total Tokens Processed:\s+([0-9]+)\s+tokens", combined)
-    tps_m = re.search(r"Overall Throughput:\s+([0-9.]+)\s+tokens/s", combined)
     return {
         "disable_nt": disable_nt,
         "wall_seconds": round(wall_s, 3),
-        "eval_latency_seconds": float(lat_m.group(1)) if lat_m else None,
-        "total_tokens": int(tok_m.group(1)) if tok_m else None,
-        "throughput_tok_s": float(tps_m.group(1)) if tps_m else None,
+        "eval_latency_seconds": lat_val,
+        "total_tokens": tok_val,
+        "throughput_tok_s": tps_val,
         "overall": overall,
         "subjects": subjects,
     }
