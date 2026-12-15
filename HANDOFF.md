@@ -725,7 +725,9 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
-2. **赛题 1-1 评分标准已归档**。按[评分标准说明](赛题1-1：使用九齿（NineToothed）优化九源大模型推理框架（InfiniLM）推理性能评分标准说明.md)，六个平台均须比较 MMLU 总准确率，优化版与基线绝对差不得超过 1 个百分点。每平台用 `examples/bench.py` 测 8 个点的 Prefill 和 Decode 吞吐量。现有封板数据保留作工程验证。正式评测前需从[官方原文](https://gxtctab8no8.feishu.cn/docx/VTYbdreADoqD0nx1lLFcRp15n3c?from=from_copylink)核对本地 Markdown 未列出的版本组合、测试点配置及提交表格，并关注最终 PR 截止时间。
+2. **赛题 1-1 正式评测待完成**。[赛题原文](<2026 秋季人工智能大赛【九齿方向】.pdf>)和[评分标准说明](赛题1-1：使用九齿（NineToothed）优化九源大模型推理框架（InfiniLM）推理性能评分标准说明.pdf)已换为 PDF。官方指定的 InfiniLM、InfiniOps 版本与工程基线不同，NineToothed 一致，详见 [CONTEXT.md §3.2](CONTEXT.md)。保留现有封板数据供工程验证，正式评测须先在指定版本上复验补丁。
+   - 六个平台均须用 `test/bench/test_benchmark.py` 比较 MMLU 总准确率，优化版与基线绝对差不得超过 1 个百分点。每平台用 `examples/bench.py` 测试批量 `{1, 16}`、输入长度 `{32, 1024}`、输出长度 `{32, 1024}` 的 8 种组合，按 Prefill 与 Decode 吞吐量分别计分。
+   - 评分标准第 4 页的分支命名表与示例有差异，第 5 页性能结果表右侧被截断。提交前请核对[官方原文](https://gxtctab8no8.feishu.cn/docx/VTYbdreADoqD0nx1lLFcRp15n3c?from=from_copylink)及最终 PR 截止时间。
 3. **算力券余额与实例状态**：
    - 昇腾、沐曦、天数智芯、摩尔线程、NVIDIA 五平台均已完成封板归档并关机停表。
    - 海光 BW1000 终版已回传并校验，可立即关机停表。实际关机状态待用户确认。
