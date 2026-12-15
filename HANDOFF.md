@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-15（北京时间）
-> **当前状态**：昇腾 910B2、沐曦 C500、天数智芯 BI-V150、摩尔线程 MTT S4000 与 NVIDIA A100 均**已封板**；海光 BW1000（`gfx936`）已完成 **Stage 1 环境摸底、原生基线冻结、同卡 Logits 对齐、九齿 HIP AOT 纯 C++ 探针与逐核热点剖析**（§3.18），待制定 Stage 2 方案。
+> **当前状态**：昇腾 910B2、沐曦 C500、天数智芯 BI-V150、摩尔线程 MTT S4000 与 NVIDIA A100 均**已封板**；海光 BW1000（`gfx936`）已完成 **Stage 1 基线冻结**（§3.18）与 **Stage 2A 动态 HIP AOT 契约及 32 组金矿微基准标定**（§3.19），待主控签发 Stage 2B 三仓接入指令。
 
 ---
 
@@ -13,7 +13,7 @@
 | **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **已封板** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套、三仓终版补丁与主控最终交叉审计通过，见 §3.11 |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | **已封板** | 7 个 slot-9 算子（含双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、3D 融合 RoPE、div16 向量化 Add/Gelu、Prefill SiluAndMul），64/128 tok Total **2.79× / 2.50×**，9 场景 **9/9 全胜**，见 §3.14 |
-| **海光（Hygon）** | `platforms/hygon/` | **Stage 1 已冻结** | BW1000 64 GiB（`gfx936`, 80 CU, 峰值 `1843.2 GB/s`），64/128 tok Total `1979.78 / 3041.13 ms`、TTFT `755.41 / 755.62 ms`、TPOT `16.40 / 16.45 ms`，Logits 图文 `123/128` / 文本 `64/64`，纯 C++ HIP AOT 探针 `1027/1027` PASS，见 §3.18 |
+| **海光（Hygon）** | `platforms/hygon/` | **Stage 2A 完成** | BW1000 64 GiB（`gfx936`, Wave64），HIP AOT `8/8` 通过，Patch Conv **`430.7×`**、Split-KV Paged Decode **`8.90×–12.66×`**、Gelu **`3.04×`**、残差 Add **`2.92×`**、RoPE **`1.75×`**、Decode FusedAddRmsNorm **`1.56×`**、slot-16 视觉 FA **`10.48×`**，见 §3.18–3.19 |
 | **英伟达（NVIDIA）** | `platforms/nvidia/` | **已封板** | A100-PCIE-40GB，4 个 slot-9 算子与原生视觉 FA，64/128 tok Total **1.68× / 1.41×**，9 场景 Total 与 TPOT 均 **9/9 改善**，memcheck 与 4K/8K 补验通过，见 §3.17 |
 
 ---
@@ -632,13 +632,39 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **Decode 非投影 Top-8**（3 步均值，每步 GPU 核总和 `15.71 ms`，扣除 113 次 `rocBLAS/Tensile GEMM/GEMV` 均值 `12.37 ms/步`）：`FusedAddRmsNormKernel` **`1.281 ms`（56×）**、`Paged FlashAttention` **`0.896 ms`**（slot 16 `splitkv` + `combine` 各 28×）、`ATen BlockTable Expand` **`0.422 ms`**（链接版 64-token 展开的 84 次小核）、`RotaryEmbeddingKernel` `0.252 ms`、`ReshapeAndCacheFlashKernel` `0.161 ms`、`AddKernel` `0.155 ms`、`SiluAndMulKernel` `0.140 ms`、`Argmax` `0.014 ms`。
 - **同步与带宽**：四步 `hipStreamSynchronize` 计数为 **`24 / 10 / 10 / 10`**（Host 耗时 `0.057 / 0.016 / 0.015 / 0.015 ms`），Decode 无逐层流同步，8 B 非锁页 D2H `hipMemcpyAsync` 耗时 `4.58–4.71 ms`（与 GPU 执行重叠）。按 `14.138 GB/tok` 估算，纯 BLAS 有效带宽 **`1143.07 GB/s`（峰值 `62.02%`）**；端到端 64/128 档有效权重带宽 **`862.29 / 859.21 GB/s`（`46.78% / 46.62%`）**。
 
+### 3.19 海光 BW1000（`gfx936`）· Stage 2A 动态 HIP AOT 契约与高 ROI 金矿原型标定
+
+[一键复现入口](scripts/hygon/stage2a/run.sh)在 `$W` 下运行 `bash scripts/hygon/stage2a/run.sh`，全部原型归档至 [scripts/hygon/stage2a/](scripts/hygon/stage2a/)，[实测汇总](platforms/hygon/results/stage2a-proto-hygon.json) SHA-256 为 `904ab126a9b8b11b3b977a6abfa6b87da7ddc3724ff6000f794999fe8a075e4c`。六仓未作任何修改，安装件与 LM 打包件 `libinfiniops.so` 指纹与 §3.18 完全一致，`$W` 总占用 `23.63 GiB`（`<= 36 GiB`）。`_EXP_INPUT` 的 `or → if/elif` 适配与 `arange/program_id` 仅在原型进程内生效；HIP `.hsaco` 启动拆分为独立编译单元 `hip_launcher.cpp` 以规避 DTK `cuda_runtime.h` 与 `hip_runtime_api.h` 向量类型冲突。
+
+**动态 HIP AOT 契约（8/8 通过）**。Triton 3.1.0（`hip`, `gfx936`, `warp_size=64`, `BLOCK=256`）的 `ASTSource(fn, signature, constants=..., attrs=AttrsDescriptor(divisible_by_16=...))` 在 `dynamic` 与 `div16` 两版分别产出 `4,880 B` / `4,200 B` ELF64 AMDGPU `.hsaco`（`shared=0`），TTIR 精确命中 `3 / 6` 个 `tt.divisibility = 16`，LLIR 入口严格为 `9 / 6` 个运行时参数、**`0` 个隐藏 scratch 指针**。独立纯 C++ HIP 驱动（`-lamdhip64`，`ldd` 零 `libpython`/`libtorch`）在两组同时存活设备地址上验证 `1027/2053`（动态步长 `1/2`）与 `1040/2080`（特化步长 `1/0/1`）共 **`8/8` BF16 位级一致 + 尾后哨兵 `0xffff` 全完好**。
+
+**高 ROI 金矿微基准（32 组形状、287 组配置）**。BF16，HIP Event 3 预热 + 7 组中位数（小算子每对事件 50 次循环，循环前加短延迟排队）；加速比均对比同场海光生产 `libinfiniops.so`（slot 0 或 slot 16）。实查 AMDGCN 确认 `gfx936` 发射海光原生矩阵指令 **`v_mmac_f32_16x16x16_bf16`**（Patch Conv LDS 仅 `8,256 B << 64 KiB`）：
+
+| 金矿 / 算子与代表形状 | 最优配置 | 原生 → 九齿 (ms) | PyTorch (ms) | 加速比 | 最大绝对误差 | Stage 2B 取舍建议 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| **金矿 1** Patch Conv `10×3×14×14364`（打包） | `128×64×32 w8 s2` | `393.88 → 0.9146` | 0.7466 | **430.68×** | 0.02711 | **必接**（单算子省 ~380 ms） |
+| **金矿 1** Patch Conv `10×3×448×448` / `1×3×448×448` / `oc=70` | `128×64×32 w8 s3` / `64×64×32` | `392.58 / 40.24 / 1.64 → 1.017 / 0.139 / 0.054` | `0.427 / 0.088 / 0.072` | **385.9× / 288.6× / 30.6×** | `<=0.0156` | **必接**（6D 零拷贝 + 钳位偏置） |
+| **金矿 2** SigLIP FA `10×1026×16×72`（单层） | 九齿 `64×64 w4 s2` / **slot 16 密集 FA** | `6.206 → 12.071`（九齿） / **`0.592`（slot 16）** | 0.6270 | `0.51×` / **`10.48×`** | `0.00014 / 0.00034` | **InfiniLM 启用 slot 16 密集 FA**（27L `162.2 → 15.99 ms`） |
+| **金矿 3** 残差 `Add` `10260×1152` / `702×3584` / `1×3584` | `flat_2048_w8` / `flat_1024_w8` | `0.1625 / 0.0368 / 0.0038 → 0.0557 / 0.0145 / 0.0029` | `0.0566 / 0.0141 / 0.0036` | **2.92× / 2.53× / 1.29×** | 0 | **必接**（平齐 PyTorch） |
+| **金矿 3** 广播 `Add` `10260×4304` / `1024×1152` | `row_1024_w4` / `flat_2048_w4` | `0.7210 / 0.0227 → 0.5737 / 0.0241` | `0.3037 / 0.0119` | **1.26×** / `0.94×` | 0 | 大张量接入（Stage 2B 可优化向量化） |
+| **金矿 3** `Gelu (none)` `10260×4304` / `1026×4304` | `flat_2048_w4` | `0.5983 / 0.0615 → 0.1968 / 0.0233` | `0.1601 / 0.0206` | **3.04× / 2.63×** | 0 | **必接** |
+| **金矿 3** `LayerNorm` `64×3584` / `10260×1152` | `4096_w16` / `2048_w8` | `0.0193 / 0.1734 → 0.0111 / 0.2733` | `0.0095 / 0.1668` | **1.74×** / `0.63×` | `0.00049 / 0.00391` | 仅接 `3584` 维小行数，视觉 `1152` 保留原生 |
+| **金矿 3/4** `SiluAndMul` `702/64/4/1 × 18944` | `row_1024_w4/w8` | `0.1823 / 0.0191 / 0.0037 / 0.0031 → 0.2067..0.0041` | `0.2422..0.0066` | `0.75×–0.90×` | 0 | **保留原生 slot 0**（原生已快于 PyTorch） |
+| **金矿 4** `FusedAddRmsNorm` `1 / 4 / 702 × 3584` | `4096_w8` / `4096_w16` | `0.0182 / 0.0180 / 0.0405 → 0.0117 / 0.0135 / 0.0750` | `0.0665..0.1711` | **1.56× / 1.34×** / `0.54×` | `0`（残差 `0`） | **必接 Decode `m<=4`**（Prefill 保留原生） |
+| **金矿 4** `RotaryEmbedding` `B=1,2,4` (`28+4` & `32`) | `64_w1`（动态步长 `4608`） | `0.0078–0.0081 → 0.0046` | `0.1126–0.1208` | **1.69×–1.75×** | `0`（V 切片 `0`） | **必接**（单核 Q+K 融合全胜） |
+| **金矿 5** Split-KV Paged Decode `B=1, S=64/512/1024` | `s4_w2` / `s16_w2` | `0.1443 / 0.1471 / 0.1426 → 0.0114 / 0.0137 / 0.0160` | — | **12.66× / 10.71× / 8.90×** | `<=0.00031` | **头号 Decode 金矿，必接**（消除 ATen 页表展开 + 28×DtoD） |
+
+- **预计端到端收益**（基于 §3.18 基线 TTFT `755.41 ms`、TPOT `16.40 ms`、64/128 tok Total `1979.78 / 3041.13 ms`）：
+  - **TTFT**：纯九齿（Conv + Add + Gelu）预计省 `~401.8 ms` 降至 **`~353.6 ms`（2.14×）**；叠加上游链接版 slot 16 SigLIP 密集 FA（省 `~146.2 ms`）预计降至 **`~207.4 ms`（3.64×）**。
+  - **Decode TPOT**：仅按 Kineto GPU 核净省计（Split-KV Paged Decode `0.933 ms` + FusedAddRmsNorm `0.627 ms` + RoPE `0.123 ms` = **`1.682 ms/tok`**），TPOT 预计降至 **`~14.72 ms`（~68 tok/s，+11.4%）**；若计入消除 slot 16 PyTorch 分发与 28 次 DtoD 的主机开销，实测 Decode 收益有望进一步放大。64/128 tok 端到端总耗时预计分别降至 **`~1326 ms`（~1.49×）** 与 **`~2271 ms`（~1.34×）**。
+
 ## 4. 遗留问题与待确认项
 
 1. **上游视觉 Padding Mask（已知上游行为，非昇腾专属）**：`InfiniLM` 上游 `siglip_vision.cpp` 与 `resampler.cpp` 在混排不同长度图像切片时未构造 `tgt_sizes` 有效 key mask，padding 位置会参与 softmax。目前保持与上游一致；若后续跨平台发现混排精度问题，可在 `InfiniLM` 公共层统一修复并对比 PyTorch。
 2. **官方评判细则待发布**：最终 PR 截止时间、性能计分公式、官方基准输入集与容差阈值需关注官网更新。
 3. **算力券余额与实例状态**：
    - 昇腾、沐曦、天数智芯、摩尔线程、NVIDIA 五平台均已完成封板归档并关机停表。
-   - 海光 BW1000 已完成 Stage 1 冻结与热点剖析，产物已全量回传校验，可先关机停表等待主控审阅并制定 Stage 2 方案。
+   - 海光 BW1000 已完成 Stage 1 冻结与 Stage 2A 动态 HIP AOT 契约及 32 组金矿标定，产物已全量回传校验，可先关机停表等待主控审阅并签发 Stage 2B 三仓接入指令。
 
 ---
 
@@ -650,7 +676,7 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **摩尔线程 MTT S4000 已封板**：Stage 2B-2 四件套、终版补丁与主控最终交叉审计完成（§3.14）。
 - [x] **NVIDIA A100 Stage 2B-2 全量封板完成**（§3.17）。三仓审计打磨、正式消融、泛化矩阵、双参考 Logits 和 Kineto 已归档。
 - [x] **NVIDIA A100 已封板**。主控最终交叉审计通过，完成硬件级 memcheck、极端边界与 4K/8K 补充验收（§3.17）。
-- [x] **海光 BW1000 Stage 1 冻结基线与热点剖析完成**（§3.18）。待主控审阅并启动 Stage 2 九齿 HIP AOT 优化。
+- [x] **海光 BW1000 Stage 1 & Stage 2A 完成**（§3.18–3.19）。动态 HIP AOT 8/8 通过，32 组微基准标定完成（Patch Conv 430.7×、Split-KV Paged Decode 8.90×–12.66×、slot-16 视觉 FA 10.48×、Decode RMSNorm 1.56×、RoPE 1.75×），待主控签发 Stage 2B 三仓接入指令。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理已封板平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
@@ -664,4 +690,4 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **2026-12-08**：完成摩尔线程 MTT S4000 Stage 1 原生基线冻结（64/128 tok Total `10586.74 / 16002.29 ms`、TTFT `5242.30 / 5218.29 ms`、TPOT `81.34 / 83.22 ms`）与 Stage 2A `mtgpu` Triton 3.2 动态 AOT 契约验证（`unset CC` 纯 AOT + `en_wmma=True` 4× WMMA 加速 + 纯 C++ 8/8 通过）及五大金矿微基准（Split-KV Decode `13.23×–29.45×`、Patch Conv `286×`、Vision FA `3.67×`、Paged Prefill `10.15×`、Broadcast Add `3.56×`、Prefill SiluAndMul `2.94×`）。
 - **2026-12-09**：完成摩尔线程 MTT S4000 Stage 2B-1 PR 级三仓接入与 Stage 2B-2 审计打磨及全量封板四件套（7 个 slot-9 算子、74 组双 dtype 零倒挂回归 100% PASS、`test_moore_aot.py` 7/7 PASS）；64/128 tok 正式 5 轮实现 **Total 2.79× / 2.50×（TTFT 5.08× / 4.91×、Decode 2.01× / 2.06×）**，9 场景泛化矩阵 **9/9 Total & 9/9 TPOT 全胜**（最高 3.14×），双参考 Logits 达 `126/128` & `64/64`（vs PyTorch）与 `127/128` & `63/64`（vs NT_OFF）。
 - **2026-12-12 ~ 12-13**：完成 NVIDIA A100-PCIE-40GB 原生基线冻结、动态 AOT 标定、三仓接入与 Stage 2B-2 全量封板。主控最终交叉审计与补充验收通过（§3.15–3.17）。
-- **2026-12-15**：完成海光 BW1000（`gfx936`, 64 GiB, `DTK-26.04`）Stage 1 环境摸底、最小兼容基线冻结（64/128 tok Total `1979.78 / 3041.13 ms`、TTFT `755.41 / 755.62 ms`、TPOT `16.40 / 16.45 ms`）、同卡 Logits 对齐（图文 `123/128`、文本 `64/64`）、NineToothed Triton 3.1.0 `.hsaco` 纯 C++ HIP AOT 探针（`1027/1027` PASS, `0` 隐藏指针）及 Kineto 逐核热点剖析（§3.18）。
+- **2026-12-15**：完成海光 BW1000（`gfx936`, 64 GiB, `DTK-26.04`）Stage 1 基线冻结、Logits 对齐、Kineto 剖析（§3.18）及 Stage 2A 动态 HIP AOT 契约（8/8 PASS，`0` 隐藏指针）与 32 组金矿微基准标定（Patch Conv `430.68×`、Split-KV Paged Decode `8.90×–12.66×`、slot-16 密集视觉 FA `10.48×`、Gelu `3.04×`、残差 Add `2.92×`、RoPE `1.75×`、Decode FusedAddRmsNorm `1.56×`，§3.19）。
