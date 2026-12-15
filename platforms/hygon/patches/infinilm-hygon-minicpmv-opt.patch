@@ -1,0 +1,36 @@
+diff --git a/csrc/models/minicpmv/siglip_vision.cpp b/csrc/models/minicpmv/siglip_vision.cpp
+index 97b66f8f..637e5cfc 100644
+--- a/csrc/models/minicpmv/siglip_vision.cpp
++++ b/csrc/models/minicpmv/siglip_vision.cpp
+@@ -12,6 +12,7 @@
+ #include <memory>
+ 
+ #include <cmath>
++#include <cstdint>
+ #include <cstring>
+ #include <limits>
+ #include <stdexcept>
+@@ -217,7 +218,22 @@ infinilm::runtime::Tensor SiglipAttention::forward(infinilm::runtime::Runtime &r
+     auto k = qkv->narrow({{2, num_heads_, num_heads_}});
+     auto v = qkv->narrow({{2, num_heads_ * 2, num_heads_}});
+ 
+-    if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++    const bool use_flash = [&] {
++        if (runtime.device().type() != infini::ops::Device::Type::kHygon) {
++            return attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN;
++        }
++        static const bool has_flash_kv =
++            !infini::ops::FlashAttnWithKvcache::active_implementation_indices(
++                 runtime.device().type()).empty();
++        return has_flash_kv && !attention_mask && batch_size > 0 && seq_len >= 64 &&
++               head_dim_ > 0 && head_dim_ <= 256 && head_dim_ % 8 == 0 &&
++               (q->dtype() == infini::ops::DataType::kBFloat16 ||
++                q->dtype() == infini::ops::DataType::kFloat16) &&
++               reinterpret_cast<uintptr_t>(q->data()) % 16 == 0 &&
++               reinterpret_cast<uintptr_t>(k->data()) % 16 == 0 &&
++               reinterpret_cast<uintptr_t>(v->data()) % 16 == 0;
++    }();
++    if (use_flash) {
+         const infinilm::runtime::Tensor mha_query = q;
+         const infinilm::runtime::Tensor mha_key = k;
+         const infinilm::runtime::Tensor mha_value = v;
