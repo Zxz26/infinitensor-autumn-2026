@@ -1,0 +1,664 @@
+diff --git a/src/ninetoothed/backends/emitters/ssa.py b/src/ninetoothed/backends/emitters/ssa.py
+index 416ab37..cac6bc1 100644
+--- a/src/ninetoothed/backends/emitters/ssa.py
++++ b/src/ninetoothed/backends/emitters/ssa.py
+@@ -2232,6 +2232,13 @@ def _render_unchecked_scalar_expr(
+     name = opcode.split(".", 1)[1]
+ 
+     if opcode.startswith(("math.", "call.")):
++        if name in {"arange", "program_id"}:
++            # Triton requires literal/constexpr endpoints, even when the SSA
++            # value has already been named in the surrounding block.
++            args = tuple(target.literal(producer.attrs["value"])
++                         if (producer := ctx.operations.get(operand)) is not None
++                         and producer.opcode == "arith.constant" else arg
++                         for operand, arg in zip(op.operands, args))
+         if target.vector_value_semantics and "libdevice." in str(
+             op.attrs.get("callee", "")
+         ):
+diff --git a/src/ninetoothed/backends/emitters/triton.py b/src/ninetoothed/backends/emitters/triton.py
+index 5998619..6f0cc76 100644
+--- a/src/ninetoothed/backends/emitters/triton.py
++++ b/src/ninetoothed/backends/emitters/triton.py
+@@ -106,6 +106,8 @@ class TritonTarget(EmitterTarget):
+             else f"tl.{common.normalize_dtype(dtype)}"
+         )
+ 
++        if shape == "()":
++            return f"tl.cast({value}, {dtype_expr})"
+         return f"tl.broadcast_to(tl.cast({value}, {dtype_expr}), {shape})"
+ 
+     def literal(self, value: Any) -> str:
+@@ -258,6 +260,8 @@ class TritonTarget(EmitterTarget):
+             "ceil": "tl.ceil",
+             "cos": "tl.cos",
+             "cosh": "tl.cosh",
++            "arange": "tl.arange",
++            "program_id": "tl.program_id",
+             "erf": "tl.erf",
+             "exp": "tl.exp",
+             "exp2": "tl.exp2",
+diff --git a/src/ninetoothed/backends/materializers/metax_aot.hpp b/src/ninetoothed/backends/materializers/metax_aot.hpp
+new file mode 100644
+index 0000000..07f3fce
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/metax_aot.hpp
+@@ -0,0 +1,76 @@
++#pragma once
++
++#include <mcr/mc_runtime.h>
++
++#include <cstdint>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <stdexcept>
++#include <string>
++
++namespace ninetoothed::metax {
++
++struct View {
++  const void* data;
++  const int64_t* sizes;
++  const int64_t* strides;
++};
++
++inline void check(mcError_t status, const char* op) {
++  if (status != mcSuccess) {
++    throw std::runtime_error(std::string(op) + ": " + mcGetErrorString(status));
++  }
++}
++
++// One instance per generated kernel. Module lifetime follows the device context.
++class ModuleCache {
++ public:
++  void launch(const void* image, const char* symbol, uint64_t grid,
++              unsigned threads, unsigned shared, void* stream, void** args) {
++    if (grid == 0) {
++      return;
++    }
++    if (grid > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
++      throw std::overflow_error("grid exceeds MACA limit");
++    }
++
++    int device = 0;
++    check(mcGetDevice(&device), "mcGetDevice");
++
++    Entry* entry = nullptr;
++    {
++      std::lock_guard<std::mutex> guard(mutex_);
++      entry = &devices_[device];
++    }
++    std::call_once(entry->once, [&] {
++      // Serialize cold module loads across concurrent first-use threads.
++      static std::mutex load_mutex;
++      std::lock_guard<std::mutex> load_guard(load_mutex);
++      check(mcModuleLoadData(&entry->module, image), "mcModuleLoadData");
++      const mcError_t status =
++          mcModuleGetFunction(&entry->function, entry->module, symbol);
++      if (status != mcSuccess) {
++        (void)mcModuleUnload(entry->module);
++        check(status, "mcModuleGetFunction");
++      }
++    });
++
++    check(mcModuleLaunchKernel(entry->function, static_cast<unsigned>(grid), 1,
++                               1, threads, 1, 1, shared,
++                               static_cast<mcStream_t>(stream), args, nullptr),
++          symbol);
++  }
++
++ private:
++  struct Entry {
++    std::once_flag once;
++    mcModule_t module{};
++    mcFunction_t function{};
++  };
++
++  std::mutex mutex_;
++  std::map<int, Entry> devices_;
++};
++
++}  // namespace ninetoothed::metax
+diff --git a/src/ninetoothed/backends/materializers/metax_aot.py b/src/ninetoothed/backends/materializers/metax_aot.py
+new file mode 100644
+index 0000000..8248cd3
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/metax_aot.py
+@@ -0,0 +1,210 @@
++"""Export a lowered NineToothed Triton kernel for a native MetaX MACA caller."""
++
++from pathlib import Path
++import re
++
++from ninetoothed.compiler.runtime import import_python_module
++
++
++def _verify_maca_abi(compiled, runtime_count):
++    """Verify target metadata, zero scratch requirements, and LLIR arg count."""
++    info = compiled.metadata
++    if (
++        info.target.backend != "maca"
++        or info.target.warp_size != 64
++        or not compiled.asm.get("mcfatbin")
++    ):
++        raise ValueError(f"unsupported MACA target, got {info.target}")
++    if info.global_scratch_size or info.profile_scratch_size:
++        raise ValueError("MACA AOT requires zero global and profile scratch")
++
++    llir = compiled.asm.get("llir", "")
++    match = re.search(
++        rf"define\s+metaxgpu_kernel\s+void\s+@{re.escape(info.name)}\((.*)\)\s*(?:#\d+\s*)?\{{",
++        llir,
++    )
++    if match is None:
++        raise ValueError(f"missing MACA LLIR entry for {info.name}")
++    llir_args = [a.strip() for a in match.group(1).split(",") if a.strip()]
++    # Triton 3.6 MACA appends two scratch pointers (global_scratch, profile_scratch).
++    if len(llir_args) != runtime_count + 2:
++        raise ValueError(
++            f"unexpected MACA LLIR arg count for {info.name}: "
++            f"got {len(llir_args)}, expected {runtime_count + 2}"
++        )
++
++
++def _build_bindings(
++    kernel_fn,
++    meta,
++    *,
++    block,
++    const_strides,
++    aligned_inputs,
++    divisible_by,
++    constexpr_params,
++):
++    """Map lowered SSA inputs to Triton signatures, attributes, and C++ guards."""
++    declared_strides = dict(const_strides or {})
++    aligned_set = set(aligned_inputs)
++    multiples = dict(divisible_by or {})
++    fixed_layout = dict(constexpr_params or {})
++    constants = {}
++    checks = []
++    divisible_indices = set()
++    bindings = {}
++
++    for input_idx, value in enumerate(meta["ssa"]["inputs"]):
++        attrs = value["type"]["attrs"]
++        dtype = attrs["source_dtype"]
++        if attrs["source_ndim"]:
++            if input_idx in aligned_set:
++                aligned_set.remove(input_idx)
++                divisible_indices.add(kernel_fn.arg_names.index(value["name"]))
++                checks.append(
++                    f"  if (reinterpret_cast<uintptr_t>(views[{input_idx}].data) % 16 != 0) {{\n"
++                    f'    throw std::invalid_argument("unaligned input {input_idx}");\n'
++                    "  }"
++                )
++            bindings[value["name"]] = ("*" + dtype, f"&views[{input_idx}].data")
++        else:
++            bindings[value["name"]] = (dtype, f"views[{input_idx}].data")
++
++        for field_name, symbol_names in (
++            ("sizes", attrs["source_shape"]),
++            ("strides", attrs["source_strides"]),
++        ):
++            for axis, symbol in enumerate(symbol_names):
++                bindings[symbol] = ("i64", f"&views[{input_idx}].{field_name}[{axis}]")
++                key = (input_idx, field_name, axis)
++                if key in multiples:
++                    divisor = multiples.pop(key)
++                    if type(divisor) is not int or divisor != 16:
++                        raise ValueError("divisible_by currently supports divisor 16 only")
++                    if symbol in kernel_fn.arg_names:
++                        divisible_indices.add(kernel_fn.arg_names.index(symbol))
++                    checks.append(
++                        f"  if (views[{input_idx}].{field_name}[{axis}] % {divisor} != 0) {{\n"
++                        f'    throw std::invalid_argument("{field_name} alignment mismatch at '
++                        f'input {input_idx}, axis {axis}");\n'
++                        "  }"
++                    )
++                if key in fixed_layout:
++                    val = fixed_layout.pop(key)
++                    if type(val) is not int or val < 0:
++                        raise ValueError("constexpr_params values must be non-negative int")
++                    if symbol in kernel_fn.arg_names:
++                        constants[symbol] = val
++                    checks.append(
++                        f"  if (views[{input_idx}].{field_name}[{axis}] != {val}) {{\n"
++                        f'    throw std::invalid_argument("{field_name} mismatch at input '
++                        f'{input_idx}, axis {axis}");\n'
++                        "  }"
++                    )
++                if field_name == "strides" and (input_idx, axis) in declared_strides:
++                    stride = declared_strides.pop((input_idx, axis))
++                    if type(stride) is not int or stride not in (0, 1):
++                        raise ValueError("constant stride must be 0 or 1")
++                    if symbol in kernel_fn.arg_names:
++                        constants[symbol] = stride
++                    checks.append(
++                        f"  if (views[{input_idx}].strides[{axis}] != {stride}) {{\n"
++                        f'    throw std::invalid_argument("stride mismatch at input '
++                        f'{input_idx}, axis {axis}");\n'
++                        "  }"
++                    )
++
++    if declared_strides or aligned_set or multiples or fixed_layout:
++        raise ValueError("unknown input index or layout axis in AOT hints")
++    if "BLOCK" in kernel_fn.arg_names:
++        constants["BLOCK"] = block
++
++    return bindings, constants, divisible_indices, checks
++
++
++def export_metax(
++    artifact,
++    output_dir,
++    *,
++    block=256,
++    num_warps=4,
++    num_stages=None,
++    const_strides=None,
++    aligned_inputs=(),
++    divisible_by=None,
++    constexpr_params=None,
++):
++    """Compile a lowered NineToothed Triton artifact into a C++ .inc launcher."""
++    import triton
++    from triton.compiler import ASTSource
++
++    meta = artifact.metadata
++    name = meta["kernel_name"]
++    out_dir = Path(output_dir)
++    out_dir.mkdir(parents=True, exist_ok=True)
++    source = out_dir / f"{name}.py"
++    source.write_text(next(iter(artifact.sources.values())), encoding="utf-8")
++    kernel_fn = getattr(import_python_module(source), f"{name}_kernel")
++
++    bindings, constants, divisible_indices, checks = _build_bindings(
++        kernel_fn,
++        meta,
++        block=block,
++        const_strides=const_strides,
++        aligned_inputs=aligned_inputs,
++        divisible_by=divisible_by,
++        constexpr_params=constexpr_params,
++    )
++    signature = {
++        arg: "constexpr" if arg in constants else bindings[arg][0]
++        for arg in kernel_fn.arg_names
++    }
++    attrs = {
++        (idx,): [["tt.divisibility", 16]]
++        for idx in sorted(divisible_indices)
++        if kernel_fn.arg_names[idx] not in constants
++    }
++    options = {"num_warps": num_warps}
++    if num_stages is not None:
++        options["num_stages"] = num_stages
++
++    compiled = triton.compile(
++        ASTSource(kernel_fn, signature, constexprs=constants, attrs=attrs),
++        options=options,
++    )
++    runtime_args = [arg for arg in kernel_fn.arg_names if arg not in constants]
++    _verify_maca_abi(compiled, len(runtime_args))
++
++    image = compiled.asm["mcfatbin"]
++    info = compiled.metadata
++    arg_ptrs = [
++        f"const_cast<void*>(static_cast<const void*>({bindings[arg][1]}))"
++        for arg in runtime_args
++    ]
++    checks_block = ("\n".join(checks) + "\n") if checks else ""
++    args_joined = ",\n      ".join(arg_ptrs + ["&scratch", "&scratch"])
++    image_bytes = ",".join(str(b) for b in image)
++    threads = num_warps * info.target.warp_size
++
++    unit = (
++        f"\nvoid {name}(const View* views, uint64_t grid, void* stream) {{\n"
++        f"  alignas(16) static const unsigned char image[] = {{{image_bytes}}};\n"
++        f"{checks_block}"
++        f"  static ModuleCache cache;\n"
++        f"  void* scratch = nullptr;\n"
++        f"  void* args[] = {{\n"
++        f"      {args_joined},\n"
++        f"  }};\n"
++        f'  cache.launch(image, "{info.name}", grid, {threads}, '
++        f"{info.shared}, stream, args);\n"
++        f"}}\n"
++    )
++    (out_dir / f"{name}.inc").write_text(unit, encoding="utf-8")
++    return {
++        "entry": info.name,
++        "bytes": len(image),
++        "signature": signature,
++        "warps": num_warps,
++        "warp_size": info.target.warp_size,
++        "shared": info.shared,
++    }
+diff --git a/src/ninetoothed/frontend/python.py b/src/ninetoothed/frontend/python.py
+index 80c3f03..f3b3202 100644
+--- a/src/ninetoothed/frontend/python.py
++++ b/src/ninetoothed/frontend/python.py
+@@ -1176,6 +1176,39 @@ class _ApplicationSSABuilder:
+ 
+         name = _call_leaf_name(node.func)
+ 
++        if (
++            name == "arange"
++            and len(node.args) == 2
++            and not node.keywords
++            and all(
++                isinstance(arg, ast.Constant) and type(arg.value) is int
++                for arg in node.args
++            )
++        ):
++            operands = tuple(
++                self._lower_expr(arg, operations, env).name for arg in node.args
++            )
++            extent = node.args[1].value - node.args[0].value
++            return self._emit(
++                operations,
++                "call.arange",
++                operands=operands,
++                attrs={"callee": _unparse(node.func), "extent": extent},
++                result_type=ssa.Type(
++                    kind="tensor", shape=(str(extent),), dtype="int32"
++                ),
++            )
++
++        if name == "program_id" and len(node.args) == 1 and not node.keywords:
++            axis = self._lower_expr(node.args[0], operations, env)
++            return self._emit(
++                operations,
++                "call.program_id",
++                operands=(axis.name,),
++                attrs={"callee": _unparse(node.func)},
++                result_type=ssa.Type(kind="scalar", dtype="int32"),
++            )
++
+         if name == "cast":
+             if len(node.args) != 2 or node.keywords:
+                 raise _lowering_error(
+diff --git a/src/ninetoothed/ir/operations.py b/src/ninetoothed/ir/operations.py
+index 1bc99c9..efbfcb2 100644
+--- a/src/ninetoothed/ir/operations.py
++++ b/src/ninetoothed/ir/operations.py
+@@ -148,7 +148,13 @@ def verify_operation_types(
+     }
+     expected = None
+ 
+-    if code == "dtype.constant":
++    if code == "call.arange":
++        expected = ssa.Type(
++            kind="tensor", shape=(str(operation.attrs["extent"]),), dtype="int32"
++        )
++    elif code == "call.program_id":
++        expected = ssa.Type(kind="scalar", dtype="int32")
++    elif code == "dtype.constant":
+         from ninetoothed.dtype import normalize_dtype
+ 
+         value = operation.attrs.get("value")
+diff --git a/tests/test_metax_aot.py b/tests/test_metax_aot.py
+new file mode 100644
+index 0000000..d53b820
+--- /dev/null
++++ b/tests/test_metax_aot.py
+@@ -0,0 +1,257 @@
++"""Pure C++ MACA AOT contract and concurrency tests for MetaX C500."""
++
++import os
++from pathlib import Path
++import subprocess
++
++import pytest
++
++import ninetoothed as nt
++
++
++def _add_layout(x, y, out):
++    block = 256
++    return x.tile((block,)), y.tile((block,)), out.tile((block,))
++
++
++def _add_app(x, y, out):
++    out = x + y
++
++
++def _compile_and_run_cpp(tmp_path, cpp_source, extra_flags=()):
++    maca = os.environ["MACA_PATH"]
++    from ninetoothed.backends.materializers import metax_aot
++
++    src_path = tmp_path / "main.cpp"
++    exe_path = tmp_path / "test_bin"
++    src_path.write_text(cpp_source, encoding="utf-8")
++    subprocess.run(
++        [
++            "c++",
++            "-std=c++17",
++            "-O2",
++            "-pthread",
++            "-DNDEBUG",
++            *extra_flags,
++            f"-I{Path(metax_aot.__file__).parent}",
++            f"-I{tmp_path}",
++            f"-I{maca}/include",
++            f"-I{maca}/include/mcr",
++            str(src_path),
++            f"-L{maca}/lib",
++            "-lmcruntime",
++            "-o",
++            str(exe_path),
++        ],
++        check=True,
++    )
++    deps = subprocess.check_output(["ldd", str(exe_path)], text=True).lower()
++    assert "libpython" not in deps and "libtorch" not in deps
++    subprocess.run([str(exe_path)], check=True, timeout=30)
++
++
++def _require_maca():
++    if not os.environ.get("MACA_PATH"):
++        pytest.skip("MACA toolchain required")
++    import triton
++
++    if triton.runtime.driver.active.get_current_target().backend != "maca":
++        pytest.skip("MACA device required")
++
++
++@pytest.mark.parametrize("y_stride", [None, 0, 1])
++def test_metax_dynamic_and_specialized_aot(tmp_path, y_stride):
++    _require_maca()
++    from ninetoothed.backends.materializers import metax_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="dynamic_add",
++        max_num_configs=1,
++    )
++    specialized = y_stride is not None
++    info = metax_aot.export_metax(
++        artifact,
++        tmp_path,
++        const_strides={(1, 0): y_stride} if specialized else None,
++        aligned_inputs=(0,) if specialized else (),
++        divisible_by={(0, "sizes", 0): 16} if specialized else None,
++    )
++    assert info["warp_size"] == 64
++    assert all(
++        dtype == "i64"
++        for name, dtype in info["signature"].items()
++        if "_size_" in name
++    )
++    expected_constexpr = int("BLOCK" in info["signature"]) + int(specialized)
++    assert list(info["signature"].values()).count("constexpr") == expected_constexpr
++
++    cpp = r"""
++#include "metax_aot.hpp"
++#include <future>
++#include <stdexcept>
++#include <vector>
++
++namespace ninetoothed::metax {
++#include "dynamic_add.inc"
++}
++
++using namespace ninetoothed::metax;
++
++void run_trial(int64_t n, int64_t step) {
++  check(mcSetDevice(0), "mcSetDevice");
++  mcStream_t stream = nullptr;
++  check(mcStreamCreate(&stream), "mcStreamCreate");
++  std::vector<uint16_t> host_in(n * step, 0x3f80);
++  std::vector<uint16_t> host_out(n * step, 0);
++  const size_t bytes = host_in.size() * sizeof(uint16_t);
++  void* dev_in = nullptr;
++  void* dev_out = nullptr;
++  check(mcMalloc(&dev_in, bytes), "mcMalloc in");
++  check(mcMalloc(&dev_out, bytes), "mcMalloc out");
++  if (SPECIALIZED) {
++    host_in[0] = 0x4000;
++  }
++  check(mcMemcpy(dev_in, host_in.data(), bytes, mcMemcpyHostToDevice), "H2D");
++  check(mcMemset(dev_out, 0, bytes), "mcMemset");
++
++  const int64_t y_step = SPECIALIZED ? Y_STRIDE : step;
++  const View args[] = {
++      {dev_in, &n, &step},
++      {dev_in, &n, &y_step},
++      {dev_out, &n, &step},
++  };
++  dynamic_add(args, (n + 255) / 256, stream);
++  check(mcStreamSynchronize(stream), "mcStreamSynchronize");
++  check(mcMemcpy(host_out.data(), dev_out, bytes, mcMemcpyDeviceToHost), "D2H");
++
++  for (size_t i = 0; i < host_out.size(); ++i) {
++    uint16_t expected = 0;
++    if (i % static_cast<size_t>(step) == 0) {
++      if (!SPECIALIZED) {
++        expected = 0x4000;
++      } else if (i == 0) {
++        expected = 0x4080;
++      } else {
++        expected = (Y_STRIDE == 0) ? 0x4040 : 0x4000;
++      }
++    }
++    if (host_out[i] != expected) {
++      throw std::runtime_error("value mismatch");
++    }
++  }
++  check(mcFree(dev_in), "mcFree in");
++  check(mcFree(dev_out), "mcFree out");
++  check(mcStreamDestroy(stream), "mcStreamDestroy");
++}
++
++int main() {
++  const int64_t n1 = SPECIALIZED ? 1040 : 1027;
++  const int64_t n2 = SPECIALIZED ? 256 : 257;
++  auto worker = std::async(std::launch::async, run_trial, n1, 2);
++  run_trial(n2, 1);
++  worker.get();
++  run_trial(n1, 2);
++  return 0;
++}
++"""
++    _compile_and_run_cpp(
++        tmp_path,
++        cpp,
++        extra_flags=(
++            f"-DSPECIALIZED={int(specialized)}",
++            f"-DY_STRIDE={y_stride or 0}",
++        ),
++    )
++
++
++def test_metax_contract_rejection(tmp_path):
++    _require_maca()
++    from ninetoothed.backends.materializers import metax_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="checked_add",
++        max_num_configs=1,
++    )
++    metax_aot.export_metax(
++        artifact,
++        tmp_path,
++        const_strides={(0, 0): 1},
++        aligned_inputs=(0,),
++        divisible_by={(0, "sizes", 0): 16},
++    )
++
++    cpp = r"""
++#include "metax_aot.hpp"
++#include <stdexcept>
++
++namespace ninetoothed::metax {
++#include "checked_add.inc"
++}
++
++using namespace ninetoothed::metax;
++
++int main() {
++  int64_t n_ok = 32, n_bad = 30, st_ok = 1, st_bad = 2;
++  alignas(16) uint16_t buf[64]{};
++  auto expect_throw = [](auto fn) {
++    bool threw = false;
++    try {
++      fn();
++    } catch (const std::invalid_argument&) {
++      threw = true;
++    }
++    if (!threw) {
++      throw std::runtime_error("expected invalid_argument");
++    }
++  };
++
++  expect_throw([&] {
++    const View args[] = {{buf + 1, &n_ok, &st_ok}, {buf, &n_ok, &st_ok}, {buf, &n_ok, &st_ok}};
++    checked_add(args, 1, nullptr);
++  });
++  expect_throw([&] {
++    const View args[] = {{buf, &n_bad, &st_ok}, {buf, &n_bad, &st_ok}, {buf, &n_bad, &st_ok}};
++    checked_add(args, 1, nullptr);
++  });
++  expect_throw([&] {
++    const View args[] = {{buf, &n_ok, &st_bad}, {buf, &n_ok, &st_ok}, {buf, &n_ok, &st_ok}};
++    checked_add(args, 1, nullptr);
++  });
++  return 0;
++}
++"""
++    _compile_and_run_cpp(tmp_path, cpp)
++
++
++def test_metax_invalid_hints_rejected(tmp_path):
++    _require_maca()
++    from ninetoothed.backends.materializers import metax_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        _add_layout,
++        _add_app,
++        specs,
++        backend="triton",
++        kernel_name="bad_hints",
++        max_num_configs=1,
++    )
++    with pytest.raises(ValueError):
++        metax_aot.export_metax(artifact, tmp_path, const_strides={(0, 0): 2})
++    with pytest.raises(ValueError):
++        metax_aot.export_metax(artifact, tmp_path, divisible_by={(0, "sizes", 0): 8})
++    with pytest.raises(ValueError):
++        metax_aot.export_metax(artifact, tmp_path, aligned_inputs=(9,))

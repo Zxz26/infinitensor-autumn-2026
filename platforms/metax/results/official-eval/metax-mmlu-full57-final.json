@@ -1,0 +1,861 @@
+{
+  "platform": "metax-c500-xcore1000",
+  "maca_version": "3.8.4.9",
+  "tp": 1,
+  "benchmark": "mmlu",
+  "split": "test",
+  "subject_arg": "all",
+  "enable_paged_attn": true,
+  "attn": "flash-attn",
+  "execution_mode": "single-card sequential (GPU1: NT_OFF then NT_ON)",
+  "libinfiniops_sha256": "2f2a4a21429c8ac0222ba28f8ce8cea5bf0e8631319d9d24956168296d8d9dfc",
+  "official_commits": {
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b",
+    "InfiniOps": "c81cd47117ca87bc7675c18117bb43eb25301670",
+    "InfiniLM": "aad7f15105ac2da588065dec4876ffcf8e84da3f"
+  },
+  "nt_off": {
+    "disable_nt": true,
+    "tp": 1,
+    "gpu": "1",
+    "wall_seconds": 2417.494,
+    "eval_latency_seconds": 2383.19,
+    "total_tokens": 2245566,
+    "throughput_tok_s": 942.25,
+    "overall": {
+      "subject": "Overall",
+      "correct": 8307,
+      "total": 14042,
+      "accuracy_csv": 0.5916,
+      "accuracy_raw": 0.5915823956701325
+    },
+    "subjects": [
+      {
+        "subject": "abstract_algebra",
+        "correct": 35,
+        "total": 100,
+        "accuracy_csv": 0.35,
+        "accuracy_raw": 0.35
+      },
+      {
+        "subject": "anatomy",
+        "correct": 66,
+        "total": 135,
+        "accuracy_csv": 0.4889,
+        "accuracy_raw": 0.4888888888888889
+      },
+      {
+        "subject": "astronomy",
+        "correct": 94,
+        "total": 152,
+        "accuracy_csv": 0.6184,
+        "accuracy_raw": 0.618421052631579
+      },
+      {
+        "subject": "business_ethics",
+        "correct": 69,
+        "total": 100,
+        "accuracy_csv": 0.69,
+        "accuracy_raw": 0.69
+      },
+      {
+        "subject": "clinical_knowledge",
+        "correct": 165,
+        "total": 265,
+        "accuracy_csv": 0.6226,
+        "accuracy_raw": 0.6226415094339622
+      },
+      {
+        "subject": "college_biology",
+        "correct": 104,
+        "total": 144,
+        "accuracy_csv": 0.7222,
+        "accuracy_raw": 0.7222222222222222
+      },
+      {
+        "subject": "college_chemistry",
+        "correct": 36,
+        "total": 100,
+        "accuracy_csv": 0.36,
+        "accuracy_raw": 0.36
+      },
+      {
+        "subject": "college_computer_science",
+        "correct": 44,
+        "total": 100,
+        "accuracy_csv": 0.44,
+        "accuracy_raw": 0.44
+      },
+      {
+        "subject": "college_mathematics",
+        "correct": 32,
+        "total": 100,
+        "accuracy_csv": 0.32,
+        "accuracy_raw": 0.32
+      },
+      {
+        "subject": "college_medicine",
+        "correct": 106,
+        "total": 173,
+        "accuracy_csv": 0.6127,
+        "accuracy_raw": 0.6127167630057804
+      },
+      {
+        "subject": "college_physics",
+        "correct": 35,
+        "total": 102,
+        "accuracy_csv": 0.3431,
+        "accuracy_raw": 0.3431372549019608
+      },
+      {
+        "subject": "computer_security",
+        "correct": 79,
+        "total": 100,
+        "accuracy_csv": 0.79,
+        "accuracy_raw": 0.79
+      },
+      {
+        "subject": "conceptual_physics",
+        "correct": 133,
+        "total": 235,
+        "accuracy_csv": 0.566,
+        "accuracy_raw": 0.5659574468085107
+      },
+      {
+        "subject": "econometrics",
+        "correct": 52,
+        "total": 114,
+        "accuracy_csv": 0.4561,
+        "accuracy_raw": 0.45614035087719296
+      },
+      {
+        "subject": "electrical_engineering",
+        "correct": 77,
+        "total": 145,
+        "accuracy_csv": 0.531,
+        "accuracy_raw": 0.5310344827586206
+      },
+      {
+        "subject": "elementary_mathematics",
+        "correct": 131,
+        "total": 378,
+        "accuracy_csv": 0.3466,
+        "accuracy_raw": 0.34656084656084657
+      },
+      {
+        "subject": "formal_logic",
+        "correct": 54,
+        "total": 126,
+        "accuracy_csv": 0.4286,
+        "accuracy_raw": 0.42857142857142855
+      },
+      {
+        "subject": "global_facts",
+        "correct": 23,
+        "total": 100,
+        "accuracy_csv": 0.23,
+        "accuracy_raw": 0.23
+      },
+      {
+        "subject": "high_school_biology",
+        "correct": 230,
+        "total": 310,
+        "accuracy_csv": 0.7419,
+        "accuracy_raw": 0.7419354838709677
+      },
+      {
+        "subject": "high_school_chemistry",
+        "correct": 99,
+        "total": 203,
+        "accuracy_csv": 0.4877,
+        "accuracy_raw": 0.4876847290640394
+      },
+      {
+        "subject": "high_school_computer_science",
+        "correct": 72,
+        "total": 100,
+        "accuracy_csv": 0.72,
+        "accuracy_raw": 0.72
+      },
+      {
+        "subject": "high_school_european_history",
+        "correct": 126,
+        "total": 165,
+        "accuracy_csv": 0.7636,
+        "accuracy_raw": 0.7636363636363637
+      },
+      {
+        "subject": "high_school_geography",
+        "correct": 162,
+        "total": 198,
+        "accuracy_csv": 0.8182,
+        "accuracy_raw": 0.8181818181818182
+      },
+      {
+        "subject": "high_school_government_and_politics",
+        "correct": 168,
+        "total": 193,
+        "accuracy_csv": 0.8705,
+        "accuracy_raw": 0.8704663212435233
+      },
+      {
+        "subject": "high_school_macroeconomics",
+        "correct": 259,
+        "total": 390,
+        "accuracy_csv": 0.6641,
+        "accuracy_raw": 0.6641025641025641
+      },
+      {
+        "subject": "high_school_mathematics",
+        "correct": 57,
+        "total": 270,
+        "accuracy_csv": 0.2111,
+        "accuracy_raw": 0.2111111111111111
+      },
+      {
+        "subject": "high_school_microeconomics",
+        "correct": 169,
+        "total": 238,
+        "accuracy_csv": 0.7101,
+        "accuracy_raw": 0.7100840336134454
+      },
+      {
+        "subject": "high_school_physics",
+        "correct": 58,
+        "total": 151,
+        "accuracy_csv": 0.3841,
+        "accuracy_raw": 0.3841059602649007
+      },
+      {
+        "subject": "high_school_psychology",
+        "correct": 447,
+        "total": 545,
+        "accuracy_csv": 0.8202,
+        "accuracy_raw": 0.8201834862385321
+      },
+      {
+        "subject": "high_school_statistics",
+        "correct": 95,
+        "total": 216,
+        "accuracy_csv": 0.4398,
+        "accuracy_raw": 0.4398148148148148
+      },
+      {
+        "subject": "high_school_us_history",
+        "correct": 158,
+        "total": 204,
+        "accuracy_csv": 0.7745,
+        "accuracy_raw": 0.7745098039215687
+      },
+      {
+        "subject": "high_school_world_history",
+        "correct": 199,
+        "total": 237,
+        "accuracy_csv": 0.8397,
+        "accuracy_raw": 0.8396624472573839
+      },
+      {
+        "subject": "human_aging",
+        "correct": 148,
+        "total": 223,
+        "accuracy_csv": 0.6637,
+        "accuracy_raw": 0.6636771300448431
+      },
+      {
+        "subject": "human_sexuality",
+        "correct": 93,
+        "total": 131,
+        "accuracy_csv": 0.7099,
+        "accuracy_raw": 0.7099236641221374
+      },
+      {
+        "subject": "international_law",
+        "correct": 94,
+        "total": 121,
+        "accuracy_csv": 0.7769,
+        "accuracy_raw": 0.7768595041322314
+      },
+      {
+        "subject": "jurisprudence",
+        "correct": 77,
+        "total": 108,
+        "accuracy_csv": 0.713,
+        "accuracy_raw": 0.7129629629629629
+      },
+      {
+        "subject": "logical_fallacies",
+        "correct": 114,
+        "total": 163,
+        "accuracy_csv": 0.6994,
+        "accuracy_raw": 0.6993865030674846
+      },
+      {
+        "subject": "machine_learning",
+        "correct": 48,
+        "total": 112,
+        "accuracy_csv": 0.4286,
+        "accuracy_raw": 0.42857142857142855
+      },
+      {
+        "subject": "management",
+        "correct": 76,
+        "total": 103,
+        "accuracy_csv": 0.7379,
+        "accuracy_raw": 0.7378640776699029
+      },
+      {
+        "subject": "marketing",
+        "correct": 199,
+        "total": 234,
+        "accuracy_csv": 0.8504,
+        "accuracy_raw": 0.8504273504273504
+      },
+      {
+        "subject": "medical_genetics",
+        "correct": 71,
+        "total": 100,
+        "accuracy_csv": 0.71,
+        "accuracy_raw": 0.71
+      },
+      {
+        "subject": "miscellaneous",
+        "correct": 623,
+        "total": 783,
+        "accuracy_csv": 0.7957,
+        "accuracy_raw": 0.7956577266922095
+      },
+      {
+        "subject": "moral_disputes",
+        "correct": 221,
+        "total": 346,
+        "accuracy_csv": 0.6387,
+        "accuracy_raw": 0.638728323699422
+      },
+      {
+        "subject": "moral_scenarios",
+        "correct": 226,
+        "total": 895,
+        "accuracy_csv": 0.2525,
+        "accuracy_raw": 0.25251396648044694
+      },
+      {
+        "subject": "nutrition",
+        "correct": 205,
+        "total": 306,
+        "accuracy_csv": 0.6699,
+        "accuracy_raw": 0.6699346405228758
+      },
+      {
+        "subject": "philosophy",
+        "correct": 215,
+        "total": 311,
+        "accuracy_csv": 0.6913,
+        "accuracy_raw": 0.6913183279742765
+      },
+      {
+        "subject": "prehistory",
+        "correct": 229,
+        "total": 324,
+        "accuracy_csv": 0.7068,
+        "accuracy_raw": 0.7067901234567902
+      },
+      {
+        "subject": "professional_accounting",
+        "correct": 121,
+        "total": 282,
+        "accuracy_csv": 0.4291,
+        "accuracy_raw": 0.42907801418439717
+      },
+      {
+        "subject": "professional_law",
+        "correct": 706,
+        "total": 1534,
+        "accuracy_csv": 0.4602,
+        "accuracy_raw": 0.4602346805736636
+      },
+      {
+        "subject": "professional_medicine",
+        "correct": 149,
+        "total": 272,
+        "accuracy_csv": 0.5478,
+        "accuracy_raw": 0.5477941176470589
+      },
+      {
+        "subject": "professional_psychology",
+        "correct": 379,
+        "total": 612,
+        "accuracy_csv": 0.6193,
+        "accuracy_raw": 0.619281045751634
+      },
+      {
+        "subject": "public_relations",
+        "correct": 62,
+        "total": 110,
+        "accuracy_csv": 0.5636,
+        "accuracy_raw": 0.5636363636363636
+      },
+      {
+        "subject": "security_studies",
+        "correct": 162,
+        "total": 245,
+        "accuracy_csv": 0.6612,
+        "accuracy_raw": 0.6612244897959184
+      },
+      {
+        "subject": "sociology",
+        "correct": 161,
+        "total": 201,
+        "accuracy_csv": 0.801,
+        "accuracy_raw": 0.8009950248756219
+      },
+      {
+        "subject": "us_foreign_policy",
+        "correct": 78,
+        "total": 100,
+        "accuracy_csv": 0.78,
+        "accuracy_raw": 0.78
+      },
+      {
+        "subject": "virology",
+        "correct": 80,
+        "total": 166,
+        "accuracy_csv": 0.4819,
+        "accuracy_raw": 0.4819277108433735
+      },
+      {
+        "subject": "world_religions",
+        "correct": 136,
+        "total": 171,
+        "accuracy_csv": 0.7953,
+        "accuracy_raw": 0.7953216374269005
+      }
+    ]
+  },
+  "nt_on": {
+    "disable_nt": false,
+    "tp": 1,
+    "gpu": "1",
+    "wall_seconds": 1956.529,
+    "eval_latency_seconds": 1923.37,
+    "total_tokens": 2244247,
+    "throughput_tok_s": 1166.83,
+    "overall": {
+      "subject": "Overall",
+      "correct": 8290,
+      "total": 14042,
+      "accuracy_csv": 0.5904,
+      "accuracy_raw": 0.5903717419171058
+    },
+    "subjects": [
+      {
+        "subject": "abstract_algebra",
+        "correct": 35,
+        "total": 100,
+        "accuracy_csv": 0.35,
+        "accuracy_raw": 0.35
+      },
+      {
+        "subject": "anatomy",
+        "correct": 65,
+        "total": 135,
+        "accuracy_csv": 0.4815,
+        "accuracy_raw": 0.48148148148148145
+      },
+      {
+        "subject": "astronomy",
+        "correct": 94,
+        "total": 152,
+        "accuracy_csv": 0.6184,
+        "accuracy_raw": 0.618421052631579
+      },
+      {
+        "subject": "business_ethics",
+        "correct": 68,
+        "total": 100,
+        "accuracy_csv": 0.68,
+        "accuracy_raw": 0.68
+      },
+      {
+        "subject": "clinical_knowledge",
+        "correct": 164,
+        "total": 265,
+        "accuracy_csv": 0.6189,
+        "accuracy_raw": 0.6188679245283019
+      },
+      {
+        "subject": "college_biology",
+        "correct": 103,
+        "total": 144,
+        "accuracy_csv": 0.7153,
+        "accuracy_raw": 0.7152777777777778
+      },
+      {
+        "subject": "college_chemistry",
+        "correct": 36,
+        "total": 100,
+        "accuracy_csv": 0.36,
+        "accuracy_raw": 0.36
+      },
+      {
+        "subject": "college_computer_science",
+        "correct": 43,
+        "total": 100,
+        "accuracy_csv": 0.43,
+        "accuracy_raw": 0.43
+      },
+      {
+        "subject": "college_mathematics",
+        "correct": 33,
+        "total": 100,
+        "accuracy_csv": 0.33,
+        "accuracy_raw": 0.33
+      },
+      {
+        "subject": "college_medicine",
+        "correct": 105,
+        "total": 173,
+        "accuracy_csv": 0.6069,
+        "accuracy_raw": 0.6069364161849711
+      },
+      {
+        "subject": "college_physics",
+        "correct": 32,
+        "total": 102,
+        "accuracy_csv": 0.3137,
+        "accuracy_raw": 0.3137254901960784
+      },
+      {
+        "subject": "computer_security",
+        "correct": 80,
+        "total": 100,
+        "accuracy_csv": 0.8,
+        "accuracy_raw": 0.8
+      },
+      {
+        "subject": "conceptual_physics",
+        "correct": 132,
+        "total": 235,
+        "accuracy_csv": 0.5617,
+        "accuracy_raw": 0.5617021276595745
+      },
+      {
+        "subject": "econometrics",
+        "correct": 55,
+        "total": 114,
+        "accuracy_csv": 0.4825,
+        "accuracy_raw": 0.4824561403508772
+      },
+      {
+        "subject": "electrical_engineering",
+        "correct": 78,
+        "total": 145,
+        "accuracy_csv": 0.5379,
+        "accuracy_raw": 0.5379310344827586
+      },
+      {
+        "subject": "elementary_mathematics",
+        "correct": 133,
+        "total": 378,
+        "accuracy_csv": 0.3519,
+        "accuracy_raw": 0.35185185185185186
+      },
+      {
+        "subject": "formal_logic",
+        "correct": 53,
+        "total": 126,
+        "accuracy_csv": 0.4206,
+        "accuracy_raw": 0.42063492063492064
+      },
+      {
+        "subject": "global_facts",
+        "correct": 22,
+        "total": 100,
+        "accuracy_csv": 0.22,
+        "accuracy_raw": 0.22
+      },
+      {
+        "subject": "high_school_biology",
+        "correct": 232,
+        "total": 310,
+        "accuracy_csv": 0.7484,
+        "accuracy_raw": 0.7483870967741936
+      },
+      {
+        "subject": "high_school_chemistry",
+        "correct": 96,
+        "total": 203,
+        "accuracy_csv": 0.4729,
+        "accuracy_raw": 0.4729064039408867
+      },
+      {
+        "subject": "high_school_computer_science",
+        "correct": 71,
+        "total": 100,
+        "accuracy_csv": 0.71,
+        "accuracy_raw": 0.71
+      },
+      {
+        "subject": "high_school_european_history",
+        "correct": 124,
+        "total": 165,
+        "accuracy_csv": 0.7515,
+        "accuracy_raw": 0.7515151515151515
+      },
+      {
+        "subject": "high_school_geography",
+        "correct": 160,
+        "total": 198,
+        "accuracy_csv": 0.8081,
+        "accuracy_raw": 0.8080808080808081
+      },
+      {
+        "subject": "high_school_government_and_politics",
+        "correct": 168,
+        "total": 193,
+        "accuracy_csv": 0.8705,
+        "accuracy_raw": 0.8704663212435233
+      },
+      {
+        "subject": "high_school_macroeconomics",
+        "correct": 256,
+        "total": 390,
+        "accuracy_csv": 0.6564,
+        "accuracy_raw": 0.6564102564102564
+      },
+      {
+        "subject": "high_school_mathematics",
+        "correct": 60,
+        "total": 270,
+        "accuracy_csv": 0.2222,
+        "accuracy_raw": 0.2222222222222222
+      },
+      {
+        "subject": "high_school_microeconomics",
+        "correct": 168,
+        "total": 238,
+        "accuracy_csv": 0.7059,
+        "accuracy_raw": 0.7058823529411765
+      },
+      {
+        "subject": "high_school_physics",
+        "correct": 59,
+        "total": 151,
+        "accuracy_csv": 0.3907,
+        "accuracy_raw": 0.39072847682119205
+      },
+      {
+        "subject": "high_school_psychology",
+        "correct": 446,
+        "total": 545,
+        "accuracy_csv": 0.8183,
+        "accuracy_raw": 0.818348623853211
+      },
+      {
+        "subject": "high_school_statistics",
+        "correct": 92,
+        "total": 216,
+        "accuracy_csv": 0.4259,
+        "accuracy_raw": 0.42592592592592593
+      },
+      {
+        "subject": "high_school_us_history",
+        "correct": 158,
+        "total": 204,
+        "accuracy_csv": 0.7745,
+        "accuracy_raw": 0.7745098039215687
+      },
+      {
+        "subject": "high_school_world_history",
+        "correct": 199,
+        "total": 237,
+        "accuracy_csv": 0.8397,
+        "accuracy_raw": 0.8396624472573839
+      },
+      {
+        "subject": "human_aging",
+        "correct": 148,
+        "total": 223,
+        "accuracy_csv": 0.6637,
+        "accuracy_raw": 0.6636771300448431
+      },
+      {
+        "subject": "human_sexuality",
+        "correct": 94,
+        "total": 131,
+        "accuracy_csv": 0.7176,
+        "accuracy_raw": 0.7175572519083969
+      },
+      {
+        "subject": "international_law",
+        "correct": 93,
+        "total": 121,
+        "accuracy_csv": 0.7686,
+        "accuracy_raw": 0.768595041322314
+      },
+      {
+        "subject": "jurisprudence",
+        "correct": 80,
+        "total": 108,
+        "accuracy_csv": 0.7407,
+        "accuracy_raw": 0.7407407407407407
+      },
+      {
+        "subject": "logical_fallacies",
+        "correct": 113,
+        "total": 163,
+        "accuracy_csv": 0.6933,
+        "accuracy_raw": 0.6932515337423313
+      },
+      {
+        "subject": "machine_learning",
+        "correct": 50,
+        "total": 112,
+        "accuracy_csv": 0.4464,
+        "accuracy_raw": 0.44642857142857145
+      },
+      {
+        "subject": "management",
+        "correct": 77,
+        "total": 103,
+        "accuracy_csv": 0.7476,
+        "accuracy_raw": 0.7475728155339806
+      },
+      {
+        "subject": "marketing",
+        "correct": 198,
+        "total": 234,
+        "accuracy_csv": 0.8462,
+        "accuracy_raw": 0.8461538461538461
+      },
+      {
+        "subject": "medical_genetics",
+        "correct": 72,
+        "total": 100,
+        "accuracy_csv": 0.72,
+        "accuracy_raw": 0.72
+      },
+      {
+        "subject": "miscellaneous",
+        "correct": 623,
+        "total": 783,
+        "accuracy_csv": 0.7957,
+        "accuracy_raw": 0.7956577266922095
+      },
+      {
+        "subject": "moral_disputes",
+        "correct": 217,
+        "total": 346,
+        "accuracy_csv": 0.6272,
+        "accuracy_raw": 0.6271676300578035
+      },
+      {
+        "subject": "moral_scenarios",
+        "correct": 227,
+        "total": 895,
+        "accuracy_csv": 0.2536,
+        "accuracy_raw": 0.2536312849162011
+      },
+      {
+        "subject": "nutrition",
+        "correct": 205,
+        "total": 306,
+        "accuracy_csv": 0.6699,
+        "accuracy_raw": 0.6699346405228758
+      },
+      {
+        "subject": "philosophy",
+        "correct": 213,
+        "total": 311,
+        "accuracy_csv": 0.6849,
+        "accuracy_raw": 0.684887459807074
+      },
+      {
+        "subject": "prehistory",
+        "correct": 229,
+        "total": 324,
+        "accuracy_csv": 0.7068,
+        "accuracy_raw": 0.7067901234567902
+      },
+      {
+        "subject": "professional_accounting",
+        "correct": 120,
+        "total": 282,
+        "accuracy_csv": 0.4255,
+        "accuracy_raw": 0.425531914893617
+      },
+      {
+        "subject": "professional_law",
+        "correct": 701,
+        "total": 1534,
+        "accuracy_csv": 0.457,
+        "accuracy_raw": 0.45697522816166886
+      },
+      {
+        "subject": "professional_medicine",
+        "correct": 150,
+        "total": 272,
+        "accuracy_csv": 0.5515,
+        "accuracy_raw": 0.5514705882352942
+      },
+      {
+        "subject": "professional_psychology",
+        "correct": 381,
+        "total": 612,
+        "accuracy_csv": 0.6225,
+        "accuracy_raw": 0.6225490196078431
+      },
+      {
+        "subject": "public_relations",
+        "correct": 63,
+        "total": 110,
+        "accuracy_csv": 0.5727,
+        "accuracy_raw": 0.5727272727272728
+      },
+      {
+        "subject": "security_studies",
+        "correct": 161,
+        "total": 245,
+        "accuracy_csv": 0.6571,
+        "accuracy_raw": 0.6571428571428571
+      },
+      {
+        "subject": "sociology",
+        "correct": 160,
+        "total": 201,
+        "accuracy_csv": 0.796,
+        "accuracy_raw": 0.7960199004975125
+      },
+      {
+        "subject": "us_foreign_policy",
+        "correct": 77,
+        "total": 100,
+        "accuracy_csv": 0.77,
+        "accuracy_raw": 0.77
+      },
+      {
+        "subject": "virology",
+        "correct": 82,
+        "total": 166,
+        "accuracy_csv": 0.494,
+        "accuracy_raw": 0.4939759036144578
+      },
+      {
+        "subject": "world_religions",
+        "correct": 136,
+        "total": 171,
+        "accuracy_csv": 0.7953,
+        "accuracy_raw": 0.7953216374269005
+      }
+    ]
+  },
+  "comparison": {
+    "accuracy_off_raw": 0.5915823956701325,
+    "accuracy_on_raw": 0.5903717419171058,
+    "accuracy_off_pct": 59.15823956701325,
+    "accuracy_on_pct": 59.037174191710584,
+    "delta_pct_points_signed": -0.1210653753026647,
+    "abs_delta_pct_points": 0.1210653753026647,
+    "official_threshold_pct_points": 1.0,
+    "pass_official_threshold": true
+  }
+}

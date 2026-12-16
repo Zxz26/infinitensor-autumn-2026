@@ -1,0 +1,2482 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bf0cb2f4..c579e677 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -421,8 +421,8 @@ if(_gpu_backend_count GREATER 1)
+     message(FATAL_ERROR "`WITH_NVIDIA`, `WITH_ILUVATAR`, `WITH_HYGON`, `WITH_THEAD`, `WITH_METAX`, `WITH_MARS`, `WITH_MOORE`, and `WITH_ASCEND` are mutually exclusive. Build one GPU backend at a time.")
+ endif()
+ 
+-if(WITH_NINETOOTHED AND NOT WITH_NVIDIA)
+-    message(FATAL_ERROR "`WITH_NINETOOTHED` currently requires `WITH_NVIDIA=ON` because NineToothed AOT uses `caller=\"cuda\"`.")
++if(WITH_NINETOOTHED AND NOT (WITH_NVIDIA OR WITH_METAX))
++    message(FATAL_ERROR "`WITH_NINETOOTHED` requires WITH_NVIDIA or WITH_METAX.")
+ endif()
+ 
+ if(WITH_NINETOOTHED)
+diff --git a/scripts/generate_wrappers.py b/scripts/generate_wrappers.py
+index dc9f7bb8..3a469643 100644
+--- a/scripts/generate_wrappers.py
++++ b/scripts/generate_wrappers.py
+@@ -1839,6 +1839,14 @@ def _to_include_path(path):
+ 
+ 
+ def _matches_scan_dir(impl_path, scan_dirs):
++    nt_root = _SRC_DIR / "ninetoothed"
++    if impl_path.is_relative_to(nt_root):
++        if "ninetoothed" not in scan_dirs:
++            return False
++        rel = impl_path.relative_to(nt_root)
++        active_devices = scan_dirs - {"linked", "ninetoothed", "torch", "triton"}
++        return bool(rel.parts) and rel.parts[0] in active_devices
++
+     linked_root = _SRC_DIR / "linked"
+     try:
+         linked_path = impl_path.relative_to(linked_root)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2765ab70..b493b585 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -210,24 +210,37 @@ if(WITH_NINETOOTHED)
+     message(STATUS "NineToothed codegen Python: ${_ninetoothed_python}")
+ 
+     set(_ninetoothed_output_dir "${CMAKE_CURRENT_BINARY_DIR}/ninetoothed")
+-    set(_ninetoothed_generator_args
+-        "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
+-        --output-dir "${_ninetoothed_output_dir}")
++    if(WITH_METAX)
++        set(_metax_codegen "${PROJECT_SOURCE_DIR}/src/ninetoothed/metax")
++        set(INFINI_OPS_NINETOOTHED_INCLUDE_DIRS "${_ninetoothed_output_dir}")
++        set(INFINI_OPS_NINETOOTHED_SOURCES "${_ninetoothed_output_dir}/metax_kernels.cpp")
++        add_custom_target(metax_ninetoothed_codegen
++            COMMAND "${_ninetoothed_python}" "${_metax_codegen}/build.py" "${_ninetoothed_output_dir}"
++            BYPRODUCTS "${INFINI_OPS_NINETOOTHED_SOURCES}" "${_ninetoothed_output_dir}/metax_kernels.hpp"
++                       "${_ninetoothed_output_dir}/metax_aot.hpp"
++            VERBATIM)
++        add_dependencies(infiniops metax_ninetoothed_codegen)
++    else()
++        set(_ninetoothed_generator_args
++            "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
++            --output-dir "${_ninetoothed_output_dir}")
+ 
+-    execute_process(
+-        COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
+-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+-        RESULT_VARIABLE _ninetoothed_generation_result
+-    )
++        execute_process(
++            COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
++            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
++            RESULT_VARIABLE _ninetoothed_generation_result
++        )
+ 
+-    if(NOT _ninetoothed_generation_result EQUAL 0)
+-        message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
+-    endif()
++        if(NOT _ninetoothed_generation_result EQUAL 0)
++            message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
++        endif()
+ 
+-    include("${_ninetoothed_output_dir}/manifest.cmake")
++        include("${_ninetoothed_output_dir}/manifest.cmake")
++    endif()
+     target_include_directories(infiniops PRIVATE
+         ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
+     target_sources(infiniops PRIVATE ${INFINI_OPS_NINETOOTHED_SOURCES})
++    target_compile_definitions(infiniops PRIVATE WITH_NINETOOTHED=1)
+ endif()
+ 
+ if(WITH_TRITON OR GENERATE_PYTHON_BINDINGS)
+diff --git a/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.cc b/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.cc
+index 2bb09415..32ca75de 100644
+--- a/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.cc
++++ b/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.cc
+@@ -15,25 +15,7 @@ std::vector<at::Tensor> mha_varlen_fwd(
+     float dropout_p, float softmax_scale, bool zero_tensors, bool causal,
+     int window_size_left, int window_size_right, float softcap,
+     bool return_softmax, std::optional<at::Generator> generator,
+-    std::optional<at::Tensor>& flash_attn_mars_ext);
+-
+-inline std::vector<at::Tensor> mha_varlen_fwd(
+-    at::Tensor& q, const at::Tensor& k, const at::Tensor& v,
+-    std::optional<at::Tensor>& out, const at::Tensor& cu_seqlens_q,
+-    const at::Tensor& cu_seqlens_k, std::optional<at::Tensor>& seqused_k,
+-    std::optional<const at::Tensor>& leftpad_k,
+-    std::optional<at::Tensor>& block_table,
+-    std::optional<at::Tensor>& alibi_slopes, int max_seqlen_q, int max_seqlen_k,
+-    float dropout_p, float softmax_scale, bool zero_tensors, bool causal,
+-    int window_size_left, int window_size_right, float softcap,
+-    bool return_softmax, std::optional<at::Generator> generator,
+-    std::optional<at::Tensor>& flash_attn_mars_ext, bool return_max_logit) {
+-  return mha_varlen_fwd(q, k, v, out, cu_seqlens_q, cu_seqlens_k, seqused_k,
+-                        leftpad_k, block_table, alibi_slopes, max_seqlen_q,
+-                        max_seqlen_k, dropout_p, softmax_scale, zero_tensors,
+-                        causal, window_size_left, window_size_right, softcap,
+-                        return_softmax, generator, flash_attn_mars_ext);
+-}
++    std::optional<at::Tensor>& flash_attn_mars_ext, bool return_max_logit);
+ 
+ namespace infini::ops::linked::torch::metax {
+ 
+diff --git a/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.yaml b/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.yaml
+index c692e1ab..874420dc 100644
+--- a/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.yaml
++++ b/src/linked/torch/metax/ops/flash_attn_varlen_func/flash_attn.yaml
+@@ -1,4 +1,4 @@
+ library: flash_attn
+ required_symbols:
+   - >-
+-    mha_varlen_fwd(at::Tensor&, at::Tensor const&, at::Tensor const&, std::optional<at::Tensor>&, at::Tensor const&, at::Tensor const&, std::optional<at::Tensor>&, std::optional<at::Tensor const>&, std::optional<at::Tensor>&, std::optional<at::Tensor>&, int, int, float, float, bool, bool, int, int, float, bool, std::optional<at::Generator>, std::optional<at::Tensor>&)
++    mha_varlen_fwd(at::Tensor&, at::Tensor const&, at::Tensor const&, std::optional<at::Tensor>&, at::Tensor const&, at::Tensor const&, std::optional<at::Tensor>&, std::optional<at::Tensor const>&, std::optional<at::Tensor>&, std::optional<at::Tensor>&, int, int, float, float, bool, bool, int, int, float, bool, std::optional<at::Generator>, std::optional<at::Tensor>&, bool)
+diff --git a/src/ninetoothed/metax/add.h b/src/ninetoothed/metax/add.h
+new file mode 100644
+index 00000000..f5550133
+--- /dev/null
++++ b/src/ninetoothed/metax/add.h
+@@ -0,0 +1,61 @@
++#pragma once
++
++#include "base/add.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Add, Device::Type::kMetax, 9> : public Add {
++ public:
++  using Add::Add;
++  using Add::operator();
++
++  static bool supports(Tensor x, Tensor y, double alpha, Tensor out) {
++    using namespace metax_nt;
++    if (alpha != 1.0 || x.ndim() == 0 || x.shape() != out.shape() ||
++        !is_compatible(x, y) || !is_compatible(x, out) || !is_aligned_16(x) ||
++        !is_aligned_16(y) || !is_aligned_16(out)) {
++      return false;
++    }
++
++    const int64_t total = count(x);
++    if (total < 3584 || total > 2147475456) {
++      return false;
++    }
++    const int64_t width = dim(x, -1);
++    if (x.shape() == y.shape()) {
++      return width % 16 == 0;
++    }
++    return is_row_broadcast(x, y) && width % 16 == 0 && width >= 1152;
++  }
++
++  static bool supports(Tensor x, Tensor y, Tensor out) {
++    return supports(x, y, 1.0, out);
++  }
++
++  void operator()(Tensor x, Tensor y, double, Tensor out) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    if (x.shape() == y.shape()) {
++      const int64_t total = count(x);
++      launch_by_dtype(nt_metax_add_residual_bf16, nt_metax_add_residual_fp16, x,
++                      div_up(total, 2048), stream_,
++                      {Arg{x.data(), {total}, {1}}, Arg{y.data(), {total}, {1}},
++                       Arg{out.data(), {total}, {1}}});
++      return;
++    }
++
++    const int64_t width = dim(x, -1);
++    const int64_t rows = count(x) / width;
++    const uint64_t grid = static_cast<uint64_t>(rows) * div_up(width, 2048);
++    launch_by_dtype(nt_metax_add_broadcast_bf16, nt_metax_add_broadcast_fp16, x,
++                    grid, stream_,
++                    {Arg{x.data(), {rows, width}, {width, 1}},
++                     Arg{y.data(), {rows, width}, {0, 1}},
++                     Arg{out.data(), {rows, width}, {width, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/build.py b/src/ninetoothed/metax/build.py
+new file mode 100644
+index 00000000..db72f56e
+--- /dev/null
++++ b/src/ninetoothed/metax/build.py
+@@ -0,0 +1,148 @@
++"""Generate the single-TU NineToothed MetaX MACA kernel library with SHA-256 caching."""
++
++import hashlib
++import importlib.metadata
++import json
++from pathlib import Path
++import shutil
++import sys
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import metax_aot
++
++HERE = Path(__file__).resolve().parent
++if str(HERE) not in sys.path:
++    sys.path.insert(0, str(HERE))
++
++from recipes import attention, convolution, elementwise, normalization, rotary
++
++DTYPES = (
++    (nt.bfloat16, "bf16"),
++    (nt.float16, "fp16"),
++)
++
++
++def _source_fingerprint():
++    """Hash all recipe/materializer sources and toolchain versions for cache invalidation."""
++    import triton
++
++    hasher = hashlib.sha256()
++    watched = [
++        HERE / "build.py",
++        Path(metax_aot.__file__).resolve(),
++        Path(metax_aot.__file__).resolve().with_suffix(".hpp"),
++        *sorted((HERE / "recipes").glob("*.py")),
++    ]
++    for path in watched:
++        hasher.update(path.name.encode("utf-8"))
++        hasher.update(path.read_bytes())
++
++    target = triton.runtime.driver.active.get_current_target()
++    meta = {
++        "ninetoothed": importlib.metadata.version("ninetoothed"),
++        "triton": triton.__version__,
++        "target": str(target),
++    }
++    hasher.update(json.dumps(meta, sort_keys=True).encode("utf-8"))
++    return hasher.hexdigest()
++
++
++def _emit_wrapper_files(out_dir: Path, kernel_names: list[str]):
++    """Write metax_aot.hpp, header-isolated metax_kernels.hpp, and metax_kernels.cpp."""
++    aot_header = Path(metax_aot.__file__).resolve().with_suffix(".hpp")
++    shutil.copy2(aot_header, out_dir / "metax_aot.hpp")
++
++    decls = "\n".join(
++        f"void {name}(const View* views, uint64_t grid, void* stream);"
++        for name in kernel_names
++    )
++    hpp = (
++        "#pragma once\n\n"
++        "#include <cstddef>\n"
++        "#include <cstdint>\n\n"
++        "namespace ninetoothed::metax {\n\n"
++        "struct View {\n"
++        "  const void* data;\n"
++        "  const int64_t* sizes;\n"
++        "  const int64_t* strides;\n"
++        "};\n\n"
++        "float* paged_decode_scratch(void* stream, std::size_t needed_floats);\n\n"
++        f"{decls}\n\n"
++        "}  // namespace ninetoothed::metax\n"
++    )
++    (out_dir / "metax_kernels.hpp").write_text(hpp, encoding="utf-8")
++
++    includes = "\n".join(f'#include "{name}.inc"' for name in kernel_names)
++    cpp = (
++        '#include "metax_aot.hpp"\n\n'
++        "#include <map>\n"
++        "#include <mutex>\n"
++        "#include <utility>\n\n"
++        "namespace ninetoothed::metax {\n\n"
++        "float* paged_decode_scratch(void* stream, std::size_t needed_floats) {\n"
++        "  struct Buffer {\n"
++        "    float* ptr = nullptr;\n"
++        "    std::size_t capacity = 0;\n"
++        "  };\n"
++        "  static std::mutex mutex;\n"
++        "  static std::map<std::pair<int, void*>, Buffer> pool;\n"
++        "  int device = 0;\n"
++        '  check(mcGetDevice(&device), "mcGetDevice");\n'
++        "  std::lock_guard<std::mutex> guard(mutex);\n"
++        "  Buffer& buf = pool[{device, stream}];\n"
++        "  if (buf.capacity < needed_floats) {\n"
++        "    if (buf.ptr != nullptr) {\n"
++        "      check(mcStreamSynchronize(static_cast<mcStream_t>(stream)),\n"
++        '            "mcStreamSynchronize");\n'
++        '      check(mcFree(buf.ptr), "mcFree");\n'
++        "      buf.ptr = nullptr;\n"
++        "      buf.capacity = 0;\n"
++        "    }\n"
++        "    void* fresh = nullptr;\n"
++        "    check(mcMalloc(&fresh, needed_floats * sizeof(float)),\n"
++        '          "mcMalloc");\n'
++        "    buf.ptr = static_cast<float*>(fresh);\n"
++        "    buf.capacity = needed_floats;\n"
++        "  }\n"
++        "  return buf.ptr;\n"
++        "}\n\n"
++        f"{includes}\n\n"
++        "}  // namespace ninetoothed::metax\n"
++    )
++    (out_dir / "metax_kernels.cpp").write_text(cpp, encoding="utf-8")
++
++
++def main(argv):
++    if len(argv) != 2:
++        raise SystemExit(f"usage: {argv[0]} <output-dir>")
++    out_dir = Path(argv[1]).resolve()
++    out_dir.mkdir(parents=True, exist_ok=True)
++
++    stamp_path = out_dir / ".metax_nt_stamp.json"
++    fingerprint = _source_fingerprint()
++    if stamp_path.exists():
++        cached = json.loads(stamp_path.read_text(encoding="utf-8"))
++        names = cached.get("kernels", [])
++        if (
++            cached.get("fingerprint") == fingerprint
++            and names
++            and (out_dir / "metax_kernels.hpp").exists()
++            and (out_dir / "metax_kernels.cpp").exists()
++            and (out_dir / "metax_aot.hpp").exists()
++            and all((out_dir / f"{name}.inc").exists() for name in names)
++        ):
++            return
++
++    kernel_names = []
++    for mod in (convolution, attention, elementwise, normalization, rotary):
++        kernel_names.extend(mod.emit(out_dir, DTYPES))
++
++    _emit_wrapper_files(out_dir, kernel_names)
++    stamp_path.write_text(
++        json.dumps({"fingerprint": fingerprint, "kernels": kernel_names}, indent=2),
++        encoding="utf-8",
++    )
++
++
++if __name__ == "__main__":
++    main(sys.argv)
+diff --git a/src/ninetoothed/metax/convolution.h b/src/ninetoothed/metax/convolution.h
+new file mode 100644
+index 00000000..16032a63
+--- /dev/null
++++ b/src/ninetoothed/metax/convolution.h
+@@ -0,0 +1,100 @@
++#pragma once
++
++#include <optional>
++#include <vector>
++
++#include "base/convolution.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Convolution, Device::Type::kMetax, 9> : public Convolution {
++ public:
++  using Convolution::Convolution;
++  using Convolution::operator();
++
++  static bool supports(Tensor input, Tensor weight, std::optional<Tensor> bias,
++                       std::vector<int64_t> stride,
++                       std::vector<int64_t> padding,
++                       std::vector<int64_t> dilation, bool transposed,
++                       std::vector<int64_t> output_padding, int64_t groups,
++                       Tensor out) {
++    using namespace metax_nt;
++    if (transposed || groups != 1 || input.ndim() != 4 || weight.ndim() != 4 ||
++        out.ndim() != 4 || stride.size() != 2 || padding.size() != 2 ||
++        dilation.size() != 2 || output_padding.size() != 2 ||
++        padding[0] != 0 || padding[1] != 0 || dilation[0] != 1 ||
++        dilation[1] != 1 || output_padding[0] != 0 || output_padding[1] != 0) {
++      return false;
++    }
++    if (!is_compatible(input, weight) || !is_compatible(input, out) ||
++        !is_aligned_16(input) || !is_aligned_16(weight) ||
++        !is_aligned_16(out)) {
++      return false;
++    }
++
++    const int64_t n = dim(input, 0);
++    const int64_t c = dim(input, 1);
++    const int64_t h = dim(input, 2);
++    const int64_t w = dim(input, 3);
++    const int64_t oc = dim(weight, 0);
++    const int64_t kh = dim(weight, 2);
++    const int64_t kw = dim(weight, 3);
++    if (n < 1 || oc < 1 || kh < 1 || kw < 1 || dim(weight, 1) != c ||
++        stride[0] != kh || stride[1] != kw || h % kh != 0 || w % kw != 0 ||
++        c * kh * kw < 72) {
++      return false;
++    }
++    if (dim(out, 0) != n || dim(out, 1) != oc || dim(out, 2) != h / kh ||
++        dim(out, 3) != w / kw) {
++      return false;
++    }
++    if (bias.has_value()) {
++      if (bias->ndim() != 1 || dim(*bias, 0) != oc ||
++          !is_compatible(input, *bias) || !is_aligned_16(*bias)) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  void operator()(Tensor input, Tensor weight, std::optional<Tensor> bias,
++                  std::vector<int64_t>, std::vector<int64_t>,
++                  std::vector<int64_t>, bool, std::vector<int64_t>, int64_t,
++                  Tensor out) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    const int64_t n = dim(input, 0);
++    const int64_t c = dim(input, 1);
++    const int64_t h = dim(input, 2);
++    const int64_t w = dim(input, 3);
++    const int64_t oc = dim(weight, 0);
++    const int64_t kh = dim(weight, 2);
++    const int64_t kw = dim(weight, 3);
++    const int64_t oh = h / kh;
++    const int64_t ow = w / kw;
++    const int64_t k_dim = c * kh * kw;
++
++    const Arg patch_view{input.data(),
++                         {n, oh, ow, c, kh, kw},
++                         {c * h * w, kh * w, kw, h * w, w, 1}};
++    const Arg weight_view{weight.data(), {k_dim, oc}, {1, k_dim}};
++    const Arg out_view{
++        out.data(), {n, oh, ow, oc}, {oc * oh * ow, ow, 1, oh * ow}};
++    const uint64_t grid = div_up(oc, 64) * div_up(n * oh * ow, 64);
++
++    if (bias.has_value()) {
++      const Arg bias_view{bias->data(), {oc, n * oh * ow}, {1, 0}};
++      launch_by_dtype(nt_metax_conv_bias_bf16, nt_metax_conv_bias_fp16, input,
++                      grid, stream_,
++                      {patch_view, weight_view, bias_view, Arg{&oc}, out_view});
++    } else {
++      launch_by_dtype(nt_metax_conv_plain_bf16, nt_metax_conv_plain_fp16, input,
++                      grid, stream_, {patch_view, weight_view, out_view});
++    }
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/flash_attn_with_kvcache.h b/src/ninetoothed/metax/flash_attn_with_kvcache.h
+new file mode 100644
+index 00000000..495f365e
+--- /dev/null
++++ b/src/ninetoothed/metax/flash_attn_with_kvcache.h
+@@ -0,0 +1,161 @@
++#pragma once
++
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <vector>
++
++#include "base/flash_attn_with_kvcache.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FlashAttnWithKvcache, Device::Type::kMetax, 9>
++    : public FlashAttnWithKvcache {
++ public:
++  using FlashAttnWithKvcache::FlashAttnWithKvcache;
++
++  static bool supports(const Tensor, Tensor, Tensor,
++                       const std::optional<Tensor>, const std::optional<Tensor>,
++                       const std::optional<Tensor>, const std::optional<Tensor>,
++                       const int64_t, const std::optional<Tensor>,
++                       const std::optional<Tensor>, const std::optional<Tensor>,
++                       const std::optional<Tensor>, const std::optional<double>,
++                       const bool, const std::vector<int64_t>, const double,
++                       const bool, const int64_t, const bool, Tensor,
++                       std::optional<Tensor>) {
++    return false;
++  }
++
++  void operator()(const Tensor, Tensor, Tensor, const std::optional<Tensor>,
++                  const std::optional<Tensor>, const std::optional<Tensor>,
++                  const std::optional<Tensor>, const int64_t,
++                  const std::optional<Tensor>, const std::optional<Tensor>,
++                  const std::optional<Tensor>, const std::optional<Tensor>,
++                  const std::optional<double>, const bool,
++                  const std::vector<int64_t>, const double, const bool,
++                  const int64_t, const bool, Tensor,
++                  std::optional<Tensor>) const override {
++    throw std::invalid_argument(
++        "metax NineToothed FlashAttnWithKvcache does not support scalar "
++        "cache_seqlens");
++  }
++
++  static bool supports(const Config& config, const Tensor q, Tensor k_cache,
++                       Tensor v_cache, const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const std::optional<Tensor> cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    using namespace metax_nt;
++    if (!FlashAttnWithKvcache::supports(
++            q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
++            cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
++            softmax_scale, causal, window_size, softcap, rotary_interleaved,
++            num_splits, return_softmax_lse, out, softmax_lse)) {
++      return false;
++    }
++
++    // Strictly paged causal decode so dense vision FA falls through to slot 16.
++    if (!block_table || !cache_seqlens || !causal || k || v || rotary_cos ||
++        rotary_sin || cache_batch_idx || cache_leftpad || alibi_slopes ||
++        softcap != 0.0 || num_splits != 0 || return_softmax_lse ||
++        softmax_lse || window_size != std::vector<int64_t>{-1, -1} ||
++        !is_supported_dtype(q.dtype())) {
++      return false;
++    }
++
++    const int64_t bound = FlashAttnWithKvcacheConfig::BoundFrom(config);
++    return q.size(0) >= 1 && q.size(1) == 1 && q.size(2) == 28 &&
++           q.size(3) == 128 && k_cache.size(1) == 256 &&
++           k_cache.size(2) == 4 && k_cache.size(3) == 128 &&
++           k_cache.shape() == v_cache.shape() && q.stride(3) == 1 &&
++           q.stride(2) == 128 && (q.size(0) == 1 || q.stride(0) >= 3584) &&
++           out.stride(3) == 1 && out.stride(2) == 128 &&
++           (out.size(0) == 1 || out.stride(0) == 3584) &&
++           k_cache.IsContiguous() && v_cache.IsContiguous() &&
++           block_table->IsContiguous() && cache_seqlens->IsContiguous() &&
++           block_table->dtype() == DataType::kInt32 &&
++           cache_seqlens->dtype() == DataType::kInt32 &&
++           is_aligned_16(q) && is_aligned_16(k_cache) &&
++           is_aligned_16(v_cache) && is_aligned_16(out) &&
++           (bound == 0 ||
++            static_cast<int64_t>(block_table->size(1)) * 256 >= bound) &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1.0 / std::sqrt(128.0)) < 1e-8);
++  }
++
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor>, const std::optional<Tensor>,
++                  const std::optional<Tensor>, const std::optional<Tensor>,
++                  const std::optional<Tensor> cache_seqlens,
++                  const std::optional<Tensor>, const std::optional<Tensor>,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor>, const std::optional<double>,
++                  const bool, const std::vector<int64_t>, const double,
++                  const bool, const int64_t, const bool, Tensor out,
++                  std::optional<Tensor>) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    const int64_t batch = dim(q, 0);
++    const int64_t table_pitch = dim(*block_table, 1);
++    const int64_t bound =
++        config_ptr_ ? FlashAttnWithKvcacheConfig::BoundFrom(*config_ptr_) : 0;
++    // B>=8 saturates 104 C500 SMs at S4 up to S=1024; smaller batches switch at 256.
++    const int64_t s16_bound = (batch >= 8) ? 1024 : 256;
++    const int64_t s16_pitch = (batch >= 8) ? 4 : 1;
++    const bool use_s16 =
++        (bound > 0) ? (bound > s16_bound) : (table_pitch > s16_pitch);
++    const int64_t split_count = use_s16 ? 16 : 4;
++    const int64_t programs = batch * 4 * split_count;
++    const int64_t q_pitch = q.stride(0);
++
++    const std::size_t needed_floats =
++        static_cast<std::size_t>(programs) * 7 * 129;
++    float* partial = paged_decode_scratch(stream_, needed_floats);
++    float* stats = partial + programs * 7 * 128;
++
++    auto ptr_slot = [&](const Tensor& tensor) -> Arg {
++      return {tensor.data(), {programs, 1, 1}, {0, 0, 0}};
++    };
++
++    const KernelFn split_bf16 =
++        use_s16 ? nt_metax_decode_split_s16_bf16 : nt_metax_decode_split_s4_bf16;
++    const KernelFn split_fp16 =
++        use_s16 ? nt_metax_decode_split_s16_fp16 : nt_metax_decode_split_s4_fp16;
++    const KernelFn merge_bf16 =
++        use_s16 ? nt_metax_decode_merge_s16_bf16 : nt_metax_decode_merge_s4_bf16;
++    const KernelFn merge_fp16 =
++        use_s16 ? nt_metax_decode_merge_s16_fp16 : nt_metax_decode_merge_s4_fp16;
++
++    launch_by_dtype(split_bf16, split_fp16, q, static_cast<uint64_t>(programs),
++                    stream_,
++                    {ptr_slot(q), ptr_slot(k_cache), ptr_slot(v_cache),
++                     ptr_slot(*block_table), ptr_slot(*cache_seqlens),
++                     Arg{&table_pitch}, Arg{&q_pitch},
++                     Arg{partial, {programs, 7, 128}, {896, 128, 1}},
++                     Arg{stats, {programs, 7, 1}, {7, 1, 1}}});
++
++    launch_by_dtype(merge_bf16, merge_fp16, q,
++                    static_cast<uint64_t>(batch * 28), stream_,
++                    {Arg{partial, {batch * 28, 128}, {0, 0}},
++                     Arg{stats, {batch * 28, 128}, {0, 0}},
++                     Arg{out.data(), {batch * 28, 128}, {128, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/fused_add_rms_norm.h b/src/ninetoothed/metax/fused_add_rms_norm.h
+new file mode 100644
+index 00000000..67cc463b
+--- /dev/null
++++ b/src/ninetoothed/metax/fused_add_rms_norm.h
+@@ -0,0 +1,53 @@
++#pragma once
++
++#include <optional>
++
++#include "base/fused_add_rms_norm.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FusedAddRmsNorm, Device::Type::kMetax, 9>
++    : public FusedAddRmsNorm {
++ public:
++  using FusedAddRmsNorm::FusedAddRmsNorm;
++  using FusedAddRmsNorm::operator();
++
++  static bool supports(Tensor input, Tensor residual,
++                       const std::optional<Tensor> weight, const float) {
++    using namespace metax_nt;
++    if (!weight.has_value() || input.ndim() < 1 ||
++        input.shape() != residual.shape() || weight->ndim() != 1 ||
++        !is_compatible(input, residual) || !is_compatible(input, *weight) ||
++        !is_aligned_16(input) || !is_aligned_16(residual) ||
++        !is_aligned_16(*weight)) {
++      return false;
++    }
++    const int64_t width = dim(input, -1);
++    return dim(*weight, 0) == width && width > 2048 && width <= 4096 &&
++           width % 16 == 0 && count(input) / width >= 1;
++  }
++
++  void operator()(Tensor input, Tensor residual,
++                  const std::optional<Tensor> weight,
++                  const float epsilon) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    const int64_t width = dim(input, -1);
++    const int64_t rows = count(input) / width;
++    const float eps = epsilon;
++    const Arg x_view{input.data(), {rows, width}, {width, 1}};
++    const Arg r_view{residual.data(), {rows, width}, {width, 1}};
++    const Arg w_view{weight->data(), {rows, width}, {0, 1}};
++
++    launch_by_dtype(nt_metax_fused_add_rms_norm_bf16,
++                    nt_metax_fused_add_rms_norm_fp16, input,
++                    static_cast<uint64_t>(rows), stream_,
++                    {x_view, r_view, w_view, Arg{&width}, Arg{&eps}, x_view,
++                     r_view});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/gelu.h b/src/ninetoothed/metax/gelu.h
+new file mode 100644
+index 00000000..0fd4a582
+--- /dev/null
++++ b/src/ninetoothed/metax/gelu.h
+@@ -0,0 +1,43 @@
++#pragma once
++
++#include <string>
++
++#include "base/gelu.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Gelu, Device::Type::kMetax, 9> : public Gelu {
++ public:
++  using Gelu::Gelu;
++  using Gelu::operator();
++
++  static bool supports(const Tensor input, const std::string approximate,
++                       Tensor out) {
++    using namespace metax_nt;
++    if ((approximate != "none" && approximate != "tanh") || input.ndim() == 0 ||
++        input.shape() != out.shape() || !is_compatible(input, out) ||
++        !is_aligned_16(input) || !is_aligned_16(out)) {
++      return false;
++    }
++    const int64_t total = count(input);
++    return dim(input, -1) % 16 == 0 && total >= 16384 && total <= 2147475456;
++  }
++
++  void operator()(const Tensor input, const std::string approximate,
++                  Tensor out) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    const int64_t total = count(input);
++    const bool is_tanh = approximate == "tanh";
++    launch_by_dtype(is_tanh ? nt_metax_gelu_tanh_bf16 : nt_metax_gelu_none_bf16,
++                    is_tanh ? nt_metax_gelu_tanh_fp16 : nt_metax_gelu_none_fp16,
++                    input, div_up(total, 2048), stream_,
++                    {Arg{input.data(), {total}, {1}},
++                     Arg{out.data(), {total}, {1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/layer_norm.h b/src/ninetoothed/metax/layer_norm.h
+new file mode 100644
+index 00000000..727dac11
+--- /dev/null
++++ b/src/ninetoothed/metax/layer_norm.h
+@@ -0,0 +1,51 @@
++#pragma once
++
++#include <optional>
++
++#include "base/layer_norm.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kMetax, 9> : public LayerNorm {
++ public:
++  using LayerNorm::LayerNorm;
++  using LayerNorm::operator();
++
++  static bool supports(const Tensor input, const Tensor weight,
++                       const std::optional<Tensor> bias, const float,
++                       Tensor out) {
++    using namespace metax_nt;
++    if (!bias.has_value() || input.ndim() < 1 || input.shape() != out.shape() ||
++        weight.ndim() != 1 || bias->ndim() != 1 ||
++        !is_compatible(input, weight) || !is_compatible(input, *bias) ||
++        !is_compatible(input, out) || !is_aligned_16(input) ||
++        !is_aligned_16(weight) || !is_aligned_16(*bias) ||
++        !is_aligned_16(out)) {
++      return false;
++    }
++    const int64_t width = dim(input, -1);
++    return dim(weight, 0) == width && dim(*bias, 0) == width && width > 2048 &&
++           width <= 4096 && width % 16 == 0 && count(input) / width >= 1;
++  }
++
++  void operator()(const Tensor input, const Tensor weight,
++                  const std::optional<Tensor> bias, const float epsilon,
++                  Tensor out) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    const int64_t width = dim(input, -1);
++    const int64_t rows = count(input) / width;
++    const float eps = epsilon;
++    launch_by_dtype(nt_metax_layer_norm_bf16, nt_metax_layer_norm_fp16, input,
++                    static_cast<uint64_t>(rows), stream_,
++                    {Arg{input.data(), {rows, width}, {width, 1}},
++                     Arg{weight.data(), {rows, width}, {0, 1}},
++                     Arg{bias->data(), {rows, width}, {0, 1}}, Arg{&width},
++                     Arg{&eps}, Arg{out.data(), {rows, width}, {width, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/recipes/__init__.py b/src/ninetoothed/metax/recipes/__init__.py
+new file mode 100644
+index 00000000..177b5351
+--- /dev/null
++++ b/src/ninetoothed/metax/recipes/__init__.py
+@@ -0,0 +1 @@
++"""NineToothed operator recipes targeting MetaX C500 (MACA)."""
+diff --git a/src/ninetoothed/metax/recipes/attention.py b/src/ninetoothed/metax/recipes/attention.py
+new file mode 100644
+index 00000000..7bde67ae
+--- /dev/null
++++ b/src/ninetoothed/metax/recipes/attention.py
+@@ -0,0 +1,212 @@
++"""Split-KV paged decode attention recipes for MetaX C500 (MACA).
++
++Input layout and formula:
++  - q:                [B, 1, 28, 128] (7 Q heads per KV head, dynamic batch stride q_pitch)
++  - k_cache, v_cache: [num_blocks, 256, 4, 128] contiguous paged KV cache
++  - block_table:      [B, pitch] int32 physical block IDs (promoted to int64 before indexing)
++  - cache_seqlens:    [B] int32 active KV lengths per request
++  - Split stage computes partial online-softmax outputs + LSE across num_splits in {4, 16};
++    Merge stage combines splits into out[B, 1, 28, 128] with zero stream synchronizations.
++"""
++
++import importlib.util
++from pathlib import Path
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import metax_aot
++from ninetoothed.compiler import lower
++
++_SPLIT_TEMPLATE = """
++import ninetoothed.language as ntl
++
++
++def split_layout(q, k, v, tab, lens, pitch, q_pitch, part, lse):
++    def tiled(tensor):
++        tiled_t = tensor.tile((1, 16, 128))
++        tiled_t.dtype = tiled_t.dtype.squeeze(0)
++        return tiled_t
++
++    return (
++        tiled(q),
++        tiled(k),
++        tiled(v),
++        tiled(tab),
++        tiled(lens),
++        pitch,
++        q_pitch,
++        tiled(part),
++        tiled(lse),
++    )
++
++
++def split_decode(q, k, v, tab, lens, pitch, q_pitch, part, lse):
++    pid = ntl.program_id(0)
++    batch_idx = pid // {programs_per_batch}
++    head = (pid // {num_splits}) % 4
++    split = pid % {num_splits}
++    rows = ntl.arange(0, 16)
++    ds = ntl.arange(0, 128)
++    cols = ntl.arange(0, 32)
++    length = ntl.load(lens.source.data_ptr() + batch_idx)
++    query = ntl.load(
++        q.source.data_ptr()
++        + (batch_idx * q_pitch + (head * 7 + ntl.minimum(rows, 6))[:, None] * 128 + ds[None, :])
++    )
++    peak = ntl.full((16,), -1e20, dtype=ntl.float32)
++    den = ntl.zeros((16,), dtype=ntl.float32)
++    acc = ntl.zeros((16, 128), dtype=ntl.float32)
++    total_tiles = (length + 31) // 32
++    steps = ntl.maximum(0, (total_tiles + {num_splits_minus_1} - split) // {num_splits})
++    for step in range(0, steps):
++        tile_idx = split + step * {num_splits}
++        pos = tile_idx * 32
++        page_id = ntl.load(tab.source.data_ptr() + batch_idx * pitch + pos // 256).to(ntl.int64)
++        base = (page_id * 256 * 4 + head) * 128
++        offsets = (pos % 256) + cols
++        kt = ntl.load(k.source.data_ptr() + base + ds[:, None] + offsets[None, :] * 512)
++        val = ntl.load(v.source.data_ptr() + base + offsets[:, None] * 512 + ds[None, :])
++        score = ntl.dot(query, kt) * 0.08838834764831845
++        valid = (pos + cols[None, :]) < length
++        score = ntl.where(valid, score, -1e20)
++        maximum = ntl.maximum(peak, ntl.max(score, 1))
++        prob = ntl.where(valid, ntl.exp2((score - maximum[:, None]) * 1.44269504089), 0.0)
++        alpha = ntl.exp2((peak - maximum) * 1.44269504089)
++        acc = acc * alpha[:, None] + ntl.dot(prob.to(ntl.{ntl_dtype}), val)
++        den = den * alpha + ntl.sum(prob, 1)
++        peak = maximum
++    part = ntl.where(den[:, None] > 0.0, acc / ntl.maximum(den, 1e-20)[:, None], 0.0)
++    lse_vec = ntl.where(
++        den > 0.0,
++        peak + ntl.log2(ntl.maximum(den, 1e-20)) * 0.6931471805599453,
++        -1e20,
++    )
++    lse = lse_vec[:, None] + ntl.zeros((16, 128), dtype=ntl.float32)
++"""
++
++_MERGE_TEMPLATE = """
++import ninetoothed.language as ntl
++
++
++def merge_layout(part, stats, out):
++    def tiled(tensor):
++        tiled_t = tensor.tile((1, 128))
++        tiled_t.dtype = tiled_t.dtype.squeeze(0)
++        return tiled_t
++
++    return tiled(part), tiled(stats), tiled(out)
++
++
++def merge_splits(part, stats, out):
++    head_idx = ntl.program_id(0)
++    kv_group = head_idx // 7
++    q_in_group = head_idx % 7
++    ds = ntl.arange(0, 128)
++    peak = ntl.full((), -1e20, dtype=ntl.float32)
++    den = ntl.full((), 0.0, dtype=ntl.float32)
++    acc = ntl.zeros((128,), dtype=ntl.float32)
++    for sp in range(0, {num_splits}):
++        row = (kv_group * {num_splits} + sp) * 7 + q_in_group
++        ls = ntl.load(stats.source.data_ptr() + row)
++        ys = ntl.load(part.source.data_ptr() + row * 128 + ds)
++        new_peak = ntl.maximum(peak, ls)
++        a_old = ntl.where(den > 0.0, ntl.exp2((peak - new_peak) * 1.44269504089), 0.0)
++        a_new = ntl.where(ls > -1e19, ntl.exp2((ls - new_peak) * 1.44269504089), 0.0)
++        acc = acc * a_old + ys * a_new
++        den = den * a_old + a_new
++        peak = new_peak
++    out = acc / ntl.maximum(den, 1e-20)
++"""
++
++
++def _materialize_recipe(out_dir: Path, name: str, source: str):
++    path = out_dir / f"_{name}_recipe.py"
++    path.write_text(source, encoding="utf-8")
++    spec = importlib.util.spec_from_file_location(path.stem, path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 Split-KV paged decode split and merge kernels (S4 & S16)."""
++    out_path = Path(out_dir)
++    shared_dim = nt.Tensor(1).shape[0]
++    exported = []
++
++    def make_tensor(shape, dtype):
++        return nt.Tensor(shape=shape, dtype=dtype, other=0)
++
++    for num_splits in (4, 16):
++        merge_mod = _materialize_recipe(
++            out_path,
++            f"decode_merge_s{num_splits}",
++            _MERGE_TEMPLATE.format(num_splits=num_splits),
++        )
++        for nt_dtype, suffix in dtypes:
++            ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++            split_mod = _materialize_recipe(
++                out_path,
++                f"decode_split_s{num_splits}_{suffix}",
++                _SPLIT_TEMPLATE.format(
++                    num_splits=num_splits,
++                    programs_per_batch=4 * num_splits,
++                    num_splits_minus_1=num_splits - 1,
++                    ntl_dtype=ntl_dtype,
++                ),
++            )
++
++            split_name = f"nt_metax_decode_split_s{num_splits}_{suffix}"
++            split_specs = [
++                make_tensor((shared_dim, 1, 1), dt)
++                for dt in (nt_dtype, nt_dtype, nt_dtype, nt.int32, nt.int32)
++            ] + [
++                make_tensor((), nt.int64),
++                make_tensor((), nt.int64),
++                make_tensor((shared_dim, 7, 128), nt.float32),
++                make_tensor((shared_dim, 7, 1), nt.float32),
++            ]
++            split_const_strides = {(i, axis): 0 for i in range(5) for axis in range(3)}
++            split_const_strides.update({(7, 2): 1, (8, 1): 1, (8, 2): 1})
++            split_artifact = lower(
++                split_mod.split_layout,
++                split_mod.split_decode,
++                split_specs,
++                backend="triton",
++                kernel_name=split_name,
++                max_num_configs=1,
++            )
++            metax_aot.export_metax(
++                split_artifact,
++                out_path,
++                num_warps=2,
++                num_stages=1,
++                const_strides=split_const_strides,
++                aligned_inputs=(0, 1, 2, 7, 8),
++            )
++            exported.append(split_name)
++
++            merge_name = f"nt_metax_decode_merge_s{num_splits}_{suffix}"
++            merge_specs = [
++                make_tensor((shared_dim, 128), dt)
++                for dt in (nt.float32, nt.float32, nt_dtype)
++            ]
++            merge_artifact = lower(
++                merge_mod.merge_layout,
++                merge_mod.merge_splits,
++                merge_specs,
++                backend="triton",
++                kernel_name=merge_name,
++                max_num_configs=1,
++            )
++            metax_aot.export_metax(
++                merge_artifact,
++                out_path,
++                block=128,
++                num_warps=2,
++                num_stages=1,
++                const_strides={(0, 0): 0, (0, 1): 0, (1, 0): 0, (1, 1): 0, (2, 1): 1},
++                aligned_inputs=(0, 1, 2),
++            )
++            exported.append(merge_name)
++
++    return exported
+diff --git a/src/ninetoothed/metax/recipes/convolution.py b/src/ninetoothed/metax/recipes/convolution.py
+new file mode 100644
+index 00000000..20ef17b6
+--- /dev/null
++++ b/src/ninetoothed/metax/recipes/convolution.py
+@@ -0,0 +1,118 @@
++"""Declarative 6D zero-copy patch convolution recipes for MetaX C500.
++
++Input layout and formula:
++  - patch_input: [N, OH, OW, C, KH, KW] zero-copy view over NCHW input x
++  - weight:      [C * KH * KW, OC] zero-copy transposed view over [OC, C, KH, KW]
++  - out:         [N, OH, OW, OC] view writing directly into NCHW output
++  - Y[oc, row] = sum_k W^T[oc, k] * Patch[k, row] (+ clamped 1D bias[oc])
++"""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import metax_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++BLOCK_M = 64
++BLOCK_N = 64
++BLOCK_K = 16
++
++
++def _make_patch_tiles(patch_input, weight, out):
++    result = out.flatten(end_dim=3).permute((1, 0)).tile((BLOCK_M, BLOCK_N))
++    patches = patch_input.flatten(end_dim=3).flatten(start_dim=1).permute((1, 0))
++
++    weight_tiles = (
++        weight.permute((1, 0))
++        .tile((BLOCK_M, BLOCK_K))
++        .tile((1, -1))
++        .expand((-1, result.shape[1]))
++    )
++    weight_tiles.dtype = weight_tiles.dtype.squeeze(0)
++
++    patch_tiles = (
++        patches.tile((BLOCK_K, BLOCK_N))
++        .tile((-1, 1))
++        .expand((result.shape[0], -1))
++    )
++    patch_tiles.dtype = patch_tiles.dtype.squeeze(1)
++    return patch_tiles, weight_tiles, result
++
++
++def patch_layout_bias(patch_input, weight, bias, out_channels, out):
++    patch_tiles, weight_tiles, result = _make_patch_tiles(patch_input, weight, out)
++    return patch_tiles, weight_tiles, bias.tile((BLOCK_M, BLOCK_N)), out_channels, result
++
++
++def patch_conv_bias(patch_tiles, weight_tiles, bias, out_channels, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight_tiles.shape[0]):
++        acc += ntl.dot(weight_tiles[k_idx], patch_tiles[k_idx])
++    # Clamp 1D bias offsets so arbitrary out_channels never read past bias.
++    safe_channel = ntl.minimum(bias.offsets(0), out_channels - 1)
++    bias_vec = ntl.load(bias.source.data_ptr() + safe_channel).to(ntl.float32)
++    out = acc + bias_vec[:, None]
++
++
++def patch_layout_plain(patch_input, weight, out):
++    return _make_patch_tiles(patch_input, weight, out)
++
++
++def patch_conv_plain(patch_tiles, weight_tiles, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight_tiles.shape[0]):
++        acc += ntl.dot(weight_tiles[k_idx], patch_tiles[k_idx])
++    out = acc
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 bias and plain 6D patch convolution kernels."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        def make_spec(ndim, dtype=nt_dtype):
++            return nt.Tensor(ndim, dtype=dtype, other=0)
++
++        bias_name = f"nt_metax_conv_bias_{suffix}"
++        bias_artifact = lower(
++            patch_layout_bias,
++            patch_conv_bias,
++            [
++                make_spec(6),
++                make_spec(2),
++                make_spec(2),
++                nt.Tensor(0, dtype=nt.int64),
++                make_spec(4),
++            ],
++            backend="triton",
++            kernel_name=bias_name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            bias_artifact,
++            out_dir,
++            num_warps=4,
++            num_stages=2,
++            const_strides={(0, 5): 1, (1, 0): 1, (2, 0): 1, (2, 1): 0, (4, 2): 1},
++            aligned_inputs=(0, 1, 2, 4),
++        )
++        exported.append(bias_name)
++
++        plain_name = f"nt_metax_conv_plain_{suffix}"
++        plain_artifact = lower(
++            patch_layout_plain,
++            patch_conv_plain,
++            [make_spec(6), make_spec(2), make_spec(4)],
++            backend="triton",
++            kernel_name=plain_name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            plain_artifact,
++            out_dir,
++            num_warps=4,
++            num_stages=2,
++            const_strides={(0, 5): 1, (1, 0): 1, (2, 2): 1},
++            aligned_inputs=(0, 1, 2),
++        )
++        exported.append(plain_name)
++
++    return exported
+diff --git a/src/ninetoothed/metax/recipes/elementwise.py b/src/ninetoothed/metax/recipes/elementwise.py
+new file mode 100644
+index 00000000..c0cebf3a
+--- /dev/null
++++ b/src/ninetoothed/metax/recipes/elementwise.py
+@@ -0,0 +1,171 @@
++"""High-ROI elementwise recipes for MetaX C500 (Add, Gelu, SiluAndMul).
++
++Input layouts and formulas:
++  - broadcast_add: 2D lhs [rows, width] + rhs [rows, width] (stride 0 on dim 0)
++                   -> out[r, c] = lhs[r, c] + rhs[c] (128-bit, BLOCK=2048, w4)
++  - residual_add:  contiguous flat [total] -> out[i] = lhs[i] + rhs[i] (BLOCK=2048, w4)
++  - gelu_none:     contiguous flat [total] -> 0.5 * x * (1 + erf(x / sqrt(2)))
++  - gelu_tanh:     contiguous flat [total] -> x / (1 + exp(-2 * sqrt(2/pi) * (x + 0.044715*x^3)))
++  - silu_and_mul:  2D gate/up [rows, hidden] (stride 2*hidden on dim 0)
++                   -> out[r, c] = (gate / (1 + exp(-gate))) * up (128-bit, BLOCK=2048, w4)
++"""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import metax_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++
++def broadcast_add_layout(lhs, rhs, out):
++    return lhs.tile((1, 2048)), rhs.tile((1, 2048)), out.tile((1, 2048))
++
++
++def broadcast_add_app(lhs, rhs, out):
++    out = lhs + rhs
++
++
++def residual_add_layout(lhs, rhs, out):
++    return lhs.tile((2048,)), rhs.tile((2048,)), out.tile((2048,))
++
++
++def residual_add_app(lhs, rhs, out):
++    out = lhs + rhs
++
++
++def gelu_layout(src, out):
++    return src.tile((2048,)), out.tile((2048,))
++
++
++def gelu_none_app(src, out):
++    val = src.to(ntl.float32)
++    out = (val * 0.5) * (1.0 + ntl.erf(val * 0.7071067811865475))
++
++
++def gelu_tanh_app(src, out):
++    val = src.to(ntl.float32)
++    inner = 0.7978845608028654 * (val + 0.044715 * val * val * val)
++    out = val / (1.0 + ntl.exp(-2.0 * inner))
++
++
++def silu_and_mul_layout(gate, up, out):
++    return gate.tile((1, 2048)), up.tile((1, 2048)), out.tile((1, 2048))
++
++
++def silu_and_mul_app(gate, up, out):
++    g = gate.to(ntl.float32)
++    out = (g / (1.0 + ntl.exp(-g))) * up.to(ntl.float32)
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 Add (broadcast/residual), Gelu (none/tanh), and SiluAndMul."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        def vec1(dtype=nt_dtype):
++            return nt.Tensor(1, dtype=dtype, other=0)
++
++        def mat2(dtype=nt_dtype):
++            return nt.Tensor(2, dtype=dtype, other=0)
++
++        bc_name = f"nt_metax_add_broadcast_{suffix}"
++        bc_artifact = lower(
++            broadcast_add_layout,
++            broadcast_add_app,
++            [mat2(), mat2(), mat2()],
++            backend="triton",
++            kernel_name=bc_name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            bc_artifact,
++            out_dir,
++            block=2048,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 1): 1, (1, 0): 0, (1, 1): 1, (2, 1): 1},
++            aligned_inputs=(0, 1, 2),
++            divisible_by={
++                (0, "sizes", 1): 16,
++                (0, "strides", 0): 16,
++                (1, "sizes", 1): 16,
++                (2, "sizes", 1): 16,
++                (2, "strides", 0): 16,
++            },
++        )
++        exported.append(bc_name)
++
++        res_name = f"nt_metax_add_residual_{suffix}"
++        res_artifact = lower(
++            residual_add_layout,
++            residual_add_app,
++            [vec1(), vec1(), vec1()],
++            backend="triton",
++            kernel_name=res_name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            res_artifact,
++            out_dir,
++            block=2048,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 0): 1, (1, 0): 1, (2, 0): 1},
++            aligned_inputs=(0, 1, 2),
++            divisible_by={
++                (0, "sizes", 0): 16,
++                (1, "sizes", 0): 16,
++                (2, "sizes", 0): 16,
++            },
++        )
++        exported.append(res_name)
++
++        for mode, app_fn in (("none", gelu_none_app), ("tanh", gelu_tanh_app)):
++            gelu_name = f"nt_metax_gelu_{mode}_{suffix}"
++            gelu_artifact = lower(
++                gelu_layout,
++                app_fn,
++                [vec1(), vec1()],
++                backend="triton",
++                kernel_name=gelu_name,
++                max_num_configs=1,
++            )
++            metax_aot.export_metax(
++                gelu_artifact,
++                out_dir,
++                block=2048,
++                num_warps=4,
++                num_stages=1,
++                const_strides={(0, 0): 1, (1, 0): 1},
++                aligned_inputs=(0, 1),
++                divisible_by={(0, "sizes", 0): 16, (1, "sizes", 0): 16},
++            )
++            exported.append(gelu_name)
++
++        silu_name = f"nt_metax_silu_and_mul_{suffix}"
++        silu_artifact = lower(
++            silu_and_mul_layout,
++            silu_and_mul_app,
++            [mat2(), mat2(), mat2()],
++            backend="triton",
++            kernel_name=silu_name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            silu_artifact,
++            out_dir,
++            block=2048,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 1): 1, (1, 1): 1, (2, 1): 1},
++            aligned_inputs=(0, 1, 2),
++            divisible_by={
++                (0, "sizes", 1): 16,
++                (0, "strides", 0): 16,
++                (1, "sizes", 1): 16,
++                (1, "strides", 0): 16,
++                (2, "sizes", 1): 16,
++                (2, "strides", 0): 16,
++            },
++        )
++        exported.append(silu_name)
++
++    return exported
+diff --git a/src/ninetoothed/metax/recipes/normalization.py b/src/ninetoothed/metax/recipes/normalization.py
+new file mode 100644
+index 00000000..7f03e43d
+--- /dev/null
++++ b/src/ninetoothed/metax/recipes/normalization.py
+@@ -0,0 +1,171 @@
++"""FusedAddRmsNorm and LayerNorm recipes for MetaX C500 (MACA).
++
++Input layouts and formulas (2048 < width <= 4096, width % 16 == 0):
++  - FusedAddRmsNorm: residual_sum = cast(f32(x) + f32(residual)) [exact in-place];
++                     out = f32(residual_sum) * rsqrt(mean(residual_sum^2) + eps) * f32(w)
++  - LayerNorm:       delta = f32(x) - mean(x); var = mean(delta^2);
++                     out = delta * rsqrt(var + eps) * f32(w) + f32(b)
++"""
++
++import importlib.util
++from pathlib import Path
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import metax_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++BLOCK = 4096
++
++_RMS_TEMPLATE = """
++import ninetoothed.language as ntl
++
++
++def rms_layout(src, residual, weight, width, eps, out, summed):
++    return (
++        src.tile((1, {block})),
++        residual.tile((1, {block})),
++        weight.tile((1, {block})),
++        width,
++        eps,
++        out.tile((1, {block})),
++        summed.tile((1, {block})),
++    )
++
++
++def rms_app(src, residual, weight, width, eps, out, summed):
++    residual_sum = (src.to(ntl.float32) + residual.to(ntl.float32)).to(ntl.{ntl_dtype})
++    values = residual_sum.to(ntl.float32)
++    inv = ntl.rsqrt(ntl.sum(values * values, axis=1) / width + eps)
++    out = values * inv[:, None] * weight.to(ntl.float32)
++    summed = residual_sum
++"""
++
++
++def layer_norm_layout(src, weight, bias, width, eps, out):
++    return (
++        src.tile((1, BLOCK)),
++        weight.tile((1, BLOCK)),
++        bias.tile((1, BLOCK)),
++        width,
++        eps,
++        out.tile((1, BLOCK)),
++    )
++
++
++def layer_norm_app(src, weight, bias, width, eps, out):
++    values = src.to(ntl.float32)
++    mean = ntl.sum(values, axis=1) / width
++    delta = values - mean[:, None]
++    valid = ntl.arange(0, 4096) < width
++    var = ntl.sum(ntl.where(valid, delta * delta, 0.0), axis=1) / width
++    out = delta * ntl.rsqrt(var + eps)[:, None] * weight.to(ntl.float32) + bias.to(ntl.float32)
++
++
++def _materialize_recipe(out_dir: Path, name: str, source: str):
++    path = out_dir / f"_{name}_recipe.py"
++    path.write_text(source, encoding="utf-8")
++    spec = importlib.util.spec_from_file_location(path.stem, path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 FusedAddRmsNorm and LayerNorm kernels (BLOCK=4096, w4)."""
++    out_path = Path(out_dir)
++    exported = []
++
++    for nt_dtype, suffix in dtypes:
++        ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++        mod = _materialize_recipe(
++            out_path,
++            f"fused_add_rms_norm_{suffix}",
++            _RMS_TEMPLATE.format(block=BLOCK, ntl_dtype=ntl_dtype),
++        )
++
++        def mat2(dtype=nt_dtype):
++            return nt.Tensor(2, dtype=dtype, other=0)
++
++        rms_name = f"nt_metax_fused_add_rms_norm_{suffix}"
++        rms_artifact = lower(
++            mod.rms_layout,
++            mod.rms_app,
++            [
++                mat2(),
++                mat2(),
++                mat2(),
++                nt.Tensor(0, dtype=nt.int64),
++                nt.Tensor(0, dtype=nt.float32),
++                mat2(),
++                mat2(),
++            ],
++            backend="triton",
++            kernel_name=rms_name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            rms_artifact,
++            out_path,
++            block=BLOCK,
++            num_warps=4,
++            num_stages=1,
++            const_strides={
++                (0, 1): 1,
++                (1, 1): 1,
++                (2, 0): 0,
++                (2, 1): 1,
++                (5, 1): 1,
++                (6, 1): 1,
++            },
++            aligned_inputs=(0, 1, 2, 5, 6),
++            divisible_by={
++                (0, "sizes", 1): 16,
++                (0, "strides", 0): 16,
++                (1, "sizes", 1): 16,
++                (1, "strides", 0): 16,
++                (2, "sizes", 1): 16,
++                (5, "sizes", 1): 16,
++                (5, "strides", 0): 16,
++                (6, "sizes", 1): 16,
++                (6, "strides", 0): 16,
++            },
++        )
++        exported.append(rms_name)
++
++        ln_name = f"nt_metax_layer_norm_{suffix}"
++        ln_artifact = lower(
++            layer_norm_layout,
++            layer_norm_app,
++            [
++                mat2(),
++                mat2(),
++                mat2(),
++                nt.Tensor(0, dtype=nt.int64),
++                nt.Tensor(0, dtype=nt.float32),
++                mat2(),
++            ],
++            backend="triton",
++            kernel_name=ln_name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            ln_artifact,
++            out_path,
++            block=BLOCK,
++            num_warps=4,
++            num_stages=1,
++            const_strides={(0, 1): 1, (1, 0): 0, (1, 1): 1, (2, 0): 0, (2, 1): 1, (5, 1): 1},
++            aligned_inputs=(0, 1, 2, 5),
++            divisible_by={
++                (0, "sizes", 1): 16,
++                (0, "strides", 0): 16,
++                (1, "sizes", 1): 16,
++                (2, "sizes", 1): 16,
++                (5, "sizes", 1): 16,
++                (5, "strides", 0): 16,
++            },
++        )
++        exported.append(ln_name)
++
++    return exported
+diff --git a/src/ninetoothed/metax/recipes/rotary.py b/src/ninetoothed/metax/recipes/rotary.py
+new file mode 100644
+index 00000000..5d4d9345
+--- /dev/null
++++ b/src/ninetoothed/metax/recipes/rotary.py
+@@ -0,0 +1,109 @@
++"""3D dynamic token-stride fused Q+K RotaryEmbedding recipes for MetaX C500.
++
++Input layout and formula:
++  - first_half, second_half: [tokens, heads, 64] views into Q (or adjacent Q+K)
++  - cos_sin_cache:           [max_pos, 128] contiguous (cos[0..63], sin[64..127])
++  - positions:               [tokens] contiguous int64
++  - NeoX split-half rotation: (x, y) -> (x*cos - y*sin, y*cos + x*sin)
++"""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import metax_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++
++def rope_layout(
++    first_half, second_half, cos_sin_cache, positions, num_heads, out_first, out_second
++):
++    def tile_head(tensor):
++        tiled = tensor.tile((1, 1, 64))
++        tiled.dtype = tiled.dtype.squeeze((0, 1))
++        return tiled
++
++    return (
++        tile_head(first_half),
++        tile_head(second_half),
++        tile_head(cos_sin_cache),
++        tile_head(positions),
++        num_heads,
++        tile_head(out_first),
++        tile_head(out_second),
++    )
++
++
++def rope_app(
++    first_half, second_half, cos_sin_cache, positions, num_heads, out_first, out_second
++):
++    token_idx = ntl.program_id(0) // num_heads
++    position = ntl.load(positions.source.data_ptr() + token_idx)
++    half_idx = ntl.arange(0, 64)
++    cos_val = ntl.load(
++        cos_sin_cache.source.data_ptr() + position * 128 + half_idx
++    ).to(ntl.float32)
++    sin_val = ntl.load(
++        cos_sin_cache.source.data_ptr() + position * 128 + half_idx + 64
++    ).to(ntl.float32)
++    x_first = first_half.to(ntl.float32)
++    x_second = second_half.to(ntl.float32)
++    out_first = x_first * cos_val - x_second * sin_val
++    out_second = x_second * cos_val + x_first * sin_val
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 3D dynamic token-stride NeoX RoPE kernels (head_dim=128, w1)."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        def tensor3(dtype=nt_dtype):
++            return nt.Tensor(3, dtype=dtype, other=0)
++
++        name = f"nt_metax_rope_neox_128_{suffix}"
++        artifact = lower(
++            rope_layout,
++            rope_app,
++            [
++                tensor3(),
++                tensor3(),
++                tensor3(),
++                nt.Tensor(3, dtype=nt.int64, other=0),
++                nt.Tensor(0, dtype=nt.int64),
++                tensor3(),
++                tensor3(),
++            ],
++            backend="triton",
++            kernel_name=name,
++            max_num_configs=1,
++        )
++        metax_aot.export_metax(
++            artifact,
++            out_dir,
++            block=64,
++            num_warps=1,
++            num_stages=1,
++            const_strides={
++                (0, 2): 1,
++                (1, 2): 1,
++                (2, 0): 0,
++                (2, 1): 0,
++                (2, 2): 0,
++                (3, 0): 0,
++                (3, 1): 0,
++                (3, 2): 0,
++                (5, 2): 1,
++                (6, 2): 1,
++            },
++            aligned_inputs=(0, 1, 2, 5, 6),
++            divisible_by={
++                (0, "strides", 0): 16,
++                (0, "strides", 1): 16,
++                (1, "strides", 0): 16,
++                (1, "strides", 1): 16,
++                (5, "strides", 0): 16,
++                (5, "strides", 1): 16,
++                (6, "strides", 0): 16,
++                (6, "strides", 1): 16,
++            },
++        )
++        exported.append(name)
++
++    return exported
+diff --git a/src/ninetoothed/metax/rotary_embedding.h b/src/ninetoothed/metax/rotary_embedding.h
+new file mode 100644
+index 00000000..5af448f1
+--- /dev/null
++++ b/src/ninetoothed/metax/rotary_embedding.h
+@@ -0,0 +1,125 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++
++#include "base/rotary_embedding.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<RotaryEmbedding, Device::Type::kMetax, 9>
++    : public RotaryEmbedding {
++ public:
++  using RotaryEmbedding::RotaryEmbedding;
++  using RotaryEmbedding::operator();
++
++  static bool supports(const Tensor positions, Tensor query,
++                       std::optional<Tensor> key, const Tensor cos_sin_cache,
++                       const int64_t head_size, const bool is_neox,
++                       const int64_t, const bool) {
++    using namespace metax_nt;
++    if (!is_neox || head_size != 128 || positions.ndim() != 1 ||
++        positions.dtype() != DataType::kInt64 || !positions.IsContiguous() ||
++        positions.device().type() != Device::Type::kMetax ||
++        cos_sin_cache.ndim() != 2 || dim(cos_sin_cache, 1) != 128 ||
++        !cos_sin_cache.IsContiguous() ||
++        !is_supported_dtype(query.dtype()) ||
++        query.dtype() != cos_sin_cache.dtype() ||
++        query.device() != positions.device() ||
++        cos_sin_cache.device() != positions.device() ||
++        !is_aligned_16(query) || !is_aligned_16(cos_sin_cache)) {
++      return false;
++    }
++
++    int64_t tokens = 0;
++    int64_t q_heads = 0;
++    int64_t q_token_stride = 0;
++    if (!parse_view(query, &tokens, &q_heads, &q_token_stride)) {
++      return false;
++    }
++    // Single-warp per head beats native for tokens <= 32 (Decode B=1..16 & I=32).
++    if (tokens < 1 || tokens > 32 || tokens != dim(positions, 0) ||
++        q_token_stride % 16 != 0) {
++      return false;
++    }
++
++    if (key.has_value()) {
++      int64_t k_tokens = 0;
++      int64_t k_heads = 0;
++      int64_t k_token_stride = 0;
++      if (key->dtype() != query.dtype() || key->device() != query.device() ||
++          !is_aligned_16(*key) ||
++          !parse_view(*key, &k_tokens, &k_heads, &k_token_stride) ||
++          k_tokens != tokens || k_token_stride != q_token_stride) {
++        return false;
++      }
++      // Require K immediately after Q in packed token row for 1-kernel fusion.
++      const auto* q_ptr = static_cast<const uint8_t*>(query.data());
++      const auto* k_ptr = static_cast<const uint8_t*>(key->data());
++      if (k_ptr != q_ptr + static_cast<std::ptrdiff_t>(q_heads * 128 * 2)) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  void operator()(const Tensor positions, Tensor query,
++                  std::optional<Tensor> key, const Tensor cos_sin_cache,
++                  const int64_t, const bool, const int64_t,
++                  const bool) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    int64_t tokens = 0;
++    int64_t heads = 0;
++    int64_t token_stride = 0;
++    parse_view(query, &tokens, &heads, &token_stride);
++    if (key.has_value()) {
++      int64_t k_tokens = 0;
++      int64_t k_heads = 0;
++      int64_t k_stride = 0;
++      parse_view(*key, &k_tokens, &k_heads, &k_stride);
++      heads += k_heads;
++    }
++
++    const auto* base = static_cast<const uint8_t*>(query.data());
++    const Arg first_half{base, {tokens, heads, 64}, {token_stride, 128, 1}};
++    const Arg second_half{
++        base + 64 * 2, {tokens, heads, 64}, {token_stride, 128, 1}};
++    const Arg cache_view{cos_sin_cache.data(), {tokens, heads, 64}, {0, 0, 0}};
++    const Arg pos_view{positions.data(), {tokens, heads, 64}, {0, 0, 0}};
++
++    launch_by_dtype(nt_metax_rope_neox_128_bf16, nt_metax_rope_neox_128_fp16,
++                    query, static_cast<uint64_t>(tokens * heads), stream_,
++                    {first_half, second_half, cache_view, pos_view, Arg{&heads},
++                     first_half, second_half});
++  }
++
++ private:
++  static bool parse_view(const Tensor& t, int64_t* tokens, int64_t* heads,
++                         int64_t* token_stride) {
++    if (t.ndim() == 3) {
++      if (t.size(2) != 128 || t.stride(2) != 1 || t.stride(1) != 128) {
++        return false;
++      }
++      *tokens = static_cast<int64_t>(t.size(0));
++      *heads = static_cast<int64_t>(t.size(1));
++      *token_stride = t.stride(0);
++      return *heads >= 1 && (*tokens == 1 || *token_stride >= *heads * 128);
++    }
++    if (t.ndim() == 2) {
++      if (t.size(1) % 128 != 0 || t.stride(1) != 1) {
++        return false;
++      }
++      *tokens = static_cast<int64_t>(t.size(0));
++      *heads = static_cast<int64_t>(t.size(1)) / 128;
++      *token_stride = t.stride(0);
++      return *heads >= 1 && (*tokens == 1 || *token_stride >= *heads * 128);
++    }
++    return false;
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/silu_and_mul.h b/src/ninetoothed/metax/silu_and_mul.h
+new file mode 100644
+index 00000000..c193418c
+--- /dev/null
++++ b/src/ninetoothed/metax/silu_and_mul.h
+@@ -0,0 +1,53 @@
++#pragma once
++
++#include <cstdint>
++
++#include "base/silu_and_mul.h"
++#include "ninetoothed/metax/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<SiluAndMul, Device::Type::kMetax, 9> : public SiluAndMul {
++ public:
++  using SiluAndMul::SiluAndMul;
++  using SiluAndMul::operator();
++
++  static bool supports(const Tensor input, Tensor out) {
++    using namespace metax_nt;
++    if (input.ndim() < 2 || input.ndim() != out.ndim() ||
++        !is_compatible(input, out) || !is_aligned_16(input) ||
++        !is_aligned_16(out)) {
++      return false;
++    }
++
++    const int64_t hidden = dim(out, -1);
++    if (hidden < 2048 || hidden % 16 != 0 || dim(input, -1) != 2 * hidden) {
++      return false;
++    }
++    for (std::size_t i = 0; i + 1 < out.ndim(); ++i) {
++      if (input.size(i) != out.size(i)) {
++        return false;
++      }
++    }
++    return count(out) / hidden >= 1;
++  }
++
++  void operator()(const Tensor input, Tensor out) const override {
++    using namespace metax_nt;
++    using namespace ::ninetoothed::metax;
++
++    const int64_t hidden = dim(out, -1);
++    const int64_t rows = count(out) / hidden;
++    const auto* base = static_cast<const uint8_t*>(input.data());
++    const Arg gate{base, {rows, hidden}, {2 * hidden, 1}};
++    const Arg up{base + hidden * 2, {rows, hidden}, {2 * hidden, 1}};
++    const Arg dst{out.data(), {rows, hidden}, {hidden, 1}};
++    const uint64_t grid = static_cast<uint64_t>(rows) * div_up(hidden, 2048);
++
++    launch_by_dtype(nt_metax_silu_and_mul_bf16, nt_metax_silu_and_mul_fp16,
++                    input, grid, stream_, {gate, up, dst});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/metax/views.hpp b/src/ninetoothed/metax/views.hpp
+new file mode 100644
+index 00000000..9984ea45
+--- /dev/null
++++ b/src/ninetoothed/metax/views.hpp
+@@ -0,0 +1,114 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <initializer_list>
++#include <stdexcept>
++
++#include "data_type.h"
++#include "device.h"
++#include "metax_kernels.hpp"
++#include "tensor.h"
++
++namespace infini::ops::metax_nt {
++
++using KernelFn = void (*)(const ::ninetoothed::metax::View*, uint64_t, void*);
++
++struct Arg {
++  static constexpr std::size_t kMaxRank = 6;
++  const void* data = nullptr;
++  std::size_t ndim = 0;
++  std::array<int64_t, kMaxRank> sizes{};
++  std::array<int64_t, kMaxRank> strides{};
++
++  Arg(const void* ptr, std::initializer_list<int64_t> s = {},
++      std::initializer_list<int64_t> st = {})
++      : data(ptr), ndim(s.size()) {
++    if (s.size() > kMaxRank || st.size() > kMaxRank) {
++      throw std::invalid_argument("metax NineToothed view rank exceeds limit");
++    }
++    std::size_t idx = 0;
++    for (int64_t val : s) {
++      sizes[idx++] = val;
++    }
++    idx = 0;
++    for (int64_t val : st) {
++      strides[idx++] = val;
++    }
++  }
++
++  ::ninetoothed::metax::View view() const {
++    return {data, ndim == 0 ? nullptr : sizes.data(),
++            ndim == 0 ? nullptr : strides.data()};
++  }
++};
++
++inline bool is_supported_dtype(DataType dtype) {
++  return dtype == DataType::kBFloat16 || dtype == DataType::kFloat16;
++}
++
++inline bool is_aligned_16(const Tensor& tensor) {
++  return reinterpret_cast<uintptr_t>(tensor.data()) % 16 == 0;
++}
++
++inline bool is_compatible(const Tensor& lhs, const Tensor& rhs) {
++  return lhs.device().type() == Device::Type::kMetax &&
++         lhs.device() == rhs.device() && lhs.dtype() == rhs.dtype() &&
++         is_supported_dtype(lhs.dtype()) && lhs.IsContiguous() &&
++         rhs.IsContiguous();
++}
++
++inline int64_t dim(const Tensor& tensor, int axis) {
++  const int resolved =
++      axis < 0 ? static_cast<int>(tensor.ndim()) + axis : axis;
++  return static_cast<int64_t>(tensor.size(resolved));
++}
++
++inline int64_t count(const Tensor& tensor) {
++  return static_cast<int64_t>(tensor.numel());
++}
++
++inline uint64_t div_up(int64_t total, int64_t tile) {
++  return static_cast<uint64_t>((total + tile - 1) / tile);
++}
++
++inline bool is_row_broadcast(const Tensor& lhs, const Tensor& rhs) {
++  if (rhs.ndim() == 0 || rhs.ndim() > lhs.ndim()) {
++    return false;
++  }
++  const int64_t width = dim(lhs, -1);
++  if (dim(rhs, -1) != width) {
++    return false;
++  }
++  for (std::size_t axis = 0; axis + 1 < rhs.ndim(); ++axis) {
++    if (rhs.size(axis) != 1) {
++      return false;
++    }
++  }
++  return true;
++}
++
++inline void launch_by_dtype(KernelFn bf16_kernel, KernelFn fp16_kernel,
++                            const Tensor& reference, uint64_t grid,
++                            void* stream, std::initializer_list<Arg> args) {
++  constexpr std::size_t kMaxArgs = 12;
++  if (args.size() > kMaxArgs) {
++    throw std::invalid_argument("metax NineToothed view count exceeds limit");
++  }
++  std::array<::ninetoothed::metax::View, kMaxArgs> views{};
++  std::size_t idx = 0;
++  for (const auto& arg : args) {
++    views[idx++] = arg.view();
++  }
++  if (reference.dtype() == DataType::kBFloat16) {
++    bf16_kernel(views.data(), grid, stream);
++  } else if (reference.dtype() == DataType::kFloat16) {
++    fp16_kernel(views.data(), grid, stream);
++  } else {
++    throw std::invalid_argument(
++        "metax NineToothed kernels require BF16 or FP16 tensors");
++  }
++}
++
++}  // namespace infini::ops::metax_nt
+diff --git a/src/operator.h b/src/operator.h
+index 4b19415e..a0c3348a 100644
+--- a/src/operator.h
++++ b/src/operator.h
+@@ -87,7 +87,26 @@ struct CacheKey {
+   }
+ 
+  private:
++  void AbsorbAlignment(const Tensor& t) {
++#if defined(WITH_METAX) && defined(WITH_NINETOOTHED)
++    if (t.device().type() == Device::Type::kMetax) {
++      const bool aligned = reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
++      HashCombine(hash, aligned);
++      HashCombine(scalar_hash, aligned);
++    }
++#endif
++  }
++
++  void Absorb(const std::optional<Tensor>& t) {
++    HashCombine(hash, t);
++    HashCombine(scalar_hash, t);
++    if (t) {
++      AbsorbAlignment(*t);
++    }
++  }
++
+   void Absorb(const Tensor& t) {
++    AbsorbAlignment(t);
+     HashCombine(hash, t);
+     tensors.push_back(t);
+   }
+@@ -95,8 +114,7 @@ struct CacheKey {
+   void Absorb(const std::vector<Tensor>& ts) {
+     HashCombine(hash, ts.size());
+     for (const auto& t : ts) {
+-      HashCombine(hash, t);
+-      tensors.push_back(t);
++      Absorb(t);
+     }
+   }
+ 
+@@ -123,7 +141,7 @@ std::vector<std::size_t> ListToVector(List<values...>) {
+ }
+ 
+ template <typename ValueType, auto... values>
+-bool ListContains(ValueType value, List<values...>) {
++constexpr bool ListContains(ValueType value, List<values...>) {
+   return ((value == static_cast<ValueType>(values)) || ...);
+ }
+ 
+@@ -196,6 +214,11 @@ class HasMakeReturnValue
+     : public HasMakeReturnValueImpl<Key, std::decay_t<TensorLike>,
+                                     std::tuple<Args...>> {};
+ 
++inline bool DisableMetaXNineToothed() {
++  const char* value = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++  return value && std::string_view(value) == "1";
++}
++
+ inline bool TraceOperatorCallsEnabled() {
+   static const bool enabled = [] {
+     const char* value = std::getenv("INFINI_OPS_TRACE_CALLS");
+@@ -476,6 +499,12 @@ class Operator : public OperatorBase {
+         cache;
+     static thread_local std::size_t generation{0};
+ 
++    if constexpr (detail::ListContains(std::size_t{9},
++                     typename ActiveImplementations<Key, Device::Type::kMetax>::type{})) {
++      static thread_local bool previous = false;
++      const bool disabled = detail::DisableMetaXNineToothed();
++      if (disabled != previous) { cache.clear(); previous = disabled; }
++    }
+     const auto cache_generation =
+         cache_generation_.load(std::memory_order_relaxed);
+     if (generation != cache_generation) {
+@@ -576,6 +605,10 @@ class Operator : public OperatorBase {
+ 
+   static Config DefaultConfig(Device::Type dev_type) {
+     const auto default_index = DefaultImplementationIndex(dev_type);
++    if constexpr (detail::ListContains(std::size_t{9},
++                      typename ActiveImplementations<Key, Device::Type::kMetax>::type{})) {
++      if (dev_type == Device::Type::kMetax) return Config::Automatic();
++    }
+     if constexpr (detail::AutomaticDefault<Key>::value) {
+       return Config::Automatic();
+     }
+@@ -714,7 +747,10 @@ class Operator : public OperatorBase {
+           constexpr Device::Type kDev = decltype(device_tag)::value;
+           using Implementations =
+               typename ActiveImplementations<Key, kDev>::type;
+-          const bool automatic =
++          const bool disable_nt = kDev == Device::Type::kMetax &&
++              detail::ListContains(std::size_t{9}, Implementations{}) &&
++              detail::DisableMetaXNineToothed();
++          const bool automatic = (disable_nt && config.implementation_index() == 9) ||
+               config.implementation_index() == Config::kAutomaticImplementation;
+           const auto construct = [&](auto implementation_tag) {
+             constexpr std::size_t kImplementationIndex =
+@@ -757,7 +793,13 @@ class Operator : public OperatorBase {
+           if (automatic) {
+             // Selection has no kernel side effects. A constructor failure is
+             // propagated, never treated as permission to try another provider.
++            if constexpr (kDev == Device::Type::kMetax &&
++                          detail::ListContains(std::size_t{9}, Implementations{})) {
++              if (!disable_nt) construct(ValueTag<std::size_t{9}>{});
++              if (matched) return;
++            }
+             for (const auto index : detail::ListToVector(Implementations{})) {
++              if (kDev == Device::Type::kMetax && index == 9) continue;
+               detail::DispatchImplementation(index, construct,
+                                              "Operator::Make(automatic)",
+                                              Implementations{});
+diff --git a/tests/metax/harness.cpp b/tests/metax/harness.cpp
+new file mode 100644
+index 00000000..db392ca2
+--- /dev/null
++++ b/tests/metax/harness.cpp
+@@ -0,0 +1,141 @@
++#include <infini/ops.h>
++#include <pybind11/pybind11.h>
++#include <pybind11/stl.h>
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <typeinfo>
++#include <vector>
++
++namespace py = pybind11;
++using namespace infini::ops;
++
++namespace {
++
++Tensor ToTensor(py::handle obj) {
++  const auto dtype_name = py::str(obj.attr("dtype")).cast<std::string>();
++  DataType dtype;
++  if (dtype_name == "torch.bfloat16") {
++    dtype = DataType::kBFloat16;
++  } else if (dtype_name == "torch.float16") {
++    dtype = DataType::kFloat16;
++  } else if (dtype_name == "torch.int32") {
++    dtype = DataType::kInt32;
++  } else if (dtype_name == "torch.int64") {
++    dtype = DataType::kInt64;
++  } else if (dtype_name == "torch.float32") {
++    dtype = DataType::kFloat32;
++  } else {
++    throw std::invalid_argument("unsupported dtype: " + dtype_name);
++  }
++  return Tensor(
++      reinterpret_cast<void*>(obj.attr("data_ptr")().cast<uintptr_t>()),
++      obj.attr("shape").cast<std::vector<size_t>>(), dtype,
++      Device{Device::Type::kMetax, 0},
++      obj.attr("stride")().cast<std::vector<ptrdiff_t>>());
++}
++
++std::optional<Tensor> ToOptTensor(py::handle obj) {
++  if (obj.is_none()) {
++    return std::nullopt;
++  }
++  return ToTensor(obj);
++}
++
++Config MakeConfig(int slot, int64_t kv_bound) {
++  Config cfg = Config::Automatic();
++  if (slot >= 0) {
++    cfg.set_implementation_index(slot);
++  }
++  (void)kv_bound;
++  return cfg;
++}
++
++template <typename Op, typename... Args>
++std::string RunOrInspect(Handle& handle, const Config& cfg, bool inspect,
++                         int iters, const Args&... args) {
++  if (inspect) {
++    return typeid(*Op::Make(cfg, args...)).name();
++  }
++  for (int i = 0; i < iters; ++i) {
++    Op::Call(handle, cfg, args...);
++  }
++  return {};
++}
++
++std::string DispatchOp(const std::string& op, py::list tensors, int slot,
++                       uintptr_t stream, const std::string& mode,
++                       double scale, int64_t kv_bound, bool inspect,
++                       int iters) {
++  Handle handle;
++  handle.set_stream(reinterpret_cast<void*>(stream));
++  const Config cfg = MakeConfig(slot, kv_bound);
++
++  if (op == "add") {
++    return RunOrInspect<Add>(handle, cfg, inspect, iters, ToTensor(tensors[0]),
++                             ToTensor(tensors[1]), 1.0, ToTensor(tensors[2]));
++  }
++  if (op == "gelu") {
++    return RunOrInspect<Gelu>(handle, cfg, inspect, iters, ToTensor(tensors[0]),
++                              mode, ToTensor(tensors[1]));
++  }
++  if (op == "silu") {
++    return RunOrInspect<SiluAndMul>(handle, cfg, inspect, iters,
++                                    ToTensor(tensors[0]), ToTensor(tensors[1]));
++  }
++  if (op == "rms") {
++    return RunOrInspect<FusedAddRmsNorm>(
++        handle, cfg, inspect, iters, ToTensor(tensors[0]), ToTensor(tensors[1]),
++        ToOptTensor(tensors[2]), 1e-6f);
++  }
++  if (op == "layer_norm") {
++    return RunOrInspect<LayerNorm>(handle, cfg, inspect, iters,
++                                   ToTensor(tensors[0]), ToTensor(tensors[1]),
++                                   ToOptTensor(tensors[2]), 1e-6f,
++                                   ToTensor(tensors[3]));
++  }
++  if (op == "rope") {
++    return RunOrInspect<RotaryEmbedding>(
++        handle, cfg, inspect, iters, ToTensor(tensors[0]), ToTensor(tensors[1]),
++        ToOptTensor(tensors[2]), ToTensor(tensors[3]), int64_t{128}, true,
++        int64_t{0}, false);
++  }
++  if (op == "conv") {
++    const Tensor x = ToTensor(tensors[0]);
++    const Tensor w = ToTensor(tensors[1]);
++    const std::optional<Tensor> b = ToOptTensor(tensors[2]);
++    const Tensor out = ToTensor(tensors[3]);
++    const std::vector<int64_t> step{static_cast<int64_t>(w.size(2)),
++                                    static_cast<int64_t>(w.size(3))};
++    const std::vector<int64_t> zero{0, 0};
++    const std::vector<int64_t> one{1, 1};
++    return RunOrInspect<Convolution>(handle, cfg, inspect, iters, x, w, b, step,
++                                     zero, one, false, zero, int64_t{1}, out);
++  }
++  if (op == "flash_kv") {
++    const Tensor q = ToTensor(tensors[0]);
++    const Tensor kc = ToTensor(tensors[1]);
++    const Tensor vc = ToTensor(tensors[2]);
++    const std::optional<Tensor> seqlens = ToOptTensor(tensors[3]);
++    const std::optional<Tensor> block_table = ToOptTensor(tensors[4]);
++    const Tensor out = ToTensor(tensors[5]);
++    const std::optional<Tensor> none;
++    const std::vector<int64_t> window{-1, -1};
++    return RunOrInspect<FlashAttnWithKvcache>(
++        handle, cfg, inspect, iters, q, kc, vc, none, none, none, none, seqlens,
++        none, none, block_table, none, std::optional<double>{scale}, true,
++        window, 0.0, false, int64_t{0}, false, out, none);
++  }
++  throw std::invalid_argument("unknown op: " + op);
++}
++
++}  // namespace
++
++PYBIND11_MODULE(metax_ops_harness, m) {
++  m.def("dispatch", &DispatchOp, py::arg("op"), py::arg("tensors"),
++        py::arg("slot") = -1, py::arg("stream") = 0, py::arg("mode") = "",
++        py::arg("scale") = 0.0, py::arg("kv_bound") = 0,
++        py::arg("inspect") = false, py::arg("iters") = 1);
++}
+diff --git a/tests/metax/run.sh b/tests/metax/run.sh
+new file mode 100755
+index 00000000..7b8f9345
+--- /dev/null
++++ b/tests/metax/run.sh
+@@ -0,0 +1,19 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++here=$(cd "$(dirname "$0")" && pwd)
++out=${1:-/tmp/metax_ops_test}
++mkdir -p "$out"
++out=$(cd "$out" && pwd)
++
++py_inc=$(python -c "import sysconfig; print(sysconfig.get_path('include'))")
++pb_inc=$(python -c "import pybind11; print(pybind11.get_include())")
++
++g++ -std=c++17 -O2 -shared -fPIC \
++  -I"$MACA_PATH/include" -I"$MACA_PATH/include/mcr" \
++  -I"$pb_inc" -I"$py_inc" -I"$INFINI_ROOT/include" \
++  "$here/harness.cpp" \
++  -L"$INFINI_ROOT/lib" -linfiniops -linfinirt \
++  -o "$out/metax_ops_harness.so"
++
++PYTHONPATH="$out:${PYTHONPATH:-}" python "$here/test_metax_ops.py"
+diff --git a/tests/metax/test_metax_ops.py b/tests/metax/test_metax_ops.py
+new file mode 100644
+index 00000000..0413318d
+--- /dev/null
++++ b/tests/metax/test_metax_ops.py
+@@ -0,0 +1,276 @@
++"""Regression suite for all 8 MetaX NineToothed slot-9 operators (BF16 + FP16)."""
++
++import os
++import re
++import statistics
++
++import torch
++import torch.nn.functional as F
++
++import metax_ops_harness as harness
++
++
++def _slot_of(rtti: str) -> int:
++    match = re.search(r"Lm(\d+)EEE$", rtti)
++    if not match:
++        raise AssertionError(f"unexpected provider RTTI: {rtti}")
++    return int(match.group(1))
++
++
++def _bench_us(fn, stream, iters=20, warmups=2, repeats=5):
++    for _ in range(warmups):
++        fn(1)
++    torch.cuda.synchronize()
++    times = []
++    for _ in range(repeats):
++        e0 = torch.cuda.Event(enable_timing=True)
++        e1 = torch.cuda.Event(enable_timing=True)
++        e0.record(stream)
++        fn(iters)
++        e1.record(stream)
++        torch.cuda.synchronize()
++        times.append(e0.elapsed_time(e1) * 1000.0 / iters)
++    return statistics.median(times)
++
++
++def _check_ablation(
++    op,
++    tensors,
++    expected_slot,
++    stream_ptr,
++    *,
++    mode="",
++    scale=0.0,
++    kv_bound=0,
++    fallback_slot=0,
++):
++    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "0"
++    got_on = _slot_of(
++        harness.dispatch(op, tensors, -1, stream_ptr, mode, scale, kv_bound, True, 1)
++    )
++    assert got_on == expected_slot, (op, "NT_ON", got_on, expected_slot)
++
++    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "1"
++    got_off = _slot_of(
++        harness.dispatch(op, tensors, -1, stream_ptr, mode, scale, kv_bound, True, 1)
++    )
++    assert got_off == fallback_slot, (op, "NT_OFF", got_off, fallback_slot)
++    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "0"
++
++
++def _run_suite():
++    stream = torch.cuda.Stream()
++    s_ptr = stream.cuda_stream
++    scale = 128 ** -0.5
++
++    with torch.inference_mode(), torch.cuda.stream(stream):
++        # 1. Convolution (BF16 + FP16, oc=1/70/129, bias & plain, dual addresses)
++        for dt in (torch.bfloat16, torch.float16):
++            for n, c, h, w_in, oc, has_bias in (
++                (1, 3, 14, 14, 1, True),
++                (2, 3, 112, 112, 70, True),
++                (1, 3, 28, 28, 129, False),
++            ):
++                for _ in range(2):
++                    x = (torch.randn(n, c, h, w_in, device="cuda", dtype=dt) * 0.1).contiguous()
++                    wt = (torch.randn(oc, c, 14, 14, device="cuda", dtype=dt) * 0.1).contiguous()
++                    bi = (
++                        (torch.randn(oc, device="cuda", dtype=dt) * 0.1).contiguous()
++                        if has_bias
++                        else None
++                    )
++                    out = torch.empty(n, oc, h // 14, w_in // 14, device="cuda", dtype=dt)
++                    _check_ablation("conv", [x, wt, bi, out], 9, s_ptr)
++                    harness.dispatch("conv", [x, wt, bi, out], -1, s_ptr)
++                    ref = F.conv2d(x, wt, bi, stride=14)
++                    torch.testing.assert_close(
++                        out, ref, atol=0.02 if dt == torch.bfloat16 else 0.005, rtol=0.02
++                    )
++
++        # 2. FlashAttnWithKvcache (BF16 + FP16, B=1/4/16, S=1..2048, heterogeneous seqlens)
++        kc_pool = {
++            dt: (
++                torch.randn(160, 256, 4, 128, device="cuda", dtype=dt) * 0.2,
++                torch.randn(160, 256, 4, 128, device="cuda", dtype=dt) * 0.2,
++            )
++            for dt in (torch.bfloat16, torch.float16)
++        }
++        for dt in (torch.bfloat16, torch.float16):
++            kc, vc = kc_pool[dt]
++            cases = [
++                (1, [1]),
++                (1, [64]),
++                (1, [1024]),
++                (4, [33, 257, 513, 1024]),
++                (16, [512] * 16),
++                (16, [2048] * 16),
++            ]
++            for batch, seqlens_list in cases:
++                max_s = max(seqlens_list)
++                nblks = (max_s + 255) // 256
++                q = torch.randn(batch, 1, 28, 128, device="cuda", dtype=dt)
++                tab = (
++                    torch.arange(batch * nblks, device="cuda", dtype=torch.int32)
++                    .reshape(batch, nblks)
++                    % 160
++                )
++                lens = torch.tensor(seqlens_list, device="cuda", dtype=torch.int32)
++                out_nt = torch.empty_like(q)
++                out_ref = torch.empty_like(q)
++                _check_ablation(
++                    "flash_kv",
++                    [q, kc, vc, lens, tab, out_nt],
++                    9,
++                    s_ptr,
++                    scale=scale,
++                    kv_bound=max_s,
++                    fallback_slot=16,
++                )
++                harness.dispatch("flash_kv", [q, kc, vc, lens, tab, out_nt], 9, s_ptr, "", scale, max_s)
++                harness.dispatch("flash_kv", [q, kc, vc, lens, tab, out_ref], 16, s_ptr, "", scale, max_s)
++                torch.testing.assert_close(
++                    out_nt, out_ref, atol=0.02 if dt == torch.bfloat16 else 0.005, rtol=0.02
++                )
++
++            # Dense vision FA (q_seq > 1, no block_table) MUST fall through to slot 16
++            vq = torch.randn(2, 128, 16, 72, device="cuda", dtype=dt)
++            vk = torch.randn_like(vq)
++            vv = torch.randn_like(vq)
++            vo = torch.empty_like(vq)
++            os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "0"
++            got = _slot_of(
++                harness.dispatch("flash_kv", [vq, vk, vv, None, None, vo], -1, s_ptr, "", 72 ** -0.5, 0, True)
++            )
++            assert got == 16, f"dense vision FA must fall through to slot 16, got {got}"
++
++        # 3. FusedAddRmsNorm (B=1, 16, 1024; exact in-place residual)
++        for dt in (torch.bfloat16, torch.float16):
++            w = torch.randn(3584, device="cuda", dtype=dt)
++            for rows in (1, 16, 1024):
++                x = torch.randn(rows, 3584, device="cuda", dtype=dt)
++                r = torch.randn(rows, 3584, device="cuda", dtype=dt)
++                r_ref = (x.float() + r.float()).to(dt)
++                v = r_ref.float()
++                o_ref = (v * torch.rsqrt((v * v).mean(dim=-1, keepdim=True) + 1e-6) * w.float()).to(dt)
++                _check_ablation("rms", [x, r, w], 9, s_ptr)
++                harness.dispatch("rms", [x, r, w], -1, s_ptr)
++                torch.testing.assert_close(r, r_ref, atol=0, rtol=0)
++                torch.testing.assert_close(
++                    x, o_ref, atol=0.02 if dt == torch.bfloat16 else 0.005, rtol=0.02
++                )
++
++        # 4. SiluAndMul (B=1, 16, 1024)
++        for dt in (torch.bfloat16, torch.float16):
++            for rows in (1, 16, 1024):
++                inp = torch.randn(rows, 37888, device="cuda", dtype=dt)
++                out = torch.empty(rows, 18944, device="cuda", dtype=dt)
++                _check_ablation("silu", [inp, out], 9, s_ptr)
++                harness.dispatch("silu", [inp, out], -1, s_ptr)
++                ref = (F.silu(inp[:, :18944].float()) * inp[:, 18944:].float()).to(dt)
++                torch.testing.assert_close(
++                    out, ref, atol=0.04 if dt == torch.bfloat16 else 0.01, rtol=0.02
++                )
++
++        # 5. RotaryEmbedding (B=1, 16, 32 fused Q+K + V zero-contamination; B=64 -> slot 0)
++        for dt in (torch.bfloat16, torch.float16):
++            cs = torch.randn(4096, 128, device="cuda", dtype=dt)
++            for toks, exp_slot in [(1, 9), (16, 9), (32, 9), (64, 0)]:
++                qkv = torch.randn(toks, 36, 128, device="cuda", dtype=dt)
++                qkv_ref = qkv.clone()
++                v_orig = qkv[:, 32:, :].clone()
++                pos = torch.arange(toks, device="cuda", dtype=torch.int64)
++                _check_ablation("rope", [pos, qkv[:, :28, :], qkv[:, 28:32, :], cs], exp_slot, s_ptr)
++                harness.dispatch("rope", [pos, qkv[:, :28, :], qkv[:, 28:32, :], cs], -1, s_ptr)
++                harness.dispatch("rope", [pos, qkv_ref[:, :28, :], qkv_ref[:, 28:32, :], cs], 0, s_ptr)
++                torch.testing.assert_close(qkv[:, 32:, :], v_orig, atol=0, rtol=0)
++                torch.testing.assert_close(
++                    qkv[:, :32, :],
++                    qkv_ref[:, :32, :],
++                    atol=0.04 if dt == torch.bfloat16 else 0.005,
++                    rtol=0.02,
++                )
++
++        # 6. Add (residual, broadcast, CacheKey::AbsorbAlignment 2B offset fallback, non-contiguous)
++        for dt in (torch.bfloat16, torch.float16):
++            x = torch.randn(16, 3584, device="cuda", dtype=dt)
++            y = torch.randn_like(x)
++            b = torch.randn(1, 3584, device="cuda", dtype=dt)
++            out = torch.empty_like(x)
++            _check_ablation("add", [x, y, out], 9, s_ptr)
++            harness.dispatch("add", [x, y, out], -1, s_ptr)
++            torch.testing.assert_close(out, x + y, atol=0, rtol=0)
++            _check_ablation("add", [x, b, out], 9, s_ptr)
++            harness.dispatch("add", [x, b, out], -1, s_ptr)
++            torch.testing.assert_close(out, x + b, atol=0, rtol=0)
++
++            xa = torch.randn(8193, device="cuda", dtype=dt)
++            ya = torch.randn(8193, device="cuda", dtype=dt)
++            oa = torch.empty(8193, device="cuda", dtype=dt)
++            assert _slot_of(harness.dispatch("add", [xa[:8192], ya[:8192], oa[:8192]], -1, s_ptr, "", 0.0, 0, True)) == 9
++            assert _slot_of(harness.dispatch("add", [xa[1:], ya[1:], oa[1:]], -1, s_ptr, "", 0.0, 0, True)) == 0
++            harness.dispatch("add", [xa[1:], ya[1:], oa[1:]], -1, s_ptr)
++            torch.testing.assert_close(oa[1:], xa[1:] + ya[1:], atol=0, rtol=0)
++
++            xnc = torch.randn(16, 7168, device="cuda", dtype=dt)[:, ::2]
++            ync = torch.randn_like(xnc)
++            onc = torch.empty(16, 3584, device="cuda", dtype=dt)
++            assert _slot_of(harness.dispatch("add", [xnc, ync, onc], -1, s_ptr, "", 0.0, 0, True)) == 0
++
++        # 7. Gelu (none + tanh) & 8. LayerNorm
++        for dt in (torch.bfloat16, torch.float16):
++            gx = torch.randn(64, 4304, device="cuda", dtype=dt)
++            go = torch.empty_like(gx)
++            for mode in ("none", "tanh"):
++                _check_ablation("gelu", [gx, go], 9, s_ptr, mode=mode)
++                harness.dispatch("gelu", [gx, go], -1, s_ptr, mode)
++                ref = F.gelu(gx.float(), approximate=mode).to(dt)
++                torch.testing.assert_close(
++                    go, ref, atol=0.02 if dt == torch.bfloat16 else 0.005, rtol=0.02
++                )
++
++            lx = torch.randn(64, 3584, device="cuda", dtype=dt)
++            lw = torch.randn(3584, device="cuda", dtype=dt)
++            lb = torch.randn(3584, device="cuda", dtype=dt)
++            lo = torch.empty_like(lx)
++            _check_ablation("layer_norm", [lx, lw, lb, lo], 9, s_ptr)
++            harness.dispatch("layer_norm", [lx, lw, lb, lo], -1, s_ptr)
++            ref = F.layer_norm(lx.float(), (3584,), lw.float(), lb.float(), 1e-6).to(dt)
++            torch.testing.assert_close(
++                lo, ref, atol=0.02 if dt == torch.bfloat16 else 0.005, rtol=0.02
++            )
++
++        # Zero-inversion performance check (BF16)
++        q16 = torch.randn(16, 1, 28, 128, device="cuda", dtype=torch.bfloat16)
++        kc, vc = kc_pool[torch.bfloat16]
++        tab16 = torch.arange(32, device="cuda", dtype=torch.int32).reshape(16, 2)
++        lens16 = torch.full((16,), 512, device="cuda", dtype=torch.int32)
++        o16 = torch.empty_like(q16)
++        t_nt = _bench_us(
++            lambda it: harness.dispatch("flash_kv", [q16, kc, vc, lens16, tab16, o16], 9, s_ptr, "", scale, 512, False, it),
++            stream,
++        )
++        t_lk = _bench_us(
++            lambda it: harness.dispatch("flash_kv", [q16, kc, vc, lens16, tab16, o16], 16, s_ptr, "", scale, 512, False, it),
++            stream,
++        )
++        print(f"Perf check flash_kv B=16 S=512: slot9={t_nt:.1f}us vs slot16={t_lk:.1f}us ({t_lk / t_nt:.2f}x)", flush=True)
++        assert t_nt < t_lk, f"flash_kv perf inversion: {t_nt} >= {t_lk}"
++
++        s_in = torch.randn(1024, 37888, device="cuda", dtype=torch.bfloat16)
++        s_out = torch.empty(1024, 18944, device="cuda", dtype=torch.bfloat16)
++        t_s9 = _bench_us(
++            lambda it: harness.dispatch("silu", [s_in, s_out], 9, s_ptr, "", 0.0, 0, False, it),
++            stream,
++        )
++        t_s0 = _bench_us(
++            lambda it: harness.dispatch("silu", [s_in, s_out], 0, s_ptr, "", 0.0, 0, False, it),
++            stream,
++        )
++        print(f"Perf check silu 1024x18944: slot9={t_s9:.1f}us vs slot0={t_s0:.1f}us ({t_s0 / t_s9:.2f}x)", flush=True)
++        assert t_s9 < t_s0, f"silu perf inversion: {t_s9} >= {t_s0}"
++
++    print("ALL 8 MetaX NineToothed slot-9 operators PASSED (BF16+FP16, B=1/16, alignment, ablation, zero-inversion)!", flush=True)
++
++
++if __name__ == "__main__":
++    _run_suite()
