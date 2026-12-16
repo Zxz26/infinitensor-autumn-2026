@@ -1,0 +1,696 @@
+diff --git a/src/ninetoothed/backends/emitters/ssa.py b/src/ninetoothed/backends/emitters/ssa.py
+index 416ab37..cac6bc1 100644
+--- a/src/ninetoothed/backends/emitters/ssa.py
++++ b/src/ninetoothed/backends/emitters/ssa.py
+@@ -2232,6 +2232,13 @@ def _render_unchecked_scalar_expr(
+     name = opcode.split(".", 1)[1]
+ 
+     if opcode.startswith(("math.", "call.")):
++        if name in {"arange", "program_id"}:
++            # Triton requires literal/constexpr endpoints, even when the SSA
++            # value has already been named in the surrounding block.
++            args = tuple(target.literal(producer.attrs["value"])
++                         if (producer := ctx.operations.get(operand)) is not None
++                         and producer.opcode == "arith.constant" else arg
++                         for operand, arg in zip(op.operands, args))
+         if target.vector_value_semantics and "libdevice." in str(
+             op.attrs.get("callee", "")
+         ):
+diff --git a/src/ninetoothed/backends/emitters/triton.py b/src/ninetoothed/backends/emitters/triton.py
+index 5998619..0e044e8 100644
+--- a/src/ninetoothed/backends/emitters/triton.py
++++ b/src/ninetoothed/backends/emitters/triton.py
+@@ -106,6 +106,8 @@ class TritonTarget(EmitterTarget):
+             else f"tl.{common.normalize_dtype(dtype)}"
+         )
+ 
++        if shape == "()":
++            return f"tl.cast({value}, {dtype_expr})"
+         return f"tl.broadcast_to(tl.cast({value}, {dtype_expr}), {shape})"
+ 
+     def literal(self, value: Any) -> str:
+@@ -258,6 +260,8 @@ class TritonTarget(EmitterTarget):
+             "ceil": "tl.ceil",
+             "cos": "tl.cos",
+             "cosh": "tl.cosh",
++            "arange": "tl.arange",
++            "program_id": "tl.program_id",
+             "erf": "tl.erf",
+             "exp": "tl.exp",
+             "exp2": "tl.exp2",
+@@ -779,7 +783,9 @@ _EXP_INPUT = """
+ @triton.jit
+ def _nt_exp_input(value):
+     tensor_value = _nt_cast_like(value, value)
+-    if tensor_value.dtype == tl.float16 or tensor_value.dtype == tl.bfloat16:
++    if tensor_value.dtype == tl.float16:
++        return tensor_value.to(tl.float32)
++    elif tensor_value.dtype == tl.bfloat16:
+         return tensor_value.to(tl.float32)
+     else:
+         return tensor_value
+diff --git a/src/ninetoothed/backends/materializers/iluvatar_aot.hpp b/src/ninetoothed/backends/materializers/iluvatar_aot.hpp
+new file mode 100644
+index 0000000..3222180
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/iluvatar_aot.hpp
+@@ -0,0 +1,91 @@
++#pragma once
++
++#include <cuda.h>
++#include <cuda_runtime.h>
++
++#include <cstdint>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <stdexcept>
++#include <string>
++#include <utility>
++
++namespace ninetoothed::iluvatar {
++
++struct View {
++  const void* data;
++  const int64_t* sizes;
++  const int64_t* strides;
++};
++
++inline void check(cudaError_t status, const char* op) {
++  if (status != cudaSuccess) {
++    throw std::runtime_error(std::string(op) + ": " + cudaGetErrorString(status));
++  }
++}
++
++inline void check(CUresult status, const char* op) {
++  if (status == CUDA_SUCCESS) {
++    return;
++  }
++  const char* message = nullptr;
++  cuGetErrorString(status, &message);
++  throw std::runtime_error(
++      std::string(op) + ": " + (message ? message : std::to_string(status)));
++}
++
++// One instance per generated kernel. Module lifetime follows the device context.
++class ModuleCache {
++ public:
++  void launch(const void* image, const char* symbol, uint64_t grid,
++              unsigned threads, unsigned shared, void* stream, void** args) {
++    if (grid == 0) {
++      return;
++    }
++    if (grid > static_cast<uint64_t>(std::numeric_limits<int>::max())) {
++      throw std::overflow_error("grid exceeds Corex limit");
++    }
++
++    int device = 0;
++    CUcontext context = nullptr;
++    check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++    if (!context) {
++      check(cudaFree(0), "init primary context");
++      check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++    }
++    check(cuCtxGetDevice(&device), "cuCtxGetDevice");
++
++    Entry* entry = nullptr;
++    {
++      std::lock_guard<std::mutex> guard(mutex_);
++      entry = &devices_[{device, context}];
++    }
++    std::call_once(entry->once, [&] {
++      check(cuModuleLoadData(&entry->module, image), "cuModuleLoadData");
++      const CUresult status =
++          cuModuleGetFunction(&entry->function, entry->module, symbol);
++      if (status != CUDA_SUCCESS) {
++        (void)cuModuleUnload(entry->module);
++        check(status, "cuModuleGetFunction");
++      }
++    });
++
++    check(cuLaunchKernel(entry->function, static_cast<unsigned>(grid), 1, 1,
++                         threads, 1, 1, shared, static_cast<CUstream>(stream),
++                         args, nullptr),
++          symbol);
++  }
++
++ private:
++  struct Entry {
++    std::once_flag once;
++    CUmodule module{};
++    CUfunction function{};
++  };
++
++  std::mutex mutex_;
++  std::map<std::pair<int, CUcontext>, Entry> devices_;
++};
++
++}  // namespace ninetoothed::iluvatar
+diff --git a/src/ninetoothed/backends/materializers/iluvatar_aot.py b/src/ninetoothed/backends/materializers/iluvatar_aot.py
+new file mode 100644
+index 0000000..59e8e6c
+--- /dev/null
++++ b/src/ninetoothed/backends/materializers/iluvatar_aot.py
+@@ -0,0 +1,196 @@
++"""Export a lowered NineToothed Triton kernel for a native Corex caller."""
++
++from pathlib import Path
++import re
++
++from ninetoothed.compiler.runtime import import_python_module
++
++
++def _build_kernel_bindings(
++    fn,
++    meta,
++    *,
++    block,
++    const_strides,
++    aligned_inputs,
++    divisible_by,
++    constexpr_params,
++):
++    """Map SSA inputs and metadata symbols to Triton signatures and C++ checks."""
++    multiples = dict(divisible_by or {})
++    declared = dict(const_strides or {})
++    fixed = dict(constexpr_params or {})
++    aligned = set(aligned_inputs)
++    constants = {}
++    checks = []
++    attributes = []
++    bindings = {}
++
++    for idx, value in enumerate(meta["ssa"]["inputs"]):
++        attrs = value["type"]["attrs"]
++        dtype = attrs["source_dtype"]
++        if attrs["source_ndim"]:
++            if idx in aligned:
++                aligned.remove(idx)
++                attributes.append(fn.arg_names.index(value["name"]))
++                checks.append(
++                    f"  if (reinterpret_cast<uintptr_t>(views[{idx}].data) % 16 != 0) {{\n"
++                    f'    throw std::invalid_argument("unaligned input {idx}");\n'
++                    "  }"
++                )
++            bindings[value["name"]] = ("*" + dtype, f"&views[{idx}].data")
++        else:
++            bindings[value["name"]] = (dtype, f"views[{idx}].data")
++
++        for field, names in (
++            ("sizes", attrs["source_shape"]),
++            ("strides", attrs["source_strides"]),
++        ):
++            for axis, symbol in enumerate(names):
++                bindings[symbol] = ("i64", f"&views[{idx}].{field}[{axis}]")
++                if (idx, field, axis) in fixed:
++                    expected = fixed.pop((idx, field, axis))
++                    if type(expected) is not int or expected < 0:
++                        raise ValueError("expected a nonnegative integer layout constant")
++                    if symbol in fn.arg_names:
++                        constants[symbol] = expected
++                    checks.append(
++                        f"  if (views[{idx}].{field}[{axis}] != {expected}) {{\n"
++                        f'    throw std::invalid_argument("layout mismatch");\n'
++                        "  }"
++                    )
++                if (idx, field, axis) in multiples:
++                    factor = multiples.pop((idx, field, axis))
++                    if type(factor) is not int or factor != 16:
++                        raise ValueError("divisibility must be 16")
++                    if symbol in fn.arg_names:
++                        attributes.append(fn.arg_names.index(symbol))
++                    checks.append(
++                        f"  if (views[{idx}].{field}[{axis}] % {factor} != 0) {{\n"
++                        f'    throw std::invalid_argument("divisibility mismatch");\n'
++                        "  }"
++                    )
++                if field == "strides" and (idx, axis) in declared:
++                    stride = declared.pop((idx, axis))
++                    if type(stride) is not int or stride not in (0, 1):
++                        raise ValueError("constant stride must be 0 or 1")
++                    if symbol in fn.arg_names:
++                        constants[symbol] = stride
++                    checks.append(
++                        f"  if (views[{idx}].strides[{axis}] != {stride}) {{\n"
++                        f'    throw std::invalid_argument("stride mismatch at input {idx}, '
++                        f'axis {axis}");\n'
++                        "  }"
++                    )
++
++    if declared or aligned or multiples or fixed:
++        raise ValueError("unknown input or stride axis")
++
++    if "BLOCK" in fn.arg_names:
++        constants["BLOCK"] = block
++
++    return bindings, constants, attributes, checks
++
++
++def export_iluvatar(
++    artifact,
++    directory,
++    *,
++    block=256,
++    num_warps=4,
++    num_stages=2,
++    const_strides=None,
++    aligned_inputs=(),
++    divisible_by=None,
++    constexpr_params=None,
++):
++    """Compile a lowered Triton artifact to an embedded Corex cubin launcher.
++
++    Views follow the SSA input order. The caller passes a 1-D grid and the
++    active device stream. Rank-0 scalars point to host storage. Contracts for
++    alignment, divisibility (16), constant strides (0/1), and constexpr layout
++    dimensions are verified before calling cuLaunchKernel.
++    """
++    import triton
++    from triton.backends.compiler import AttrsDescriptor
++    from triton.compiler import ASTSource
++
++    out_dir = Path(directory)
++    out_dir.mkdir(parents=True, exist_ok=True)
++    name = artifact.kernel_name
++    if not re.fullmatch(r"[A-Za-z_]\w*", name):
++        raise ValueError("kernel name must be a C identifier")
++
++    source_path = out_dir / f"{name}.py"
++    source_path.write_text(artifact.primary_source, encoding="utf-8")
++    fn = getattr(import_python_module(source_path), f"{name}_kernel")
++
++    bindings, constants, attributes, checks = _build_kernel_bindings(
++        fn,
++        artifact.metadata,
++        block=block,
++        const_strides=const_strides,
++        aligned_inputs=aligned_inputs,
++        divisible_by=divisible_by,
++        constexpr_params=constexpr_params,
++    )
++
++    signature = {
++        arg: bindings[arg][0] for arg in fn.arg_names if arg not in constants
++    }
++    desc = AttrsDescriptor()
++    desc.property_values["tt.divisibility"] = 16
++    desc.arg_properties["tt.divisibility"] = attributes
++    desc._init_slots()
++
++    result = triton.compile(
++        ASTSource(fn, signature, constants=constants, attrs=desc),
++        options={"num_warps": num_warps, "num_stages": num_stages},
++    )
++    info = result.metadata
++    if info.target.backend != "cuda" or "iluvatar_kernel" not in result.asm.get("llir", ""):
++        raise ValueError(f"expected Corex target, got {info.target}")
++
++    # Verify Corex entry ABI parameter count matches the runtime argument list.
++    entry = next(
++        line
++        for line in result.asm["llir"].splitlines()
++        if line.startswith("define ") and f"@{info.name}(" in line
++    )
++    param_list = entry.split(f"@{info.name}(", 1)[1].rsplit(")", 1)[0]
++    if len(param_list.split(",")) != len(signature):
++        raise ValueError(f"unexpected Corex kernel ABI: {entry}")
++
++    image = result.asm["cubin"]
++    if not image.startswith(b"\x7fELF\x02"):
++        raise ValueError("expected an ELF64 Corex image")
++
++    params = [bindings[arg][1] for arg in fn.arg_names if arg not in constants]
++    arg_exprs = ", ".join(
++        f"const_cast<void*>(static_cast<const void*>({expr}))" for expr in params
++    )
++    check_block = "\n".join(checks)
++    byte_csv = ",".join(map(str, image))
++    threads = num_warps * info.target.warp_size
++
++    unit = (
++        f"\nvoid {name}(const View* views, uint64_t grid, void* stream) {{\n"
++        f"  alignas(16) static const unsigned char image[] = {{{byte_csv}}};\n"
++        f"{check_block}\n"
++        "  static ModuleCache cache;\n"
++        f"  void* args[] = {{{arg_exprs}}};\n"
++        f'  cache.launch(image, "{info.name}", grid, {threads}, {info.shared}, '
++        "stream, args);\n"
++        "}\n"
++    )
++    (out_dir / f"{name}.inc").write_text(unit, encoding="utf-8")
++
++    return {
++        "entry": info.name,
++        "bytes": len(image),
++        "signature": signature,
++        "constants": constants,
++        "warps": num_warps,
++        "warp_size": info.target.warp_size,
++        "shared": info.shared,
++    }
+diff --git a/src/ninetoothed/frontend/python.py b/src/ninetoothed/frontend/python.py
+index 80c3f03..0c23811 100644
+--- a/src/ninetoothed/frontend/python.py
++++ b/src/ninetoothed/frontend/python.py
+@@ -1176,6 +1176,21 @@ class _ApplicationSSABuilder:
+ 
+         name = _call_leaf_name(node.func)
+ 
++        if name == "arange" and len(node.args) == 2 and all(
++            isinstance(arg, ast.Constant) and type(arg.value) is int for arg in node.args
++        ):
++            operands = tuple(self._lower_expr(arg, operations, env).name for arg in node.args)
++            extent = node.args[1].value - node.args[0].value
++            return self._emit(operations, "call.arange", operands=operands,
++                              attrs={"callee": _unparse(node.func), "extent": extent},
++                              result_type=ssa.Type(kind="tensor", shape=(str(extent),), dtype="int32"))
++
++        if name == "program_id" and len(node.args) == 1:
++            axis = self._lower_expr(node.args[0], operations, env)
++            return self._emit(operations, "call.program_id", operands=(axis.name,),
++                              attrs={"callee": _unparse(node.func)},
++                              result_type=ssa.Type(kind="scalar", dtype="int32"))
++
+         if name == "cast":
+             if len(node.args) != 2 or node.keywords:
+                 raise _lowering_error(
+diff --git a/src/ninetoothed/ir/operations.py b/src/ninetoothed/ir/operations.py
+index 1bc99c9..ead775e 100644
+--- a/src/ninetoothed/ir/operations.py
++++ b/src/ninetoothed/ir/operations.py
+@@ -148,7 +148,11 @@ def verify_operation_types(
+     }
+     expected = None
+ 
+-    if code == "dtype.constant":
++    if code == "call.arange" and "extent" in operation.attrs:
++        expected = ssa.Type(kind="tensor", shape=(str(operation.attrs["extent"]),), dtype="int32")
++    elif code == "call.program_id":
++        expected = ssa.Type(kind="scalar", dtype="int32")
++    elif code == "dtype.constant":
+         from ninetoothed.dtype import normalize_dtype
+ 
+         value = operation.attrs.get("value")
+diff --git a/tests/test_iluvatar_aot.py b/tests/test_iluvatar_aot.py
+new file mode 100644
+index 0000000..f5706d8
+--- /dev/null
++++ b/tests/test_iluvatar_aot.py
+@@ -0,0 +1,297 @@
++"""Exercise the Corex dynamic AOT ABI without a Python or PyTorch runtime."""
++
++import os
++from pathlib import Path
++import subprocess
++
++import pytest
++
++import ninetoothed as nt
++
++
++def _require_corex():
++    corex = os.environ.get("CUDA_HOME")
++    if not corex:
++        pytest.skip("Corex toolchain required")
++    import triton
++
++    if triton.runtime.driver.active.get_current_target().warp_size != 64:
++        pytest.skip("Corex device required")
++    return corex
++
++
++def layout(x, y, out):
++    return tuple(t.tile((256,)) for t in (x, y, out))
++
++
++def addition(x, y, out):
++    out = x + y
++
++
++@pytest.mark.parametrize("y_stride", [None, 0, 1])
++def test_iluvatar_dynamic_aot(tmp_path, y_stride):
++    corex = _require_corex()
++    from ninetoothed.backends.materializers import iluvatar_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        layout,
++        addition,
++        specs,
++        backend="triton",
++        kernel_name="add_bf16",
++        max_num_configs=1,
++    )
++    const_strides = {(1, 0): y_stride} if y_stride is not None else None
++    meta = iluvatar_aot.export_iluvatar(
++        artifact, tmp_path, const_strides=const_strides
++    )
++    assert meta["warp_size"] == 64 and meta["bytes"] > 0
++
++    (tmp_path / "main.cpp").write_text(
++        r"""
++#include <cstdint>
++#include <future>
++#include <vector>
++
++#include "iluvatar_aot.hpp"
++
++namespace ninetoothed::iluvatar {
++#include "add_bf16.inc"
++}
++
++static void trial(int64_t n, int64_t stride) {
++  using namespace ninetoothed::iluvatar;
++  check(cudaSetDevice(0), "device");
++  const int64_t guard = 256;
++  const int64_t y_stride = SPECIALIZED ? Y_STRIDE : (stride == 2 ? 0 : 1);
++  const int64_t x_len = n * stride + guard;
++  const int64_t y_len = (y_stride ? n * y_stride : 1) + guard;
++  const int64_t out_len = n + guard;
++
++  std::vector<uint16_t> x_h(x_len, 0x3f80);  // 1.0 in bf16
++  std::vector<uint16_t> y_h(y_len, 0x4000);  // 2.0 in bf16
++  std::vector<uint16_t> out_h(out_len, 0xffff);
++  void *x_d = nullptr, *y_d = nullptr, *out_d = nullptr;
++  check(cudaMalloc(&x_d, x_len * 2), "malloc x");
++  check(cudaMalloc(&y_d, y_len * 2), "malloc y");
++  check(cudaMalloc(&out_d, out_len * 2), "malloc out");
++  check(cudaMemcpy(x_d, x_h.data(), x_len * 2, cudaMemcpyHostToDevice), "copy x");
++  check(cudaMemcpy(y_d, y_h.data(), y_len * 2, cudaMemcpyHostToDevice), "copy y");
++  check(cudaMemcpy(out_d, out_h.data(), out_len * 2, cudaMemcpyHostToDevice), "copy out");
++
++  const int64_t one = 1;
++  const View views[] = {{x_d, &n, &stride}, {y_d, &n, &y_stride}, {out_d, &n, &one}};
++  add_bf16(views, (n + 255) / 256, nullptr);
++  check(cudaDeviceSynchronize(), "sync");
++  check(cudaMemcpy(out_h.data(), out_d, out_len * 2, cudaMemcpyDeviceToHost), "read out");
++
++  for (int64_t i = 0; i < n; ++i) {
++    if (out_h[i] != 0x4040) {  // 3.0 in bf16
++      std::exit(1);
++    }
++  }
++  for (int64_t i = n; i < out_len; ++i) {
++    if (out_h[i] != 0xffff) {
++      std::exit(2);
++    }
++  }
++  check(cudaFree(x_d), "free x");
++  check(cudaFree(y_d), "free y");
++  check(cudaFree(out_d), "free out");
++}
++
++int main() {
++  auto concurrent = std::async(std::launch::async, trial, 1027, 2);
++  trial(257, 1);
++  concurrent.get();
++  trial(1027, 2);
++  return 0;
++}
++""",
++        encoding="utf-8",
++    )
++
++    executable = tmp_path / "test"
++    subprocess.run(
++        [
++            "c++",
++            "-std=c++17",
++            "-O2",
++            "-pthread",
++            "-DNDEBUG",
++            f"-DSPECIALIZED={int(y_stride is not None)}",
++            f"-DY_STRIDE={y_stride or 0}",
++            "-I" + str(Path(iluvatar_aot.__file__).parent),
++            "-I" + corex + "/include",
++            str(tmp_path / "main.cpp"),
++            "-L" + corex + "/lib64",
++            "-lcuda",
++            "-lcudart",
++            "-o",
++            str(executable),
++        ],
++        check=True,
++    )
++    deps = subprocess.check_output(["ldd", str(executable)], text=True).lower()
++    assert "python" not in deps and "libtorch" not in deps
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_iluvatar_launch_contracts(tmp_path):
++    corex = _require_corex()
++    from ninetoothed.backends.materializers import iluvatar_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        layout,
++        addition,
++        specs,
++        backend="triton",
++        kernel_name="checked_add",
++        max_num_configs=1,
++    )
++    iluvatar_aot.export_iluvatar(
++        artifact,
++        tmp_path,
++        const_strides={(1, 0): 0},
++        aligned_inputs=(0,),
++        divisible_by={(2, "sizes", 0): 16},
++    )
++    source = tmp_path / "contracts.cpp"
++    source.write_text(
++        r"""
++#include "iluvatar_aot.hpp"
++
++namespace ninetoothed::iluvatar {
++#include "checked_add.inc"
++}
++
++int main() {
++  using namespace ninetoothed::iluvatar;
++  alignas(16) unsigned char storage[32]{};
++  int64_t n = 16, stride = 1, zero = 0;
++  View views[] = {{storage, &n, &stride}, {storage, &n, &zero}, {storage, &n, &stride}};
++  auto rejected = [&] {
++    try {
++      checked_add(views, 0, nullptr);
++    } catch (const std::invalid_argument&) {
++      return true;
++    }
++    return false;
++  };
++  checked_add(views, 0, nullptr);
++  views[0].data = storage + 2;
++  if (!rejected()) return 1;
++  views[0].data = storage;
++  zero = 1;
++  if (!rejected()) return 2;
++  zero = 0;
++  n = 17;
++  return rejected() ? 0 : 3;
++}
++""",
++        encoding="utf-8",
++    )
++    executable = tmp_path / "contracts"
++    subprocess.run(
++        [
++            "c++",
++            "-std=c++17",
++            "-DNDEBUG",
++            "-pthread",
++            "-I" + str(Path(iluvatar_aot.__file__).parent),
++            "-I" + corex + "/include",
++            str(source),
++            "-L" + corex + "/lib64",
++            "-lcuda",
++            "-lcudart",
++            "-o",
++            str(executable),
++        ],
++        check=True,
++    )
++    subprocess.run([str(executable)], check=True, timeout=60)
++
++
++def test_iluvatar_null_context_launch(tmp_path):
++    corex = _require_corex()
++    from ninetoothed.backends.materializers import iluvatar_aot
++    from ninetoothed.compiler import lower
++
++    specs = tuple(nt.Tensor(1, dtype=nt.bfloat16) for _ in range(3))
++    artifact = lower(
++        layout,
++        addition,
++        specs,
++        backend="triton",
++        kernel_name="null_ctx_add",
++        max_num_configs=1,
++    )
++    iluvatar_aot.export_iluvatar(artifact, tmp_path)
++    source = tmp_path / "null_ctx.cpp"
++    source.write_text(
++        r"""
++#include <cstdint>
++#include <future>
++#include <vector>
++
++#include "iluvatar_aot.hpp"
++
++namespace ninetoothed::iluvatar {
++#include "null_ctx_add.inc"
++}
++
++int main() {
++  using namespace ninetoothed::iluvatar;
++  check(cudaSetDevice(0), "device");
++  const int64_t n = 256, stride = 1;
++  std::vector<uint16_t> ones(n, 0x3f80), out_h(n, 0);
++  void *in_d = nullptr, *out_d = nullptr;
++  const size_t bytes = n * sizeof(uint16_t);
++  check(cudaMalloc(&in_d, bytes), "malloc in");
++  check(cudaMalloc(&out_d, bytes), "malloc out");
++  check(cudaMemcpy(in_d, ones.data(), bytes, cudaMemcpyHostToDevice), "upload");
++  check(cudaMemset(out_d, 0, bytes), "clear");
++
++  // Launch from a fresh thread without a bound CUDA context.
++  auto fut = std::async(std::launch::async, [&] {
++    const View views[] = {{in_d, &n, &stride}, {in_d, &n, &stride}, {out_d, &n, &stride}};
++    null_ctx_add(views, 1, nullptr);
++    check(cudaDeviceSynchronize(), "sync");
++  });
++  fut.get();
++
++  check(cudaMemcpy(out_h.data(), out_d, bytes, cudaMemcpyDeviceToHost), "download");
++  for (auto v : out_h) {
++    if (v != 0x4000) return 1;
++  }
++  check(cudaFree(in_d), "free in");
++  check(cudaFree(out_d), "free out");
++  return 0;
++}
++""",
++        encoding="utf-8",
++    )
++    executable = tmp_path / "null_ctx"
++    subprocess.run(
++        [
++            "c++",
++            "-std=c++17",
++            "-O2",
++            "-DNDEBUG",
++            "-pthread",
++            "-I" + str(Path(iluvatar_aot.__file__).parent),
++            "-I" + corex + "/include",
++            str(source),
++            "-L" + corex + "/lib64",
++            "-lcuda",
++            "-lcudart",
++            "-o",
++            str(executable),
++        ],
++        check=True,
++    )
++    subprocess.run([str(executable)], check=True, timeout=60)

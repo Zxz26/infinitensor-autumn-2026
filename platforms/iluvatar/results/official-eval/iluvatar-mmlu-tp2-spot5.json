@@ -1,0 +1,130 @@
+{
+  "platform": "iluvatar-bi-v150-ivcore11",
+  "tp": 2,
+  "benchmark": "mmlu",
+  "split": "test",
+  "subject_arg": "abstract_algebra,anatomy,astronomy,business_ethics,clinical_knowledge",
+  "enable_paged_attn": true,
+  "attn": "paged-attn",
+  "official_commits": {
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b",
+    "InfiniOps": "c81cd47117ca87bc7675c18117bb43eb25301670",
+    "InfiniLM": "aad7f15105ac2da588065dec4876ffcf8e84da3f"
+  },
+  "nt_off": {
+    "disable_nt": true,
+    "tp": 2,
+    "gpu": "0,1",
+    "wall_seconds": 925.151,
+    "eval_latency_seconds": 903.42,
+    "total_tokens": 87945,
+    "throughput_tok_s": 97.35,
+    "overall": {
+      "subject": "Overall",
+      "correct": 427,
+      "total": 752,
+      "accuracy_csv": 0.5678,
+      "accuracy_raw": 0.5678191489361702
+    },
+    "subjects": [
+      {
+        "subject": "abstract_algebra",
+        "correct": 33,
+        "total": 100,
+        "accuracy_csv": 0.33,
+        "accuracy_raw": 0.33
+      },
+      {
+        "subject": "anatomy",
+        "correct": 65,
+        "total": 135,
+        "accuracy_csv": 0.4815,
+        "accuracy_raw": 0.48148148148148145
+      },
+      {
+        "subject": "astronomy",
+        "correct": 96,
+        "total": 152,
+        "accuracy_csv": 0.6316,
+        "accuracy_raw": 0.631578947368421
+      },
+      {
+        "subject": "business_ethics",
+        "correct": 68,
+        "total": 100,
+        "accuracy_csv": 0.68,
+        "accuracy_raw": 0.68
+      },
+      {
+        "subject": "clinical_knowledge",
+        "correct": 165,
+        "total": 265,
+        "accuracy_csv": 0.6226,
+        "accuracy_raw": 0.6226415094339622
+      }
+    ]
+  },
+  "nt_on": {
+    "disable_nt": false,
+    "tp": 2,
+    "gpu": "0,1",
+    "wall_seconds": 694.39,
+    "eval_latency_seconds": 672.65,
+    "total_tokens": 87983,
+    "throughput_tok_s": 130.8,
+    "overall": {
+      "subject": "Overall",
+      "correct": 429,
+      "total": 752,
+      "accuracy_csv": 0.5705,
+      "accuracy_raw": 0.5704787234042553
+    },
+    "subjects": [
+      {
+        "subject": "abstract_algebra",
+        "correct": 35,
+        "total": 100,
+        "accuracy_csv": 0.35,
+        "accuracy_raw": 0.35
+      },
+      {
+        "subject": "anatomy",
+        "correct": 64,
+        "total": 135,
+        "accuracy_csv": 0.4741,
+        "accuracy_raw": 0.4740740740740741
+      },
+      {
+        "subject": "astronomy",
+        "correct": 97,
+        "total": 152,
+        "accuracy_csv": 0.6382,
+        "accuracy_raw": 0.6381578947368421
+      },
+      {
+        "subject": "business_ethics",
+        "correct": 68,
+        "total": 100,
+        "accuracy_csv": 0.68,
+        "accuracy_raw": 0.68
+      },
+      {
+        "subject": "clinical_knowledge",
+        "correct": 165,
+        "total": 265,
+        "accuracy_csv": 0.6226,
+        "accuracy_raw": 0.6226415094339622
+      }
+    ]
+  },
+  "comparison": {
+    "accuracy_off_raw": 0.5678191489361702,
+    "accuracy_on_raw": 0.5704787234042553,
+    "accuracy_off_pct": 56.78191489361703,
+    "accuracy_on_pct": 57.047872340425535,
+    "delta_pct_points_signed": 0.26595744680850686,
+    "abs_delta_pct_points": 0.26595744680850686,
+    "official_threshold_pct_points": 1.0,
+    "pass_official_threshold": true
+  }
+}

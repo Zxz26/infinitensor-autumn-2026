@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-16（北京时间）
-> **当前状态**。六大平台 Stage 2B-2 均**已封板**；海光 BW1000 已完成基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）的**终版冲分与全量验收**：带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU **`|Δacc| = 0.1496 pp`**（远优于 `<= 1.0 pp`），详见 §4。
+> **当前状态**。六大平台 Stage 2B-2 均**已封板**；海光 BW1000（带图 8 点 **`+89.3`**、纯文本 **`+13.6`**、全量 MMLU `|Δacc|=0.1496 pp`）与天数智芯 BI-V150（2×32 GB，`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 57 学科 MMLU `|Δacc|=0.1139 pp`）均已完成基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）的**终版冲分、PR 级重构与全量验收**，详见 §4。
 
 ---
 
@@ -10,7 +10,7 @@
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
 | **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
-| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **已封板** | 8 个 slot-9 算子（含视觉 FA、Paged Prefill/Decode、3D 动态步长 RoPE），全量四件套、三仓终版补丁与主控最终交叉审计通过，见 §3.11 |
+| **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **官方终版已验收** | BI-V150（2×32 GB，`ivcore11`），PR 级三仓重构 + 7 个 slot-9 算子（含 TP=1/2 通用分页注意力与动态 `ScratchPool`），`--tp 2` 带图 8 点 **`+136.2`**、纯文本 8 点 **`+90.4`**、全量 57 学科 MMLU `|Δacc|=0.1139 pp` PASS（§3.11、§4） |
 | **沐曦（MetaX）** | `platforms/metax/` | **已封板** | 六个 slot-9 算子、独立 worker 流，权威数据见 §3.8 |
 | **摩尔线程（Moore）** | `platforms/moore/` | **已封板** | 7 个 slot-9 算子（含双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、3D 融合 RoPE、div16 向量化 Add/Gelu、Prefill SiluAndMul），64/128 tok Total **2.79× / 2.50×**，9 场景 **9/9 全胜**，见 §3.14 |
 | **海光（Hygon）** | `platforms/hygon/` | **官方终版已验收** | BW1000（`gfx936`），7 个 slot-9 算子（24 核），官方带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU `|Δacc|=0.1496 pp` PASS（§3.20、§4） |
@@ -734,9 +734,17 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
      * **带图正式 8 测试点（`radar_final.png`，stock `aad7f151` + `NT_OFF` 真实原生基线 vs 终版，[hygon-bench8-image-final.json](platforms/hygon/results/official-eval/hygon-bench8-image-final.json)）**：全部 8 点 Prefill 加速 **+198.7%–+246.2%** 均触及 `+10.0` 上限（合计 **`+80.0`**），Decode 提升 **+9.5%–+15.5%**（合计 **`+9.3353`**）；8 点得分依次为 `10.953 / 11.021 / 10.988 / 11.044 / 11.547 / 11.236 / 11.198 / 11.348`，**总分 `+89.3353`（展示 `+89.3`）**。
      * **纯文本 8 测试点对照（[hygon-bench8-text-final.json](platforms/hygon/results/official-eval/hygon-bench8-text-final.json)）**：由探路 `+7.9312` 跃升至 **`+13.5843`（展示 `+13.6`，+71%）**，全部 8 点 Prefill（合计 `+4.9628`）与 Decode（合计 `+8.6215`）均严格为正，点 7/8 分别达 **`+2.212 / +2.571`**（Prefill `+10.1% / +10.3%`，Decode `+12.1% / +15.4%`）。
      * **全量 57 学科 MMLU 正式正确性验收（14,042 题，离线缓存，[hygon-mmlu-full57-final.json](platforms/hygon/results/official-eval/hygon-mmlu-full57-final.json)）**：Baseline **`8,300/14,042 = 59.1084%`**（`42.19 min`），优化版 **`8,279/14,042 = 58.9588%`**（`39.45 min`），**原始绝对差 `|Δacc| = 0.1496` 个百分点**（远优于 `<= 1.0 pp` 官方硬门槛，**PASS**）。
+   - **天数智芯 BI-V150（2×32 GB，`ivcore11`）官方评分口径终版验收（2026-12-16 完成，基于 `4295e9c7` / `c81cd471` / `aad7f151`）**：
+     * **32 GiB 显存探底与 `--tp 2` 锁定**：在最重点点 8（`B=16, I=1024, O=1024`，`radar_final.png`，`--enable-paged-attn --attn paged-attn --block-size 256`）上，单卡 `--tp 1` 原生基线于 **`32,766 / 32,768 MiB`（`32.00 GiB`）触发 OOM**；切至 **`--tp 2`**（Corex IXCCL）后基线（峰值 `[32.00, 19.50] GiB`）与优化版（峰值 **`[30.23, 17.35] GiB`**，节省 `1.77 GiB`）均 0 OOM 稳定跑通，锁定本平台官方评测 **`--tp 2`**。
+     * **B=16 / TP=2 补强与 PR 级三仓重构**：双 dtype（BF16+FP16）微基准验证后，将 `Paged Prefill`（`14Q/2KV` & `28Q/4KV`，`total ∈ [32, 32768]`，实测 `1.50×–26.60×`）、`Split-KV Paged Decode`（`14Q/2KV` & `28Q/4KV`，动态按需扩容常驻 `ScratchPool` 消除 `B<=4` 限制，`B<=4` 走 `s16/w4`、`B>4` 走 `s4/w2`，`bound==0 || bound>=32`，实测 `1.14×–40.43×`）、`RoPE`（Wave64 单 warp `nw=1`，放宽至 `1<=tokens<=32` 覆盖 `14+2`/`28+4`，实测 `1.03×–1.56×`）、`LayerNorm`（升至 `nw=8`，`1.59×`）全面补强；原生已近极限的 `SiluAndMul`（`0.57×–0.74×`）、残差 `Add`（`~1.01×`）与微收益 `FusedAddRmsNorm` 按高 ROI 原则不接入。按 `AGENTS.md` §3.7 完成 PR 级重构：`src/ninetoothed/iluvatar/` 拆分为 `build.py` + `recipes/{attention,convolution,elementwise,normalization,rotary}.py` + 栈数组 `views.hpp` + 7 算子头，`tests/iluvatar/` 收敛为 `harness.cpp` + `test_iluvatar_ops.py` + `run.sh` + `ops.json`；`InfiniLM` 彻底移除 `infer_engine.cpp` 改动，仅留 `siglip_vision.cpp` 单文件 35 行最小接入。`libinfiniops.so` 三方 SHA-256 为 `343448e4…`，`test_iluvatar_aot.py` **5/5 PASS**，`tests/iluvatar/run.sh` BF16+FP16 双地址回归与护栏（含 `CacheKey::AbsorbAlignment` 与进程内开关切换）**100% 零倒挂 PASS**。官方终版三仓补丁已归档至 `platforms/iluvatar/patches/official/`（`NineToothed` 696 行、`InfiniOps` 2,760 行、`InfiniLM` 56 行，`src/base/` 0 改动，`git diff --check` 与独立 `git apply --cached --check` 全通过）。
+     * **带图正式 8 测试点（`radar_final.png`，`--tp 2`，[iluvatar-bench8-image-final.json](platforms/iluvatar/results/official-eval/iluvatar-bench8-image-final.json)）**：全部 8 点 Prefill 加速 **+150.8%–+173.4%** 均触及 `+10.0` 上限（合计 **`+80.000`**），Decode 合计 **`+56.213`**（`B=16` 点 5–8 全部满分 `+20.0/20.0`，Decode 提速分别为 `+207.8% / +332.2% / +283.2% / +393.6%`，点 8 ITL `131.32 → 26.60 ms`）；8 点得分依次为 `13.166 / 10.038 / 18.208 / 14.801 / 20.000 / 20.000 / 20.000 / 20.000`，**总分 `+136.213`（展示 `+136.2 / 160.0`）**。
+     * **纯文本 8 测试点对照（`--tp 2`，[iluvatar-bench8-text-final.json](platforms/iluvatar/results/official-eval/iluvatar-bench8-text-final.json)）**：Prefill 合计 `+38.516` + Decode 合计 `+51.860` = **总分 `+90.376`（展示 `+90.4 / 160.0`）**，点 4/7/8 均获满分 `+20.0/20.0`（点 8 Prefill `+330.8%`、Decode `+393.1%`）。
+     * **全量 57 学科 MMLU 正式正确性验收（离线缓存，`run_mmlu_parallel.py`）**：
+       - **全量 57 学科（14,042 题，双卡 `--tp 1` 并行，GPU0 Baseline / GPU1 Optimized，[iluvatar-mmlu-full57-final.json](platforms/iluvatar/results/official-eval/iluvatar-mmlu-full57-final.json)）**：Baseline **`8,307/14,042 = 59.1582%`**，优化版 **`8,291/14,042 = 59.0443%`**，**原始绝对差 `|Δacc| = 0.1139` 个百分点**（远优于 `<= 1.0 pp` 官方硬门槛，**PASS**）。
+       - **`--tp 2` 5 学科交叉抽检（752 题：`abstract_algebra`、`anatomy`、`astronomy`、`business_ethics`、`clinical_knowledge`，[iluvatar-mmlu-tp2-spot5.json](platforms/iluvatar/results/official-eval/iluvatar-mmlu-tp2-spot5.json)）**：Baseline **`427/752 = 56.7819%`**，优化版 **`429/752 = 57.0479%`**，**`|Δacc| = 0.2660` 个百分点（PASS）**。
 3. **算力券余额与实例状态**：
-   - 昇腾、沐曦、天数智芯、摩尔线程、NVIDIA 五平台均已完成封板归档并关机停表。
-   - 海光 BW1000 官方终版全部补丁、8 点带图/纯文本结果与全量 57 学科 MMLU 已回传并 SHA-256 校验完毕，`$W` 占用 `25 GiB`，可立即关机停表（实际关机状态待用户确认）。
+   - 昇腾、沐曦、摩尔线程、NVIDIA、海光五平台均已完成对应阶段归档并关机停表。
+   - 天数智芯 BI-V150（2×32 GB）官方终版全部三仓补丁、带图/纯文本 8 点结果、全量 57 学科 MMLU 与 `--tp 2` 5 学科抽检及脚本均已回传本地并完成 8/8 双端 SHA-256 校验（数据盘占用 `17 GiB`，系统盘 `/` 仅 `214 MiB`），可立即关机停表。
 
 ---
 
@@ -750,7 +758,8 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **NVIDIA A100 已封板**。主控最终交叉审计通过，完成硬件级 memcheck、极端边界与 4K/8K 补充验收（§3.17）。
 - [x] **海光 BW1000 Stage 2B-2 验收归档完成**（§3.20）。
 - [x] **海光 BW1000 官方终版验收完成**（§3.20、§4）：基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）完成 `SiluAndMul`/`FusedAddRmsNorm`/`Split-KV` 冲分补强与 74/74 零倒挂回归，带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU **`|Δacc| = 0.1496 pp`** PASS，三仓官方补丁归档 `platforms/hygon/patches/official/`。
-- [ ] **其余 5 平台官方口径复验与冲分合 PR**：复用海光沉淀的官方 8 点（带图/纯文本）+ 全量 57 学科 MMLU 脚本与 `B=16`/Prefill 补强打法，完成其余 5 平台官方跑分并按规范提交关联 PR。
+- [x] **天数智芯 BI-V150（2×32 GB）官方终版重构与验收完成**（§3.11、§4）：单卡点 8 显存探底锁定 `--tp 2`，完成 `TP=1/2` 与 `B=1..16` 算子补强及 PR 级三仓重构（`InfiniLM` 仅 1 文件 35 行，`src/base/` 0 改动），`--tp 2` 带图 8 点 **`+136.2`**、纯文本 8 点 **`+90.4`**、全量 57 学科 MMLU **`|Δacc| = 0.1139 pp`**（+ `--tp 2` 5 学科抽检 `0.2660 pp`）全 PASS，官方三仓补丁归档 `platforms/iluvatar/patches/official/`。
+- [ ] **其余 4 平台官方口径复验与冲分合 PR**：复用已沉淀的官方 8 点（带图/纯文本）+ 全量 57 学科 MMLU 脚本与 `B=16`/PR 重构标准，完成其余 4 平台官方跑分并按规范提交关联 PR。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理已封板平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
@@ -765,3 +774,4 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **2026-12-09**：完成摩尔线程 MTT S4000 Stage 2B-1 PR 级三仓接入与 Stage 2B-2 审计打磨及全量封板四件套（7 个 slot-9 算子、74 组双 dtype 零倒挂回归 100% PASS、`test_moore_aot.py` 7/7 PASS）；64/128 tok 正式 5 轮实现 **Total 2.79× / 2.50×（TTFT 5.08× / 4.91×、Decode 2.01× / 2.06×）**，9 场景泛化矩阵 **9/9 Total & 9/9 TPOT 全胜**（最高 3.14×），双参考 Logits 达 `126/128` & `64/64`（vs PyTorch）与 `127/128` & `63/64`（vs NT_OFF）。
 - **2026-12-12 ~ 12-13**：完成 NVIDIA A100-PCIE-40GB 原生基线冻结、动态 AOT 标定、三仓接入与 Stage 2B-2 全量封板。主控最终交叉审计与补充验收通过（§3.15–3.17）。
 - **2026-12-15** 完成海光 BW1000 基线、HIP AOT 标定、三仓接入与 Stage 2B-2 四件套及边界实测（§3.18–3.20）。
+- **2026-12-16**：完成海光 BW1000 官方终版验收（带图 8 点 `+89.3`、纯文本 `+13.6`、全量 MMLU `|Δacc|=0.1496 pp`）与天数智芯 BI-V150（2×32 GB）官方口径 PR 级三仓重构及全量验收（`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 57 学科 MMLU `|Δacc|=0.1139 pp`、`--tp 2` 5 学科抽检 `0.2660 pp`）。

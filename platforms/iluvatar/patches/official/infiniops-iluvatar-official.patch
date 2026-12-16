@@ -1,0 +1,2760 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bf0cb2f4..47bde101 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -421,8 +421,8 @@ if(_gpu_backend_count GREATER 1)
+     message(FATAL_ERROR "`WITH_NVIDIA`, `WITH_ILUVATAR`, `WITH_HYGON`, `WITH_THEAD`, `WITH_METAX`, `WITH_MARS`, `WITH_MOORE`, and `WITH_ASCEND` are mutually exclusive. Build one GPU backend at a time.")
+ endif()
+ 
+-if(WITH_NINETOOTHED AND NOT WITH_NVIDIA)
+-    message(FATAL_ERROR "`WITH_NINETOOTHED` currently requires `WITH_NVIDIA=ON` because NineToothed AOT uses `caller=\"cuda\"`.")
++if(WITH_NINETOOTHED AND NOT (WITH_NVIDIA OR WITH_ILUVATAR))
++    message(FATAL_ERROR "`WITH_NINETOOTHED` requires WITH_NVIDIA or WITH_ILUVATAR.")
+ endif()
+ 
+ if(WITH_NINETOOTHED)
+diff --git a/scripts/generate_wrappers.py b/scripts/generate_wrappers.py
+index dc9f7bb8..3a469643 100644
+--- a/scripts/generate_wrappers.py
++++ b/scripts/generate_wrappers.py
+@@ -1839,6 +1839,14 @@ def _to_include_path(path):
+ 
+ 
+ def _matches_scan_dir(impl_path, scan_dirs):
++    nt_root = _SRC_DIR / "ninetoothed"
++    if impl_path.is_relative_to(nt_root):
++        if "ninetoothed" not in scan_dirs:
++            return False
++        rel = impl_path.relative_to(nt_root)
++        active_devices = scan_dirs - {"linked", "ninetoothed", "torch", "triton"}
++        return bool(rel.parts) and rel.parts[0] in active_devices
++
+     linked_root = _SRC_DIR / "linked"
+     try:
+         linked_path = impl_path.relative_to(linked_root)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 2765ab70..496019c9 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -210,21 +210,36 @@ if(WITH_NINETOOTHED)
+     message(STATUS "NineToothed codegen Python: ${_ninetoothed_python}")
+ 
+     set(_ninetoothed_output_dir "${CMAKE_CURRENT_BINARY_DIR}/ninetoothed")
+-    set(_ninetoothed_generator_args
+-        "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
+-        --output-dir "${_ninetoothed_output_dir}")
++    if(WITH_ILUVATAR)
++        set(_iluvatar_codegen "${PROJECT_SOURCE_DIR}/src/ninetoothed/iluvatar")
++        set(INFINI_OPS_NINETOOTHED_INCLUDE_DIRS "${_ninetoothed_output_dir}")
++        set(INFINI_OPS_NINETOOTHED_SOURCES "${_ninetoothed_output_dir}/iluvatar_kernels.cpp")
++        add_custom_target(iluvatar_ninetoothed_codegen
++            COMMAND "${_ninetoothed_python}" "${_iluvatar_codegen}/build.py" "${_ninetoothed_output_dir}"
++            BYPRODUCTS "${INFINI_OPS_NINETOOTHED_SOURCES}" "${_ninetoothed_output_dir}/iluvatar_kernels.hpp"
++                       "${_ninetoothed_output_dir}/iluvatar_aot.hpp"
++            VERBATIM)
++        add_dependencies(infiniops iluvatar_ninetoothed_codegen)
++        target_include_directories(infiniops PRIVATE "$ENV{CUDA_HOME}/include")
++        find_library(ILUVATAR_DRIVER cuda HINTS "$ENV{CUDA_HOME}/lib64" REQUIRED)
++        target_link_libraries(infiniops PRIVATE "${ILUVATAR_DRIVER}")
++    else()
++        set(_ninetoothed_generator_args
++            "${PROJECT_SOURCE_DIR}/scripts/generate_ninetoothed_ops.py"
++            --output-dir "${_ninetoothed_output_dir}")
+ 
+-    execute_process(
+-        COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
+-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+-        RESULT_VARIABLE _ninetoothed_generation_result
+-    )
++        execute_process(
++            COMMAND "${_ninetoothed_python}" ${_ninetoothed_generator_args}
++            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
++            RESULT_VARIABLE _ninetoothed_generation_result
++        )
+ 
+-    if(NOT _ninetoothed_generation_result EQUAL 0)
+-        message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
+-    endif()
++        if(NOT _ninetoothed_generation_result EQUAL 0)
++            message(FATAL_ERROR "Generating NineToothed operator sources failed with `${_ninetoothed_python}`. Set `NINETOOTHED_PYTHON_EXECUTABLE` to a Python with `ninetoothed`, `ntops`, `triton`, `sympy`, and CUDA dependencies installed.")
++        endif()
+ 
+-    include("${_ninetoothed_output_dir}/manifest.cmake")
++        include("${_ninetoothed_output_dir}/manifest.cmake")
++    endif()
+     target_include_directories(infiniops PRIVATE
+         ${INFINI_OPS_NINETOOTHED_INCLUDE_DIRS})
+     target_sources(infiniops PRIVATE ${INFINI_OPS_NINETOOTHED_SOURCES})
+@@ -1436,13 +1451,16 @@ if(GENERATE_OPERATOR_CALL_INSTANTIATIONS)
+             "-I${PROJECT_SOURCE_DIR}/generated"
+             "-I${PROJECT_SOURCE_DIR}/generated/include"
+             ${INFINI_RT_INCLUDE_FLAGS})
+-        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS)
++        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS INFINI_OPS_NINETOOTHED_INCLUDE_DIRS)
+             list(APPEND _iluvatar_call_instantiation_include_flags "-I${_dir}")
+         endforeach()
+ 
+         set(_iluvatar_call_instantiation_defs
+             -DWITH_ILUVATAR=1
+             -DINFINI_OPS_USE_OPERATOR_CALL_INSTANTIATIONS=1)
++        if(WITH_NINETOOTHED)
++            list(APPEND _iluvatar_call_instantiation_defs -DWITH_NINETOOTHED=1)
++        endif()
+         if(INFINI_OPS_ENABLE_HOST_RANGE_PROFILING)
+             list(APPEND _iluvatar_call_instantiation_defs
+                 -DINFINI_OPS_ENABLE_HOST_RANGE_PROFILING=1)
+@@ -1621,11 +1639,14 @@ if(GENERATE_PYTHON_BINDINGS)
+             "-I${PROJECT_SOURCE_DIR}/generated"
+             "-I${PROJECT_SOURCE_DIR}/generated/include"
+             ${INFINI_RT_INCLUDE_FLAGS})
+-        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS)
++        foreach(_dir IN LISTS TORCH_INCLUDE_DIRS CUDAToolkit_INCLUDE_DIRS INFINI_OPS_NINETOOTHED_INCLUDE_DIRS)
+             list(APPEND _iluvatar_dispatch_include_flags "-I${_dir}")
+         endforeach()
+ 
+         set(_iluvatar_dispatch_defs -DWITH_ILUVATAR=1)
++        if(WITH_NINETOOTHED)
++            list(APPEND _iluvatar_dispatch_defs -DWITH_NINETOOTHED=1)
++        endif()
+         if(INFINI_OPS_ENABLE_HOST_RANGE_PROFILING)
+             list(APPEND _iluvatar_dispatch_defs
+                 -DINFINI_OPS_ENABLE_HOST_RANGE_PROFILING=1)
+diff --git a/src/native/cuda/iluvatar/ops/argmax/kernel.h b/src/native/cuda/iluvatar/ops/argmax/kernel.h
+new file mode 100644
+index 00000000..71d99097
+--- /dev/null
++++ b/src/native/cuda/iluvatar/ops/argmax/kernel.h
+@@ -0,0 +1,21 @@
++#ifndef INFINI_OPS_ILUVATAR_ARGMAX_KERNEL_H_
++#define INFINI_OPS_ILUVATAR_ARGMAX_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/iluvatar/caster.cuh"
++#include "native/cuda/iluvatar/runtime_.h"
++#include "native/cuda/ops/argmax/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Argmax, Device::Type::kIluvatar>
++    : public CudaArgmax<Runtime<Device::Type::kIluvatar>> {
++ public:
++  using CudaArgmax<Runtime<Device::Type::kIluvatar>>::CudaArgmax;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/iluvatar/ops/layer_norm/kernel.h b/src/native/cuda/iluvatar/ops/layer_norm/kernel.h
+new file mode 100644
+index 00000000..bc374020
+--- /dev/null
++++ b/src/native/cuda/iluvatar/ops/layer_norm/kernel.h
+@@ -0,0 +1,21 @@
++#ifndef INFINI_OPS_ILUVATAR_LAYER_NORM_KERNEL_H_
++#define INFINI_OPS_ILUVATAR_LAYER_NORM_KERNEL_H_
++
++#include <utility>
++
++#include "native/cuda/iluvatar/caster.cuh"
++#include "native/cuda/iluvatar/runtime_.h"
++#include "native/cuda/ops/layer_norm/kernel.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kIluvatar, 0>
++    : public CudaLayerNorm<Runtime<Device::Type::kIluvatar>> {
++ public:
++  using CudaLayerNorm<Runtime<Device::Type::kIluvatar>>::CudaLayerNorm;
++};
++
++}  // namespace infini::ops
++
++#endif
+diff --git a/src/native/cuda/ops/argmax/kernel.cuh b/src/native/cuda/ops/argmax/kernel.cuh
+index b05a3a6c..780ba3c7 100644
+--- a/src/native/cuda/ops/argmax/kernel.cuh
++++ b/src/native/cuda/ops/argmax/kernel.cuh
+@@ -1,7 +1,7 @@
+ #ifndef INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ #define INFINI_OPS_CUDA_ARGMAX_KERNEL_CUH_
+ 
+-#include <cassert>
++#include <stdexcept>
+ #include <cstddef>
+ #include <cstdint>
+ #include <cub/device/device_reduce.cuh>
+@@ -19,7 +19,7 @@ std::size_t WorkspaceSize(std::size_t numel) {
+       nullptr, cub_workspace_size, static_cast<const T*>(nullptr),
+       static_cast<cub::KeyValuePair<int, T>*>(nullptr),
+       static_cast<int>(numel));
+-  assert(error == 0 && "`CudaArgmax` failed to query CUB workspace");
++  if (error != 0) throw std::runtime_error("CudaArgmax failed to query CUB workspace");
+ 
+   return Align256(sizeof(cub::KeyValuePair<int, T>)) + cub_workspace_size;
+ }
+@@ -41,7 +41,7 @@ void Launch(void* workspace, std::size_t workspace_size, const T* input,
+   auto error =
+       cub::DeviceReduce::ArgMax(cub_workspace, cub_workspace_size, input,
+                                 result, static_cast<int>(numel), stream);
+-  assert(error == 0 && "`CudaArgmax` CUB reduction failed");
++  if (error != 0) throw std::runtime_error("CudaArgmax CUB reduction failed");
+   StoreIndex<<<1, 1, 0, stream>>>(out, result);
+ }
+ 
+diff --git a/src/native/cuda/ops/argmax/kernel.h b/src/native/cuda/ops/argmax/kernel.h
+index ba7c45b2..c499ff6d 100644
+--- a/src/native/cuda/ops/argmax/kernel.h
++++ b/src/native/cuda/ops/argmax/kernel.h
+@@ -6,6 +6,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <optional>
++#include <stdexcept>
+ 
+ #include "base/argmax.h"
+ #include "data_type.h"
+@@ -33,7 +34,7 @@ class CudaArgmax : public Argmax {
+            "`CudaArgmax` input and output must be on the same device");
+ 
+     auto error = Backend::Malloc(&default_workspace_, workspace_size_);
+-    assert(error == 0 && "`CudaArgmax` failed to allocate workspace");
++    if (error != 0) throw std::runtime_error("CudaArgmax failed to allocate workspace");
+   }
+ 
+   ~CudaArgmax() override {
+diff --git a/src/ninetoothed/iluvatar/add.h b/src/ninetoothed/iluvatar/add.h
+new file mode 100644
+index 00000000..3fb7eddc
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/add.h
+@@ -0,0 +1,37 @@
++#pragma once
++
++#include "base/add.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Add, Device::Type::kIluvatar, 9> : public Add {
++ public:
++  using Add::Add;
++  using Add::operator();
++
++  static bool supports(Tensor x, Tensor y, double alpha, Tensor out) {
++    using namespace iluvatar_nt;
++    return alpha == 1.0 && x.ndim() > 0 && compatible(x, y) &&
++           compatible(x, out) && x.shape() == out.shape() && vector(x, y) &&
++           dim(x, -1) % 16 == 0 && dim(x, -1) >= 1152 &&
++           count(x) >= 1179648 && count(x) <= 2147475456;
++  }
++
++  static bool supports(Tensor x, Tensor y, Tensor out) {
++    return supports(x, y, 1.0, out);
++  }
++
++  void operator()(Tensor x, Tensor y, double /*alpha*/,
++                  Tensor out) const override {
++    using namespace iluvatar_nt;
++    const int64_t n = dim(x, -1);
++    const int64_t m = count(x) / n;
++    run(nt_iluvatar_bias_aligned_bf16, nt_iluvatar_bias_aligned_fp16, x,
++        div_up(static_cast<uint64_t>(count(x)), 2048), stream_,
++        {matrix(x, m, n, n), matrix(y, m, n, 0), matrix(out, m, n, n)});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/build.py b/src/ninetoothed/iluvatar/build.py
+new file mode 100644
+index 00000000..7eed151a
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/build.py
+@@ -0,0 +1,131 @@
++"""Generate a single Corex translation unit for Iluvatar NineToothed kernels."""
++
++import argparse
++import hashlib
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import iluvatar_aot
++import torch
++import triton
++
++_HERE = Path(__file__).resolve().parent
++if str(_HERE) not in sys.path:
++    sys.path.insert(0, str(_HERE))
++
++from recipes import attention, convolution, elementwise, normalization, rotary  # noqa: E402
++
++DTYPES = (
++    (nt.bfloat16, "bf16"),
++    (nt.float16, "fp16"),
++)
++
++
++def _compute_fingerprint(header_path: Path) -> str:
++    """Hash all recipe/compiler sources, Corex driver libs, and active target."""
++    digest = hashlib.sha256()
++    triton_dir = Path(triton.__file__).parent
++    corex = Path(os.environ["CUDA_HOME"])
++    files = [
++        *sorted(Path(nt.__file__).parent.rglob("*.py")),
++        *sorted((triton_dir / "compiler").rglob("*.py")),
++        *sorted((triton_dir / "backends").rglob("*.py")),
++        *sorted(_HERE.rglob("*.py")),
++        header_path,
++        Path(triton._C.libtriton.__file__),
++        corex / "include" / "cuda.h",
++        corex / "lib64" / "libcuda.so",
++    ]
++    for path in files:
++        digest.update(path.name.encode())
++        with path.open("rb") as handle:
++            for chunk in iter(lambda: handle.read(1 << 20), b""):
++                digest.update(chunk)
++
++    clang_version = subprocess.check_output(
++        [str(corex / "bin" / "clang++"), "--version"], text=True
++    )
++    for value in (
++        torch.__version__,
++        triton.__version__,
++        str(triton.runtime.driver.active.get_current_target()),
++        clang_version,
++    ):
++        digest.update(value.encode())
++    return digest.hexdigest()
++
++
++def generate(output_dir: Path) -> None:
++    """Compile and emit iluvatar_kernels.{hpp,cpp} if the fingerprint changed."""
++    header = Path(iluvatar_aot.__file__).with_suffix(".hpp")
++    fingerprint = _compute_fingerprint(header)
++    stamp = output_dir / "sha256"
++    artifacts = ("iluvatar_kernels.cpp", "iluvatar_kernels.hpp", "iluvatar_aot.hpp")
++    if (
++        stamp.exists()
++        and stamp.read_text(encoding="utf-8") == fingerprint
++        and all((output_dir / name).exists() for name in artifacts)
++    ):
++        return
++
++    output_dir.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(dir=output_dir) as tmp_str:
++        tmp = Path(tmp_str)
++        kernel_names = []
++        for module in (attention, convolution, elementwise, normalization, rotary):
++            kernel_names.extend(module.emit(tmp, DTYPES))
++
++        definitions = []
++        declarations = []
++        for name in kernel_names:
++            inc = tmp / f"{name}.inc"
++            if not inc.exists():
++                raise FileNotFoundError(f"missing generated kernel unit: {inc}")
++            definitions.append(inc.read_text(encoding="utf-8"))
++            declarations.append(f"void {name}(const View*, uint64_t, void*);")
++
++        shutil.copyfile(header, tmp / "iluvatar_aot.hpp")
++        (tmp / "iluvatar_kernels.hpp").write_text(
++            "\n".join(
++                [
++                    "#pragma once",
++                    '#include "iluvatar_aot.hpp"',
++                    "namespace ninetoothed::iluvatar {",
++                    *declarations,
++                    "}  // namespace ninetoothed::iluvatar",
++                    "",
++                ]
++            ),
++            encoding="utf-8",
++        )
++        (tmp / "iluvatar_kernels.cpp").write_text(
++            "\n".join(
++                [
++                    '#include "iluvatar_kernels.hpp"',
++                    "namespace ninetoothed::iluvatar {",
++                    *definitions,
++                    "}  // namespace ninetoothed::iluvatar",
++                    "",
++                ]
++            ),
++            encoding="utf-8",
++        )
++        (tmp / "sha256").write_text(fingerprint, encoding="utf-8")
++
++        for name in (*artifacts, "sha256"):
++            os.replace(tmp / name, output_dir / name)
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("output", type=Path)
++    generate(parser.parse_args().output)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/ninetoothed/iluvatar/convolution.h b/src/ninetoothed/iluvatar/convolution.h
+new file mode 100644
+index 00000000..f3ceea66
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/convolution.h
+@@ -0,0 +1,83 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++#include <vector>
++
++#include "base/convolution.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Convolution, Device::Type::kIluvatar, 9> : public Convolution {
++ public:
++  using Convolution::Convolution;
++  using Convolution::operator();
++
++  static bool supports(Tensor x, Tensor w, std::optional<Tensor> bias,
++                       const std::vector<int64_t> stride,
++                       const std::vector<int64_t> pad,
++                       const std::vector<int64_t> dilation, bool transposed,
++                       const std::vector<int64_t> outpad, int64_t groups,
++                       Tensor out) {
++    using namespace iluvatar_nt;
++    if (x.ndim() != 4 || w.ndim() != 4 || out.ndim() != 4 ||
++        !compatible(x, w) || !compatible(x, out) || transposed || groups != 1 ||
++        stride.size() != 2 || pad != std::vector<int64_t>{0, 0} ||
++        outpad != pad || dilation != std::vector<int64_t>{1, 1}) {
++      return false;
++    }
++    const int64_t kh = dim(w, 2);
++    const int64_t kw = dim(w, 3);
++    return dim(x, 0) >= 1 && dim(x, 1) * kh * kw >= 72 &&
++           stride[0] == kh && stride[1] == kw && dim(x, 2) % kh == 0 &&
++           dim(x, 3) % kw == 0 && dim(x, 1) == dim(w, 1) &&
++           dim(out, 0) == dim(x, 0) && dim(out, 1) == dim(w, 0) &&
++           dim(out, 2) == dim(x, 2) / kh && dim(out, 3) == dim(x, 3) / kw &&
++           (!bias || (compatible(x, *bias) && bias->ndim() == 1 &&
++                      dim(*bias, 0) == dim(w, 0)));
++  }
++
++  void operator()(Tensor x, Tensor w, std::optional<Tensor> bias,
++                  const std::vector<int64_t> /*stride*/,
++                  const std::vector<int64_t> /*pad*/,
++                  const std::vector<int64_t> /*dilation*/, bool /*transposed*/,
++                  const std::vector<int64_t> /*outpad*/, int64_t /*groups*/,
++                  Tensor out) const override {
++    using namespace iluvatar_nt;
++    const int64_t n = dim(x, 0);
++    const int64_t c = dim(x, 1);
++    const int64_t h = dim(x, 2);
++    const int64_t width = dim(x, 3);
++    const int64_t oc = dim(w, 0);
++    const int64_t kh = dim(w, 2);
++    const int64_t kw = dim(w, 3);
++    const int64_t oh = h / kh;
++    const int64_t ow = width / kw;
++    const int64_t rows = n * oh * ow;
++    const int64_t inner = c * kh * kw;
++
++    const Arg patch{x.data(),
++                    {n, oh, ow, c, kh, kw},
++                    {c * h * width, kh * width, kw, h * width, width, 1}};
++    const Arg filt{w.data(), {inner, oc}, {1, inner}};
++    const Arg dst{out.data(), {n, oh, ow, oc}, {oc * oh * ow, ow, 1, oh * ow}};
++    const uint64_t grid = div_up(static_cast<uint64_t>(rows), 64) *
++                          div_up(static_cast<uint64_t>(oc), 64);
++
++    if (bias) {
++      const bool aligned = oh % 16 == 0 && ow % 16 == 0 && oc % 16 == 0 &&
++                           width % 16 == 0 && inner % 4 == 0;
++      run(aligned ? nt_iluvatar_conv_aligned_bf16 : nt_iluvatar_conv_bf16,
++          aligned ? nt_iluvatar_conv_aligned_fp16 : nt_iluvatar_conv_fp16, x,
++          grid, stream_,
++          {patch, filt, Arg{bias->data(), {oc, rows}, {1, 0}}, Arg{&oc}, dst});
++    } else {
++      run(nt_iluvatar_conv_plain_bf16, nt_iluvatar_conv_plain_fp16, x, grid,
++          stream_, {patch, filt, dst});
++    }
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/flash_attn_varlen_func.h b/src/ninetoothed/iluvatar/flash_attn_varlen_func.h
+new file mode 100644
+index 00000000..902f2b9d
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/flash_attn_varlen_func.h
+@@ -0,0 +1,101 @@
++#pragma once
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <vector>
++
++#include "base/flash_attn_varlen_func.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FlashAttnVarlenFunc, Device::Type::kIluvatar, 9>
++    : public FlashAttnVarlenFunc {
++ public:
++  using FlashAttnVarlenFunc::FlashAttnVarlenFunc;
++  using FlashAttnVarlenFunc::operator();
++
++  static bool supports(
++      const Tensor q, const Tensor k, const Tensor v, const Tensor cu_seqlens_q,
++      const Tensor cu_seqlens_k, const std::optional<Tensor> alibi_slopes,
++      const std::optional<Tensor> block_table, const int64_t max_seqlen_q,
++      const int64_t max_seqlen_k, const double dropout_p,
++      const std::optional<double> softmax_scale, const bool causal,
++      const std::vector<int64_t> window_size, const double softcap,
++      const bool deterministic, const bool return_attn_probs, Tensor out,
++      std::optional<Tensor> softmax_lse, std::optional<Tensor> s_dmask) {
++    if (!FlashAttnVarlenFunc::supports(
++            q, k, v, cu_seqlens_q, cu_seqlens_k, alibi_slopes, block_table,
++            max_seqlen_q, max_seqlen_k, dropout_p, softmax_scale, causal,
++            window_size, softcap, deterministic, return_attn_probs, out,
++            softmax_lse, s_dmask)) {
++      return false;
++    }
++    const int64_t kv_heads = static_cast<int64_t>(k.size(2));
++    const int64_t q_heads = static_cast<int64_t>(q.size(1));
++    // Support both TP=2 (14Q/2KV) and TP=1 (28Q/4KV) 7:1 GQA layouts.
++    const bool valid_heads =
++        (kv_heads == 2 && q_heads == 14) || (kv_heads == 4 && q_heads == 28);
++    if (!valid_heads) {
++      return false;
++    }
++    const int64_t q_dense_stride = q_heads * 128;
++    const int64_t qkv_packed_stride = (q_heads + 2 * kv_heads) * 128;
++    return block_table && !alibi_slopes && causal &&
++           window_size == std::vector<int64_t>{-1, -1} && !return_attn_probs &&
++           !softmax_lse && !s_dmask && k.shape() == v.shape() &&
++           q.size(2) == 128 && k.size(1) == 256 && k.size(3) == 128 &&
++           q.stride(2) == 1 && q.stride(1) == 128 &&
++           (q.stride(0) == q_dense_stride ||
++            q.stride(0) == qkv_packed_stride) &&
++           k.IsContiguous() && v.IsContiguous() && out.IsContiguous() &&
++           cu_seqlens_q.IsContiguous() && cu_seqlens_k.IsContiguous() &&
++           block_table->IsContiguous() &&
++           block_table->size(0) + 1 == cu_seqlens_q.size(0) &&
++           q.size(0) >= 32 && q.size(0) <= 32768 && max_seqlen_k > 0 &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1.0 / std::sqrt(128.0)) < 1e-8);
++  }
++
++  void operator()(const Tensor q, const Tensor k, const Tensor v,
++                  const Tensor cu_seqlens_q, const Tensor cu_seqlens_k,
++                  const std::optional<Tensor> /*alibi_slopes*/,
++                  const std::optional<Tensor> block_table,
++                  const int64_t /*max_seqlen_q*/,
++                  const int64_t /*max_seqlen_k*/, const double /*dropout_p*/,
++                  const std::optional<double> /*softmax_scale*/,
++                  const bool /*causal*/,
++                  const std::vector<int64_t> /*window_size*/,
++                  const double /*softcap*/, const bool /*deterministic*/,
++                  const bool /*return_attn_probs*/, Tensor out,
++                  std::optional<Tensor> /*softmax_lse*/,
++                  std::optional<Tensor> /*s_dmask*/) const override {
++    using namespace iluvatar_nt;
++    const int64_t total = dim(q, 0);
++    const int64_t q_heads = dim(q, 1);
++    const int64_t kv_heads = dim(k, 2);
++    const int64_t batch = dim(*block_table, 0);
++    const int64_t pitch = dim(*block_table, 1);
++    const int64_t tiles = pitch * 4;
++    const int64_t q_pitch = q.stride(0);
++    auto ptr = [&](const Tensor& t) -> Arg {
++      return {t.data(), {q_heads, total, 128}, {0, 0, 0}};
++    };
++
++    const Kernel bf16 = (kv_heads == 2) ? nt_iluvatar_prefill_kv2_bf16
++                                        : nt_iluvatar_prefill_kv4_bf16;
++    const Kernel fp16 = (kv_heads == 2) ? nt_iluvatar_prefill_kv2_fp16
++                                        : nt_iluvatar_prefill_kv4_fp16;
++    run(bf16, fp16, q,
++        static_cast<uint64_t>(q_heads) * div_up(static_cast<uint64_t>(total), 64),
++        stream_,
++        {ptr(q), ptr(k), ptr(v), ptr(cu_seqlens_q), ptr(cu_seqlens_k),
++         ptr(*block_table), Arg{&batch}, Arg{&pitch}, Arg{&total}, Arg{&tiles},
++         Arg{&q_pitch},
++         Arg{out.data(), {q_heads, total, 128}, {128, q_heads * 128, 1}}});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h b/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h
+new file mode 100644
+index 00000000..c255b615
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/flash_attn_with_kvcache.h
+@@ -0,0 +1,231 @@
++#pragma once
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <vector>
++
++#include "base/flash_attn_with_kvcache.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<FlashAttnWithKvcache, Device::Type::kIluvatar, 9>
++    : public FlashAttnWithKvcache {
++ public:
++  using FlashAttnWithKvcache::FlashAttnWithKvcache;
++
++  static bool supports(const Tensor /*q*/, Tensor /*k_cache*/,
++                       Tensor /*v_cache*/, const std::optional<Tensor> /*k*/,
++                       const std::optional<Tensor> /*v*/,
++                       const std::optional<Tensor> /*rotary_cos*/,
++                       const std::optional<Tensor> /*rotary_sin*/,
++                       const int64_t /*cache_seqlens*/,
++                       const std::optional<Tensor> /*cache_batch_idx*/,
++                       const std::optional<Tensor> /*cache_leftpad*/,
++                       const std::optional<Tensor> /*block_table*/,
++                       const std::optional<Tensor> /*alibi_slopes*/,
++                       const std::optional<double> /*softmax_scale*/,
++                       const bool /*causal*/,
++                       const std::vector<int64_t> /*window_size*/,
++                       const double /*softcap*/,
++                       const bool /*rotary_interleaved*/,
++                       const int64_t /*num_splits*/,
++                       const bool /*return_softmax_lse*/, Tensor /*out*/,
++                       std::optional<Tensor> /*softmax_lse*/) {
++    return false;
++  }
++
++  void operator()(const Tensor /*q*/, Tensor /*k_cache*/, Tensor /*v_cache*/,
++                  const std::optional<Tensor> /*k*/,
++                  const std::optional<Tensor> /*v*/,
++                  const std::optional<Tensor> /*rotary_cos*/,
++                  const std::optional<Tensor> /*rotary_sin*/,
++                  const int64_t /*cache_seqlens*/,
++                  const std::optional<Tensor> /*cache_batch_idx*/,
++                  const std::optional<Tensor> /*cache_leftpad*/,
++                  const std::optional<Tensor> /*block_table*/,
++                  const std::optional<Tensor> /*alibi_slopes*/,
++                  const std::optional<double> /*softmax_scale*/,
++                  const bool /*causal*/,
++                  const std::vector<int64_t> /*window_size*/,
++                  const double /*softcap*/, const bool /*rotary_interleaved*/,
++                  const int64_t /*num_splits*/,
++                  const bool /*return_softmax_lse*/, Tensor /*out*/,
++                  std::optional<Tensor> /*softmax_lse*/) const override {
++    throw std::invalid_argument(
++        "iluvatar FlashAttnWithKvcache requires tensor or absent cache_seqlens");
++  }
++
++  static bool supports(const Config& config, const Tensor q, Tensor k_cache,
++                       Tensor v_cache, const std::optional<Tensor> k,
++                       const std::optional<Tensor> v,
++                       const std::optional<Tensor> rotary_cos,
++                       const std::optional<Tensor> rotary_sin,
++                       const std::optional<Tensor> cache_seqlens,
++                       const std::optional<Tensor> cache_batch_idx,
++                       const std::optional<Tensor> cache_leftpad,
++                       const std::optional<Tensor> block_table,
++                       const std::optional<Tensor> alibi_slopes,
++                       const std::optional<double> softmax_scale,
++                       const bool causal,
++                       const std::vector<int64_t> window_size,
++                       const double softcap, const bool rotary_interleaved,
++                       const int64_t num_splits, const bool return_softmax_lse,
++                       Tensor out, std::optional<Tensor> softmax_lse) {
++    using namespace iluvatar_nt;
++    if (!FlashAttnWithKvcache::supports(
++            q, k_cache, v_cache, k, v, rotary_cos, rotary_sin, cache_seqlens,
++            cache_batch_idx, cache_leftpad, block_table, alibi_slopes,
++            softmax_scale, causal, window_size, softcap, rotary_interleaved,
++            num_splits, return_softmax_lse, out, softmax_lse)) {
++      return false;
++    }
++
++    // 1. Paged causal GQA decode (TP=2 14Q/2KV and TP=1 28Q/4KV, arbitrary B>=1).
++    if (block_table && cache_seqlens) {
++      const auto bound = FlashAttnWithKvcacheConfig::BoundFrom(config);
++      const int64_t kv_heads = dim(k_cache, 2);
++      const int64_t q_heads = dim(q, 2);
++      const bool valid_heads =
++          (kv_heads == 2 && q_heads == 14) || (kv_heads == 4 && q_heads == 28);
++      if (!valid_heads) {
++        return false;
++      }
++      const int64_t q_dense_stride = q_heads * 128;
++      // Accept unbound eager decode (bound == 0) or explicit bound >= 32.
++      return q.size(0) >= 1 && q.size(1) == 1 && q.size(3) == 128 &&
++             k_cache.size(1) == 256 && k_cache.size(3) == 128 &&
++             k_cache.shape() == v_cache.shape() && q.stride(3) == 1 &&
++             q.stride(2) == 128 &&
++             (q.size(0) == 1 || q.stride(0) >= q_dense_stride) &&
++             k_cache.IsContiguous() && v_cache.IsContiguous() &&
++             block_table->IsContiguous() && cache_seqlens->IsContiguous() &&
++             out.stride(3) == 1 && out.stride(2) == 128 &&
++             (out.size(0) == 1 || out.stride(0) == q_dense_stride) &&
++             (bound == 0 || bound >= 32) && causal && !k && !v && !rotary_cos &&
++             !rotary_sin && !cache_batch_idx && !cache_leftpad &&
++             !alibi_slopes && window_size == std::vector<int64_t>{-1, -1} &&
++             softcap == 0 && num_splits == 0 && !return_softmax_lse &&
++             !softmax_lse &&
++             (!softmax_scale ||
++              std::abs(*softmax_scale - 1.0 / std::sqrt(128.0)) < 1e-8);
++    }
++
++    // 2. Dense non-causal SigLIP vision attention (16 heads x 72 head_dim).
++    return !causal && !k && !v && !rotary_cos && !rotary_sin &&
++           !cache_seqlens && !cache_batch_idx && !cache_leftpad &&
++           !block_table && !alibi_slopes &&
++           window_size == std::vector<int64_t>{-1, -1} && softcap == 0 &&
++           num_splits == 0 && !return_softmax_lse && !softmax_lse &&
++           q.shape() == k_cache.shape() && q.shape() == v_cache.shape() &&
++           q.shape() == out.shape() && q.size(2) == 16 && q.size(3) == 72 &&
++           q.size(0) >= 1 && q.size(1) >= 256 && q.stride(1) == 3456 &&
++           k_cache.stride(1) == 3456 && v_cache.stride(1) == 3456 &&
++           out.stride(1) == 1152 &&
++           (!softmax_scale ||
++            std::abs(*softmax_scale - 1.0 / std::sqrt(72.0)) < 1e-8) &&
++           (q.dtype() == DataType::kFloat16 ||
++            q.dtype() == DataType::kBFloat16) &&
++           vision_aligned(q) && vision_aligned(k_cache) &&
++           vision_aligned(v_cache) && vision_aligned(out);
++  }
++
++  void operator()(const Tensor q, Tensor k_cache, Tensor v_cache,
++                  const std::optional<Tensor> /*k*/,
++                  const std::optional<Tensor> /*v*/,
++                  const std::optional<Tensor> /*rotary_cos*/,
++                  const std::optional<Tensor> /*rotary_sin*/,
++                  const std::optional<Tensor> cache_seqlens,
++                  const std::optional<Tensor> /*cache_batch_idx*/,
++                  const std::optional<Tensor> /*cache_leftpad*/,
++                  const std::optional<Tensor> block_table,
++                  const std::optional<Tensor> /*alibi_slopes*/,
++                  const std::optional<double> /*softmax_scale*/,
++                  const bool /*causal*/,
++                  const std::vector<int64_t> /*window_size*/,
++                  const double /*softcap*/, const bool /*rotary_interleaved*/,
++                  const int64_t /*num_splits*/,
++                  const bool /*return_softmax_lse*/, Tensor out,
++                  std::optional<Tensor> /*softmax_lse*/) const override {
++    using namespace iluvatar_nt;
++    if (block_table) {
++      const int64_t b = dim(q, 0);
++      const int64_t q_heads = dim(q, 2);
++      const int64_t kv_heads = dim(k_cache, 2);
++      // Small batches saturate BI-V150's 16 CUs with 16 splits; B > 4 prefers 4 splits.
++      const int64_t splits = (b <= 4) ? 16 : 4;
++      const int64_t programs = b * kv_heads * splits;
++      const int64_t pitch = dim(*block_table, 1);
++      const int64_t q_pitch = q.stride(0);
++
++      const size_t floats_needed =
++          static_cast<size_t>(programs) * 7 * (128 + 1);
++      float* partial = acquire_scratch(stream_, floats_needed);
++      float* stats = partial + programs * 7 * 128;
++
++      auto input = [&](const Tensor& t) -> Arg {
++        return {t.data(), {programs, 1, 1}, {0, 0, 0}};
++      };
++      Kernel split_bf16 = nullptr;
++      Kernel split_fp16 = nullptr;
++      if (kv_heads == 2 && splits == 4) {
++        split_bf16 = nt_iluvatar_decode_split_kv2_s4_bf16;
++        split_fp16 = nt_iluvatar_decode_split_kv2_s4_fp16;
++      } else if (kv_heads == 2) {
++        split_bf16 = nt_iluvatar_decode_split_kv2_s16_bf16;
++        split_fp16 = nt_iluvatar_decode_split_kv2_s16_fp16;
++      } else if (splits == 4) {
++        split_bf16 = nt_iluvatar_decode_split_kv4_s4_bf16;
++        split_fp16 = nt_iluvatar_decode_split_kv4_s4_fp16;
++      } else {
++        split_bf16 = nt_iluvatar_decode_split_kv4_s16_bf16;
++        split_fp16 = nt_iluvatar_decode_split_kv4_s16_fp16;
++      }
++
++      run(split_bf16, split_fp16, q, static_cast<uint64_t>(programs), stream_,
++          {input(q), input(k_cache), input(v_cache), input(*block_table),
++           input(*cache_seqlens), Arg{&pitch}, Arg{&q_pitch},
++           Arg{partial, {programs, 7, 128}, {896, 128, 1}},
++           Arg{stats, {programs, 7, 1}, {7, 1, 1}}});
++
++      const Kernel merge_bf16 = (splits == 4)
++                                    ? nt_iluvatar_decode_merge_s4_bf16
++                                    : nt_iluvatar_decode_merge_s16_bf16;
++      const Kernel merge_fp16 = (splits == 4)
++                                    ? nt_iluvatar_decode_merge_s4_fp16
++                                    : nt_iluvatar_decode_merge_s16_fp16;
++      run(merge_bf16, merge_fp16, q, static_cast<uint64_t>(b * q_heads),
++          stream_,
++          {Arg{partial, {b * q_heads, 128}, {0, 0}},
++           Arg{stats, {b * q_heads, 128}, {0, 0}},
++           Arg{out.data(), {b * q_heads, 128}, {128, 1}}});
++      return;
++    }
++
++    const int64_t n = dim(q, 1);
++    run(nt_iluvatar_vision_bf16, nt_iluvatar_vision_fp16, q,
++        static_cast<uint64_t>(dim(q, 0)) * 16 *
++            div_up(static_cast<uint64_t>(n), 64),
++        stream_,
++        {vision_view(q), vision_view(k_cache), vision_view(v_cache), Arg{&n},
++         vision_view(out)});
++  }
++
++ private:
++  static bool vision_aligned(const Tensor& t) {
++    return t.stride(2) == 72 && t.stride(3) == 1 &&
++           iluvatar_nt::is_aligned_16(t);
++  }
++
++  static iluvatar_nt::Arg vision_view(const Tensor& t) {
++    using namespace iluvatar_nt;
++    return {t.data(),
++            {dim(t, 0), dim(t, 2), dim(t, 1), dim(t, 3)},
++            {t.stride(0), t.stride(2), t.stride(1), 1}};
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/gelu.h b/src/ninetoothed/iluvatar/gelu.h
+new file mode 100644
+index 00000000..9f17a021
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/gelu.h
+@@ -0,0 +1,31 @@
++#pragma once
++
++#include <string>
++
++#include "base/gelu.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<Gelu, Device::Type::kIluvatar, 9> : public Gelu {
++ public:
++  using Gelu::Gelu;
++  using Gelu::operator();
++
++  static bool supports(Tensor x, const std::string mode, Tensor out) {
++    using namespace iluvatar_nt;
++    return x.ndim() > 0 && count(x) >= 131072 && compatible(x, out) &&
++           x.shape() == out.shape() && mode == "none";
++  }
++
++  void operator()(Tensor x, const std::string /*mode*/,
++                  Tensor out) const override {
++    using namespace iluvatar_nt;
++    run(nt_iluvatar_gelu_bf16, nt_iluvatar_gelu_fp16, x,
++        div_up(static_cast<uint64_t>(count(x)), 1024), stream_,
++        {flat(x), flat(out)});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/layer_norm.h b/src/ninetoothed/iluvatar/layer_norm.h
+new file mode 100644
+index 00000000..21d6df59
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/layer_norm.h
+@@ -0,0 +1,43 @@
++#pragma once
++
++#include <optional>
++
++#include "base/layer_norm.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<LayerNorm, Device::Type::kIluvatar, 9> : public LayerNorm {
++ public:
++  using LayerNorm::LayerNorm;
++  using LayerNorm::operator();
++
++  static bool supports(Tensor x, Tensor weight,
++                       const std::optional<Tensor> bias, float /*eps*/,
++                       Tensor out) {
++    using namespace iluvatar_nt;
++    if (x.ndim() == 0) {
++      return false;
++    }
++    const int64_t n = dim(x, -1);
++    const int64_t m = count(x) / n;
++    // BI-V150 Wave64 4096-wide reduction beats native in the 32..192 row band.
++    return n == 3584 && m >= 32 && m <= 192 && compatible(x, out) &&
++           x.shape() == out.shape() && vector(x, weight) && bias &&
++           vector(x, *bias);
++  }
++
++  void operator()(Tensor x, Tensor weight, const std::optional<Tensor> bias,
++                  float eps, Tensor out) const override {
++    using namespace iluvatar_nt;
++    const int64_t n = dim(x, -1);
++    const int64_t m = count(x) / n;
++    run(nt_iluvatar_layer_bf16, nt_iluvatar_layer_fp16, x,
++        static_cast<uint64_t>(m), stream_,
++        {matrix(x, m, n, n), matrix(weight, m, n, 0), matrix(*bias, m, n, 0),
++         Arg{&n}, Arg{&eps}, matrix(out, m, n, n)});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/recipes/__init__.py b/src/ninetoothed/iluvatar/recipes/__init__.py
+new file mode 100644
+index 00000000..c3036631
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/recipes/__init__.py
+@@ -0,0 +1 @@
++"""Iluvatar NineToothed operator recipe modules."""
+diff --git a/src/ninetoothed/iluvatar/recipes/attention.py b/src/ninetoothed/iluvatar/recipes/attention.py
+new file mode 100644
+index 00000000..8ade92e0
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/recipes/attention.py
+@@ -0,0 +1,425 @@
++"""Attention recipes for Iluvatar BI-V150 (ivcore11, Wave64).
++
++Covers three attention paths from single parameterized templates (BF16/FP16):
++  1. Paged causal GQA prefill (7:1 ratio, kv_heads in {2, 4}, head_dim=128, page=256)
++  2. Split-KV paged GQA decode + merge (kv_heads in {2, 4}, splits in {4, 16})
++  3. Dense non-causal SigLIP vision attention (16 heads x 72 head_dim)
++"""
++
++import importlib.util
++from pathlib import Path
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import iluvatar_aot
++from ninetoothed.compiler import lower
++
++_PREFILL_TEMPLATE = '''
++import ninetoothed.language as ntl
++
++
++def layout(q, k, v, cq, ck, table, batch, pitch, total, max_tiles, q_pitch, out):
++    def tile(t):
++        z = t.tile((1, 64, 128))
++        z.dtype = z.dtype.squeeze(0)
++        return z
++
++    return (
++        tile(q),
++        tile(k),
++        tile(v),
++        tile(cq),
++        tile(ck),
++        tile(table),
++        batch,
++        pitch,
++        total,
++        max_tiles,
++        q_pitch,
++        tile(out),
++    )
++
++
++def prefill(q, k, v, cq, ck, table, batch, pitch, total, max_tiles, q_pitch, out):
++    pid = ntl.program_id(0)
++    chunks = (total + 63) // 64
++    qstart = (pid % chunks) * 64
++    head = pid // chunks
++    end = ntl.minimum(qstart + 63, total - 1)
++
++    first = 0
++    last = 0
++    for b in range(1, batch):
++        boundary = ntl.load(cq.source.data_ptr() + b)
++        first = first + (qstart >= boundary).to(ntl.int32)
++        last = last + (end >= boundary).to(ntl.int32)
++
++    k_end = ntl.load(ck.source.data_ptr() + last + 1) - ntl.load(ck.source.data_ptr() + last)
++    q_end = ntl.load(cq.source.data_ptr() + last + 1)
++    limit = ntl.maximum(0, k_end + end - q_end + 1)
++
++    ds = ntl.arange(0, 128)
++    rows = qstart + ntl.arange(0, 64)
++    cols = ntl.arange(0, 64)
++    query = ntl.load(
++        q.source.data_ptr()
++        + (ntl.minimum(rows, total - 1) * q_pitch + head * 128)[:, None]
++        + ds[None, :]
++    )
++
++    peak = ntl.full((64,), -1e20, dtype=ntl.float32)
++    acc = ntl.zeros((64, 128), dtype=ntl.float32)
++    den = ntl.zeros((64,), dtype=ntl.float32)
++
++    for step in range(first * max_tiles, last * max_tiles + (limit + 63) // 64):
++        req = step // max_tiles
++        pos = (step % max_tiles) * 64
++        qs = ntl.load(cq.source.data_ptr() + req)
++        qe = ntl.load(cq.source.data_ptr() + req + 1)
++        length = ntl.load(ck.source.data_ptr() + req + 1) - ntl.load(ck.source.data_ptr() + req)
++        page_idx = ntl.minimum(pos // 256, ntl.maximum(0, (length - 1) // 256))
++        # Cast page id to int64 so large KV caches never overflow 32-bit offsets.
++        page = ntl.load(table.source.data_ptr() + req * pitch + page_idx).to(ntl.int64)
++        base = ((page * 256 + pos % 256) * {kv_heads} + head // 7) * 128
++        key = ntl.load(k.source.data_ptr() + base + ds[:, None] + cols[None, :] * {kv_tok_stride})
++        value = ntl.load(v.source.data_ptr() + base + cols[:, None] * {kv_tok_stride} + ds[None, :])
++        valid = (
++            (rows[:, None] >= qs)
++            & (rows[:, None] < qe)
++            & (pos + cols[None, :] < length)
++            & (pos + cols[None, :] <= length + rows[:, None] - qe)
++        )
++        score = ntl.where(valid, ntl.dot(query, key) * 0.08838834764831845, -1e20)
++        maximum = ntl.maximum(peak, ntl.max(score, 1))
++        prob = ntl.where(valid, ntl.exp2((score - maximum[:, None]) * 1.44269504089), 0.0)
++        alpha = ntl.exp2((peak - maximum) * 1.44269504089)
++        acc = acc * alpha[:, None] + ntl.dot(prob.to(ntl.{ntl_dtype}), value)
++        den = den * alpha + ntl.sum(prob, 1)
++        peak = maximum
++
++    out = acc / ntl.maximum(den, 1e-20)[:, None]
++'''
++
++_SPLIT_TEMPLATE = '''
++import ninetoothed.language as ntl
++
++
++def layout(q, k, v, tab, lens, pitch, q_pitch, part, lse):
++    def tiled(t):
++        a = t.tile((1, 16, 128))
++        a.dtype = a.dtype.squeeze(0)
++        return a
++
++    return (
++        tiled(q),
++        tiled(k),
++        tiled(v),
++        tiled(tab),
++        tiled(lens),
++        pitch,
++        q_pitch,
++        tiled(part),
++        tiled(lse),
++    )
++
++
++def decode(q, k, v, tab, lens, pitch, q_pitch, part, lse):
++    pid = ntl.program_id(0)
++    batch = pid // {progs_per_batch}
++    head = (pid // {num_splits}) % {kv_heads}
++    split = pid % {num_splits}
++
++    rows = ntl.arange(0, 16)
++    ds = ntl.arange(0, 128)
++    cols = ntl.arange(0, 32)
++    length = ntl.load(lens.source.data_ptr() + batch)
++    query = ntl.load(
++        q.source.data_ptr()
++        + (batch * q_pitch + (head * 7 + ntl.minimum(rows, 6))[:, None] * 128 + ds[None, :])
++    )
++
++    peak = ntl.full((16,), -1e20, dtype=ntl.float32)
++    den = ntl.zeros((16,), dtype=ntl.float32)
++    acc = ntl.zeros((16, 128), dtype=ntl.float32)
++
++    total_tiles = (length + 31) // 32
++    tiles_per_split = (total_tiles + {num_splits} - 1) // {num_splits}
++    start_tile = split * tiles_per_split
++    end_tile = ntl.minimum(start_tile + tiles_per_split, total_tiles)
++
++    for tile_idx in range(start_tile, end_tile):
++        page = tile_idx // 8
++        # Cast page id to int64 to avoid 32-bit element offset overflow.
++        page_id = ntl.load(tab.source.data_ptr() + batch * pitch + page).to(ntl.int64)
++        base = (page_id * 256 * {kv_heads} + head) * 128
++        offsets = (tile_idx % 8) * 32 + cols
++        kt = ntl.load(k.source.data_ptr() + base + ds[:, None] + offsets[None, :] * {kv_tok_stride})
++        val = ntl.load(
++            v.source.data_ptr() + base + offsets[:, None] * {kv_tok_stride} + ds[None, :]
++        )
++        score = ntl.dot(query, kt) * 0.08838834764831845
++        valid = page * 256 + offsets[None, :] < length
++        score = ntl.where(valid, score, -1e20)
++        maximum = ntl.maximum(peak, ntl.max(score, 1))
++        prob = ntl.where(valid, ntl.exp2((score - maximum[:, None]) * 1.44269504089), 0.0)
++        alpha = ntl.exp2((peak - maximum) * 1.44269504089)
++        acc = acc * alpha[:, None] + ntl.dot(prob.to(ntl.{ntl_dtype}), val)
++        den = den * alpha + ntl.sum(prob, 1)
++        peak = maximum
++
++    part = ntl.where(den[:, None] > 0.0, acc / ntl.maximum(den, 1e-20)[:, None], 0.0)
++    lse_vec = ntl.where(
++        den > 0.0,
++        peak + ntl.log2(ntl.maximum(den, 1e-20)) * 0.6931471805599453,
++        -1e20,
++    )
++    lse = lse_vec[:, None] + ntl.zeros((16, 128), dtype=ntl.float32)
++'''
++
++_MERGE_TEMPLATE = '''
++import ninetoothed.language as ntl
++
++
++def layout(part, stats, out):
++    def tile(t):
++        z = t.tile((1, 128))
++        z.dtype = z.dtype.squeeze(0)
++        return z
++
++    return tile(part), tile(stats), tile(out)
++
++
++def merge(part, stats, out):
++    head_idx = ntl.program_id(0)
++    kv_group = head_idx // 7
++    q_in_group = head_idx % 7
++    ds = ntl.arange(0, 128)
++    peak = ntl.full((), -1e20, dtype=ntl.float32)
++    den = ntl.full((), 0.0, dtype=ntl.float32)
++    acc = ntl.zeros((128,), dtype=ntl.float32)
++    for sp in range(0, {num_splits}):
++        row = (kv_group * {num_splits} + sp) * 7 + q_in_group
++        ls = ntl.load(stats.source.data_ptr() + row)
++        ys = ntl.load(part.source.data_ptr() + row * 128 + ds)
++        new_peak = ntl.maximum(peak, ls)
++        a_old = ntl.where(den > 0.0, ntl.exp2((peak - new_peak) * 1.44269504089), 0.0)
++        a_new = ntl.where(ls > -1e19, ntl.exp2((ls - new_peak) * 1.44269504089), 0.0)
++        acc = acc * a_old + ys * a_new
++        den = den * a_old + a_new
++        peak = new_peak
++    out = acc / ntl.maximum(den, 1e-20)
++'''
++
++_VISION_TEMPLATE = '''
++import ninetoothed.language as ntl
++
++
++def layout(q, k, v, length, o):
++    def row(t):
++        a = t.tile((1, 1, 64, 128))
++        a.dtype = a.dtype.squeeze((0, 1))
++        return a
++
++    qa = row(q)
++
++    def blocks(t):
++        a = t.tile((1, 1, 32, 128)).tile((1, 1, -1, -1)).expand((-1, -1, qa.shape[-2], -1))
++        a.dtype = a.dtype.squeeze((0, 1, 3))
++        a.dtype.dtype = a.dtype.dtype.squeeze((0, 1))
++        return a
++
++    return qa, blocks(k), blocks(v), length, row(o)
++
++
++def dense(q, k, v, length, o):
++    acc = ntl.zeros(q.shape, dtype=ntl.float32)
++    den = ntl.full((q.shape[0],), 0.0, dtype=ntl.float32)
++    peak = ntl.full((q.shape[0],), -1e20, dtype=ntl.float32)
++    for i in range(k.shape[0]):
++        score = ntl.dot(q, ntl.trans(k[i])) * 0.11785113019775792
++        score = ntl.where(k[i].offsets(-2)[None, :] < length, score, -1e20)
++        maximum = ntl.maximum(peak, ntl.max(score, 1))
++        prob = ntl.exp2((score - maximum[:, None]) * 1.44269504089)
++        alpha = ntl.exp2((peak - maximum) * 1.44269504089)
++        acc = acc * alpha[:, None] + ntl.dot(prob.to(ntl.{ntl_dtype}), v[i])
++        den = den * alpha + ntl.sum(prob, 1)
++        peak = maximum
++    o = acc / den[:, None]
++'''
++
++
++def _materialize(out_dir: Path, name: str, source: str):
++    path = out_dir / f"_{name}_recipe.py"
++    path.write_text(source, encoding="utf-8")
++    spec = importlib.util.spec_from_file_location(path.stem, path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++def emit(out_dir: Path, dtypes):
++    """Export all Iluvatar attention kernels (BF16/FP16)."""
++    exported = []
++    shared_dim = nt.Tensor(1).shape[0]
++
++    def make_tensor(shape, dtype):
++        return nt.Tensor(shape=shape, dtype=dtype, other=0)
++
++    # 1. Paged causal GQA prefill (TP=2 kv_heads=2 and TP=1 kv_heads=4).
++    for kv_heads in (2, 4):
++        q_heads = kv_heads * 7
++        for nt_dtype, suffix in dtypes:
++            ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++            mod = _materialize(
++                out_dir,
++                f"prefill_kv{kv_heads}_{suffix}",
++                _PREFILL_TEMPLATE.format(
++                    kv_heads=kv_heads,
++                    kv_tok_stride=kv_heads * 128,
++                    ntl_dtype=ntl_dtype,
++                ),
++            )
++            name = f"nt_iluvatar_prefill_kv{kv_heads}_{suffix}"
++            specs = (
++                [
++                    make_tensor((q_heads, shared_dim, 128), d)
++                    for d in (nt_dtype, nt_dtype, nt_dtype, nt.int32, nt.int32, nt.int32)
++                ]
++                + [make_tensor((), nt.int64) for _ in range(5)]
++                + [make_tensor((q_heads, shared_dim, 128), nt_dtype)]
++            )
++            artifact = lower(
++                mod.layout,
++                mod.prefill,
++                specs,
++                backend="triton",
++                kernel_name=name,
++                max_num_configs=1,
++            )
++            iluvatar_aot.export_iluvatar(
++                artifact,
++                out_dir,
++                num_warps=8,
++                num_stages=1,
++                constexpr_params={
++                    (11, "strides", 0): 128,
++                    (11, "strides", 1): q_heads * 128,
++                },
++                const_strides={(11, 2): 1},
++            )
++            exported.append(name)
++
++    # 2. Split-KV paged GQA decode (s16/w4 for small batch, s4/w2 for large batch).
++    split_const = {(i, j): 0 for i in range(5) for j in range(3)}
++    split_const.update({(7, 2): 1, (8, 1): 1, (8, 2): 1})
++    for num_splits, split_warps in ((4, 2), (16, 4)):
++        merge_mod = _materialize(
++            out_dir,
++            f"decode_merge_s{num_splits}",
++            _MERGE_TEMPLATE.format(num_splits=num_splits),
++        )
++        for nt_dtype, suffix in dtypes:
++            ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++            for kv_heads in (2, 4):
++                split_mod = _materialize(
++                    out_dir,
++                    f"decode_split_kv{kv_heads}_s{num_splits}_{suffix}",
++                    _SPLIT_TEMPLATE.format(
++                        kv_heads=kv_heads,
++                        kv_tok_stride=kv_heads * 128,
++                        num_splits=num_splits,
++                        progs_per_batch=kv_heads * num_splits,
++                        ntl_dtype=ntl_dtype,
++                    ),
++                )
++                split_name = f"nt_iluvatar_decode_split_kv{kv_heads}_s{num_splits}_{suffix}"
++                split_specs = (
++                    [
++                        make_tensor((shared_dim, 1, 1), d)
++                        for d in (nt_dtype, nt_dtype, nt_dtype, nt.int32, nt.int32)
++                    ]
++                    + [
++                        make_tensor((), nt.int64),
++                        make_tensor((), nt.int64),
++                        make_tensor((shared_dim, 7, 128), nt.float32),
++                        make_tensor((shared_dim, 7, 1), nt.float32),
++                    ]
++                )
++                split_art = lower(
++                    split_mod.layout,
++                    split_mod.decode,
++                    split_specs,
++                    backend="triton",
++                    kernel_name=split_name,
++                    max_num_configs=1,
++                )
++                iluvatar_aot.export_iluvatar(
++                    split_art,
++                    out_dir,
++                    const_strides=split_const,
++                    num_warps=split_warps,
++                    num_stages=1,
++                )
++                exported.append(split_name)
++
++            merge_name = f"nt_iluvatar_decode_merge_s{num_splits}_{suffix}"
++            merge_specs = [
++                make_tensor((shared_dim, 128), d)
++                for d in (nt.float32, nt.float32, nt_dtype)
++            ]
++            merge_art = lower(
++                merge_mod.layout,
++                merge_mod.merge,
++                merge_specs,
++                backend="triton",
++                kernel_name=merge_name,
++                max_num_configs=1,
++            )
++            iluvatar_aot.export_iluvatar(
++                merge_art,
++                out_dir,
++                block=128,
++                const_strides={(0, 0): 0, (0, 1): 0, (1, 0): 0, (1, 1): 0, (2, 1): 1},
++                num_warps=2,
++                num_stages=1,
++            )
++            exported.append(merge_name)
++
++    # 3. Dense non-causal SigLIP vision attention (16 heads x 72 head_dim).
++    vision_fixed = {}
++    for idx in (0, 1, 2, 4):
++        vision_fixed[(idx, "sizes", 1)] = 16
++        vision_fixed[(idx, "sizes", 3)] = 72
++        vision_fixed[(idx, "strides", 1)] = 72
++        vision_fixed[(idx, "strides", 2)] = 1152 if idx == 4 else 3456
++
++    for nt_dtype, suffix in dtypes:
++        ntl_dtype = "bfloat16" if suffix == "bf16" else "float16"
++        vis_mod = _materialize(
++            out_dir,
++            f"vision_{suffix}",
++            _VISION_TEMPLATE.format(ntl_dtype=ntl_dtype),
++        )
++        vis_name = f"nt_iluvatar_vision_{suffix}"
++        t4 = lambda d=nt_dtype: nt.Tensor(4, dtype=d, other=0)
++        vis_specs = [t4(), t4(), t4(), nt.Tensor(0, dtype=nt.int64), t4()]
++        vis_art = lower(
++            vis_mod.layout,
++            vis_mod.dense,
++            vis_specs,
++            backend="triton",
++            kernel_name=vis_name,
++            max_num_configs=1,
++        )
++        iluvatar_aot.export_iluvatar(
++            vis_art,
++            out_dir,
++            block=256,
++            const_strides={(idx, 3): 1 for idx in (0, 1, 2, 4)},
++            constexpr_params=vision_fixed,
++            aligned_inputs=(0, 1, 2, 4),
++            num_warps=8,
++            num_stages=1,
++        )
++        exported.append(vis_name)
++
++    return exported
+diff --git a/src/ninetoothed/iluvatar/recipes/convolution.py b/src/ninetoothed/iluvatar/recipes/convolution.py
+new file mode 100644
+index 00000000..99edc13c
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/recipes/convolution.py
+@@ -0,0 +1,122 @@
++"""Declarative 6D zero-copy patch convolution recipes for Iluvatar BI-V150.
++
++Input layout and formula:
++  - patch:  [N, OH, OW, C, KH, KW] zero-copy view over NCHW input x
++  - weight: [C * KH * KW, OC] zero-copy transposed view over [OC, C, KH, KW]
++  - out:    [N, OH, OW, OC] view writing directly into NCHW output
++  - Y[oc, row] = sum_k W^T[oc, k] * Patch[k, row] (+ clamped 1D bias[oc])
++"""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import iluvatar_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++_CONV_ALIGNED_DIV = {
++    (0, "sizes", 1): 16,
++    (0, "sizes", 2): 16,
++    (4, "sizes", 1): 16,
++    (4, "sizes", 2): 16,
++    (4, "sizes", 3): 16,
++    (0, "strides", 0): 16,
++    (0, "strides", 1): 16,
++    (0, "strides", 3): 16,
++    (0, "strides", 4): 16,
++    (4, "strides", 0): 16,
++    (4, "strides", 1): 16,
++    (4, "strides", 3): 16,
++}
++
++
++def _make_patch_tiles(x, w, out):
++    result = out.flatten(end_dim=3).permute((1, 0)).tile((64, 64))
++    patch = x.flatten(end_dim=3).flatten(start_dim=1).permute((1, 0))
++
++    weight_tiles = w.permute((1, 0)).tile((64, 16)).tile((1, -1)).expand((-1, result.shape[1]))
++    weight_tiles.dtype = weight_tiles.dtype.squeeze(0)
++
++    patch_tiles = patch.tile((16, 64)).tile((-1, 1)).expand((result.shape[0], -1))
++    patch_tiles.dtype = patch_tiles.dtype.squeeze(1)
++    return patch_tiles, weight_tiles, result
++
++
++def patch_layout_bias(x, w, bias, oc, out):
++    patch_tiles, weight_tiles, result = _make_patch_tiles(x, w, out)
++    return patch_tiles, weight_tiles, bias.tile((64, 64)), oc, result
++
++
++def patch_conv_bias(patch, weight, bias, oc, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight.shape[0]):
++        acc += ntl.dot(weight[k_idx], patch[k_idx])
++    # Clamp 1D bias offsets so arbitrary out_channels never read past bias.
++    off = ntl.minimum(bias.offsets(0), oc - 1)
++    out = acc + ntl.load(bias.source.data_ptr() + off).to(ntl.float32)[:, None]
++
++
++def patch_layout_plain(x, w, out):
++    return _make_patch_tiles(x, w, out)
++
++
++def patch_conv_plain(patch, weight, out):
++    acc = ntl.zeros(out.shape, dtype=ntl.float32)
++    for k_idx in range(weight.shape[0]):
++        acc += ntl.dot(weight[k_idx], patch[k_idx])
++    out = acc
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 bias, aligned-bias, and plain patch convolution kernels."""
++    exported = []
++    bias_strides = {(0, 5): 1, (1, 0): 1, (2, 0): 1, (2, 1): 0, (4, 2): 1}
++    plain_strides = {(0, 5): 1, (1, 0): 1, (2, 2): 1}
++
++    for nt_dtype, suffix in dtypes:
++        make_spec = lambda ndim, d=nt_dtype: nt.Tensor(ndim, dtype=d, other=0)
++        bias_specs = [
++            make_spec(6),
++            make_spec(2),
++            make_spec(2),
++            nt.Tensor(0, dtype=nt.int64),
++            make_spec(4),
++        ]
++        for variant, div_hints in (("conv", None), ("conv_aligned", _CONV_ALIGNED_DIV)):
++            name = f"nt_iluvatar_{variant}_{suffix}"
++            artifact = lower(
++                patch_layout_bias,
++                patch_conv_bias,
++                bias_specs,
++                backend="triton",
++                kernel_name=name,
++                max_num_configs=1,
++            )
++            iluvatar_aot.export_iluvatar(
++                artifact,
++                out_dir,
++                block=256,
++                const_strides=bias_strides,
++                divisible_by=div_hints,
++                aligned_inputs=(0, 1, 2, 4),
++            )
++            exported.append(name)
++
++        plain_name = f"nt_iluvatar_conv_plain_{suffix}"
++        plain_specs = [make_spec(6), make_spec(2), make_spec(4)]
++        plain_artifact = lower(
++            patch_layout_plain,
++            patch_conv_plain,
++            plain_specs,
++            backend="triton",
++            kernel_name=plain_name,
++            max_num_configs=1,
++        )
++        iluvatar_aot.export_iluvatar(
++            plain_artifact,
++            out_dir,
++            block=256,
++            const_strides=plain_strides,
++            aligned_inputs=(0, 1, 2),
++        )
++        exported.append(plain_name)
++
++    return exported
+diff --git a/src/ninetoothed/iluvatar/recipes/elementwise.py b/src/ninetoothed/iluvatar/recipes/elementwise.py
+new file mode 100644
+index 00000000..7a9f7978
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/recipes/elementwise.py
+@@ -0,0 +1,76 @@
++"""Elementwise recipes (broadcast Add and exact Gelu) for Iluvatar BI-V150."""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import iluvatar_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++
++def flat_tiles(x, y, out):
++    return x.flatten().tile((2048,)), y.flatten().tile((2048,)), out.flatten().tile((2048,))
++
++
++def add_app(x, y, out):
++    out = x + y
++
++
++def gelu_layout(x, out):
++    return x.tile((1024,)), out.tile((1024,))
++
++
++def gelu_app(x, out):
++    a = x.to(ntl.float32)
++    out = (a * 0.5) * (1.0 + ntl.erf(a * 0.7071067811865475))
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 broadcast Add and Gelu kernels."""
++    exported = []
++    add_div = {
++        (0, "sizes", 1): 16,
++        (1, "sizes", 1): 16,
++        (2, "sizes", 1): 16,
++        (0, "strides", 0): 16,
++        (2, "strides", 0): 16,
++    }
++    for nt_dtype, suffix in dtypes:
++        add_name = f"nt_iluvatar_bias_aligned_{suffix}"
++        add_specs = [nt.Tensor(2, dtype=nt_dtype, other=0) for _ in range(3)]
++        add_art = lower(
++            flat_tiles,
++            add_app,
++            add_specs,
++            backend="triton",
++            kernel_name=add_name,
++            max_num_configs=1,
++        )
++        iluvatar_aot.export_iluvatar(
++            add_art,
++            out_dir,
++            block=2048,
++            const_strides={(0, 1): 1, (1, 0): 0, (1, 1): 1, (2, 1): 1},
++            divisible_by=add_div,
++            aligned_inputs=(0, 1, 2),
++        )
++        exported.append(add_name)
++
++        gelu_name = f"nt_iluvatar_gelu_{suffix}"
++        gelu_specs = [nt.Tensor(1, dtype=nt_dtype, other=0) for _ in range(2)]
++        gelu_art = lower(
++            gelu_layout,
++            gelu_app,
++            gelu_specs,
++            backend="triton",
++            kernel_name=gelu_name,
++            max_num_configs=1,
++        )
++        iluvatar_aot.export_iluvatar(
++            gelu_art,
++            out_dir,
++            block=1024,
++            const_strides={(0, 0): 1, (1, 0): 1},
++            aligned_inputs=(0, 1),
++        )
++        exported.append(gelu_name)
++
++    return exported
+diff --git a/src/ninetoothed/iluvatar/recipes/normalization.py b/src/ninetoothed/iluvatar/recipes/normalization.py
+new file mode 100644
+index 00000000..11ab982f
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/recipes/normalization.py
+@@ -0,0 +1,61 @@
++"""LayerNorm recipe (4096-wide Wave64 reduction) for Iluvatar BI-V150."""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import iluvatar_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++
++def layer_norm_layout(x, weight, bias, width, eps, out):
++    return (
++        x.tile((1, 4096)),
++        weight.tile((1, 4096)),
++        bias.tile((1, 4096)),
++        width,
++        eps,
++        out.tile((1, 4096)),
++    )
++
++
++def layer_norm_app(x, weight, bias, width, eps, out):
++    a = x.to(ntl.float32)
++    avg = ntl.sum(a, axis=1) / width
++    # Centered variance avoids catastrophic cancellation on near-constant rows.
++    delta = a - avg[:, None]
++    valid = ntl.arange(0, 4096) < width
++    var = ntl.sum(ntl.where(valid, delta * delta, 0.0), axis=1) / width
++    out = delta * ntl.rsqrt(var + eps)[:, None] * weight.to(ntl.float32) + bias.to(ntl.float32)
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 LayerNorm kernels (num_warps=8)."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        name = f"nt_iluvatar_layer_{suffix}"
++        specs = [
++            nt.Tensor(2, dtype=nt_dtype, other=0),
++            nt.Tensor(2, dtype=nt_dtype, other=0),
++            nt.Tensor(2, dtype=nt_dtype, other=0),
++            nt.Tensor(0, dtype=nt.int64),
++            nt.Tensor(0, dtype=nt.float32),
++            nt.Tensor(2, dtype=nt_dtype, other=0),
++        ]
++        artifact = lower(
++            layer_norm_layout,
++            layer_norm_app,
++            specs,
++            backend="triton",
++            kernel_name=name,
++            max_num_configs=1,
++        )
++        iluvatar_aot.export_iluvatar(
++            artifact,
++            out_dir,
++            block=4096,
++            num_warps=8,
++            num_stages=1,
++            const_strides={(0, 1): 1, (1, 0): 0, (1, 1): 1, (2, 0): 0, (2, 1): 1, (5, 1): 1},
++            aligned_inputs=(0, 1, 2, 5),
++        )
++        exported.append(name)
++    return exported
+diff --git a/src/ninetoothed/iluvatar/recipes/rotary.py b/src/ninetoothed/iluvatar/recipes/rotary.py
+new file mode 100644
+index 00000000..884a0ec4
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/recipes/rotary.py
+@@ -0,0 +1,65 @@
++"""3D dynamic-stride NeoX RoPE recipe (Wave64 single-warp) for Iluvatar BI-V150."""
++
++import ninetoothed as nt
++from ninetoothed.backends.materializers import iluvatar_aot
++from ninetoothed.compiler import lower
++import ninetoothed.language as ntl
++
++
++def rope_layout(a, b, cache, pos, heads, out1, out2):
++    def tiled(t):
++        z = t.tile((1, 1, 64))
++        z.dtype = z.dtype.squeeze((0, 1))
++        return z
++
++    return tiled(a), tiled(b), tiled(cache), tiled(pos), heads, tiled(out1), tiled(out2)
++
++
++def rope_app(a, b, cache, pos, heads, out1, out2):
++    token = ntl.program_id(0) // heads
++    p = ntl.load(pos.source.data_ptr() + token)
++    j = ntl.arange(0, 64)
++    c = ntl.load(cache.source.data_ptr() + p * 128 + j).to(ntl.float32)
++    s = ntl.load(cache.source.data_ptr() + p * 128 + j + 64).to(ntl.float32)
++    x = a.to(ntl.float32)
++    y = b.to(ntl.float32)
++    out1 = x * c - y * s
++    out2 = y * c + x * s
++
++
++def emit(out_dir, dtypes):
++    """Export BF16/FP16 3D NeoX RoPE kernels (num_warps=1 matches Wave64 BLOCK=64)."""
++    exported = []
++    for nt_dtype, suffix in dtypes:
++        tokens = nt.Tensor(1).shape[0]
++        heads = nt.Tensor(1).shape[0]
++        t3 = lambda d: nt.Tensor(shape=(tokens, heads, 64), dtype=d, other=0)
++        specs = [
++            t3(nt_dtype),
++            t3(nt_dtype),
++            t3(nt_dtype),
++            t3(nt.int64),
++            nt.Tensor(0, dtype=nt.int64),
++            t3(nt_dtype),
++            t3(nt_dtype),
++        ]
++        name = f"nt_iluvatar_rope_{suffix}"
++        artifact = lower(
++            rope_layout,
++            rope_app,
++            specs,
++            backend="triton",
++            kernel_name=name,
++            max_num_configs=1,
++        )
++        iluvatar_aot.export_iluvatar(
++            artifact,
++            out_dir,
++            block=64,
++            num_warps=1,
++            num_stages=1,
++            const_strides={(i, 2): 1 for i in (0, 1, 5, 6)},
++            constexpr_params={(i, "strides", 1): 128 for i in (0, 1, 5, 6)},
++        )
++        exported.append(name)
++    return exported
+diff --git a/src/ninetoothed/iluvatar/rotary_embedding.h b/src/ninetoothed/iluvatar/rotary_embedding.h
+new file mode 100644
+index 00000000..340e65e2
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/rotary_embedding.h
+@@ -0,0 +1,81 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++
++#include "base/rotary_embedding.h"
++#include "ninetoothed/iluvatar/views.hpp"
++
++namespace infini::ops {
++
++template <>
++class Operator<RotaryEmbedding, Device::Type::kIluvatar, 9>
++    : public RotaryEmbedding {
++ public:
++  using RotaryEmbedding::RotaryEmbedding;
++  using RotaryEmbedding::operator();
++
++  static bool supports(Tensor positions, Tensor query,
++                       std::optional<Tensor> key, Tensor cache,
++                       int64_t head_size, bool neox, int64_t offset = 0,
++                       bool inverse = false) {
++    using namespace iluvatar_nt;
++    const int64_t tokens = count(positions);
++    // Wave64 single-warp fused Q+K beats native for decode and short prefill (<=32).
++    if (!neox || inverse || offset != 0 || head_size != 128 ||
++        positions.ndim() != 1 || tokens < 1 || tokens > 32 ||
++        positions.dtype() != DataType::kInt64 ||
++        positions.device() != query.device() || !positions.IsContiguous() ||
++        cache.ndim() != 2 || cache.size(1) != 128 ||
++        (query.dtype() != DataType::kBFloat16 &&
++         query.dtype() != DataType::kFloat16) ||
++        cache.dtype() != query.dtype() || query.device() != cache.device() ||
++        !cache.IsContiguous() || !is_aligned_16(query) ||
++        !is_aligned_16(cache) || query.ndim() != 3 || dim(query, 0) != tokens ||
++        query.size(2) != 128 || query.stride(1) != 128 ||
++        query.stride(2) != 1 ||
++        (tokens > 1 && query.stride(0) < dim(query, 1) * 128)) {
++      return false;
++    }
++
++    if (!key) {
++      return dim(query, 1) >= 1 && dim(query, 1) <= 32;
++    }
++    const int64_t total_heads = dim(query, 1) + dim(*key, 1);
++    if (total_heads < 2 || total_heads > 32 || key->dtype() != query.dtype() ||
++        key->device() != query.device() || !is_aligned_16(*key) ||
++        key->ndim() != 3 || dim(*key, 0) != tokens || key->size(2) != 128 ||
++        key->stride(1) != 128 || key->stride(2) != 1 ||
++        (tokens > 1 && key->stride(0) < dim(*key, 1) * 128)) {
++      return false;
++    }
++
++    // Require adjacent Q and K in packed QKV so both rotate in one launch.
++    const bool adjacent =
++        static_cast<const char*>(key->data()) ==
++            static_cast<const char*>(query.data()) +
++                dim(query, 1) * 128 * 2 &&
++        (tokens == 1 || key->stride(0) == query.stride(0));
++    return adjacent;
++  }
++
++  void operator()(Tensor positions, Tensor query, std::optional<Tensor> key,
++                  Tensor cache, int64_t /*head_size*/, bool /*neox*/,
++                  int64_t /*offset*/, bool /*inverse*/) const override {
++    using namespace iluvatar_nt;
++    const int64_t tokens = dim(query, 0);
++    const int64_t heads = key ? dim(query, 1) + dim(*key, 1) : dim(query, 1);
++    const int64_t pitch = query.stride(0);
++    const auto* base = static_cast<const char*>(query.data());
++    const Arg first_half{base, {tokens, heads, 64}, {pitch, 128, 1}};
++    const Arg second_half{base + 64 * 2, {tokens, heads, 64}, {pitch, 128, 1}};
++    run(nt_iluvatar_rope_bf16, nt_iluvatar_rope_fp16, query,
++        static_cast<uint64_t>(tokens * heads), stream_,
++        {first_half, second_half,
++         Arg{cache.data(), {tokens, heads, 64}, {0, 0, 0}},
++         Arg{positions.data(), {tokens, heads, 64}, {0, 0, 0}}, Arg{&heads},
++         first_half, second_half});
++  }
++};
++
++}  // namespace infini::ops
+diff --git a/src/ninetoothed/iluvatar/views.hpp b/src/ninetoothed/iluvatar/views.hpp
+new file mode 100644
+index 00000000..03e77d3e
+--- /dev/null
++++ b/src/ninetoothed/iluvatar/views.hpp
+@@ -0,0 +1,117 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <initializer_list>
++#include <map>
++#include <stdexcept>
++#include <utility>
++
++#include "iluvatar_kernels.hpp"
++#include "tensor.h"
++
++namespace infini::ops::iluvatar_nt {
++
++using namespace ::ninetoothed::iluvatar;
++using Kernel = void (*)(const View*, uint64_t, void*);
++
++struct Arg {
++  const void* data;
++  std::array<int64_t, 6> sizes{};
++  std::array<int64_t, 6> strides{};
++};
++
++inline int64_t dim(const Tensor& t, int axis) {
++  return static_cast<int64_t>(t.size(axis));
++}
++
++inline int64_t count(const Tensor& t) {
++  return static_cast<int64_t>(t.numel());
++}
++
++inline uint64_t div_up(uint64_t n, uint64_t d) {
++  return (n + d - 1) / d;
++}
++
++inline Arg flat(const Tensor& t) {
++  return {t.data(), {count(t)}, {1}};
++}
++
++inline Arg matrix(const Tensor& t, int64_t m, int64_t n, int64_t pitch) {
++  return {t.data(), {m, n}, {pitch, 1}};
++}
++
++inline bool is_aligned_16(const Tensor& t) {
++  return reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
++}
++
++inline bool compatible(const Tensor& x, const Tensor& y) {
++  return (x.dtype() == DataType::kBFloat16 ||
++          x.dtype() == DataType::kFloat16) &&
++         is_aligned_16(x) && is_aligned_16(y) && x.dtype() == y.dtype() &&
++         x.device() == y.device() && x.IsContiguous() && y.IsContiguous() &&
++         x.numel() > 0 && y.numel() > 0;
++}
++
++inline bool vector(const Tensor& x, const Tensor& v) {
++  return compatible(x, v) && v.ndim() == 1 && v.size(0) == x.size(-1);
++}
++
++inline void run(Kernel bf16, Kernel fp16, const Tensor& ref, uint64_t grid,
++                void* stream, std::initializer_list<Arg> args) {
++  std::array<View, 12> views{};
++  if (args.size() > views.size()) {
++    throw std::logic_error("unexpected kernel arity");
++  }
++  size_t idx = 0;
++  for (const auto& arg : args) {
++    views[idx++] = {arg.data, arg.sizes.data(), arg.strides.data()};
++  }
++  (ref.dtype() == DataType::kBFloat16 ? bf16 : fp16)(views.data(), grid, stream);
++}
++
++// Persistent per-(CUcontext, stream) float workspace that grows on demand so
++// Split-KV decode avoids per-step cudaMalloc/cudaFree for any batch size.
++inline float* acquire_scratch(void* stream, size_t floats_needed) {
++  CUcontext context = nullptr;
++  check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++  if (!context) {
++    check(cudaFree(0), "init primary context");
++    check(cuCtxGetCurrent(&context), "cuCtxGetCurrent");
++  }
++
++  struct Buffer {
++    float* ptr{};
++    size_t capacity_floats{};
++    CUcontext ctx{};
++
++    ~Buffer() {
++      if (ptr && cuCtxPushCurrent(ctx) == CUDA_SUCCESS) {
++        (void)cudaFree(ptr);
++        CUcontext popped = nullptr;
++        (void)cuCtxPopCurrent(&popped);
++      }
++    }
++  };
++
++  static thread_local std::map<std::pair<CUcontext, void*>, Buffer> pool;
++  auto& slot = pool[{context, stream}];
++  if (slot.capacity_floats < floats_needed) {
++    float* next = nullptr;
++    check(cudaMalloc(reinterpret_cast<void**>(&next),
++                     floats_needed * sizeof(float)),
++          "paged attention workspace");
++    if (slot.ptr) {
++      check(cudaStreamSynchronize(static_cast<cudaStream_t>(stream)),
++            "sync before workspace resize");
++      check(cudaFree(slot.ptr), "free old workspace");
++    }
++    slot.ptr = next;
++    slot.capacity_floats = floats_needed;
++    slot.ctx = context;
++  }
++  return slot.ptr;
++}
++
++}  // namespace infini::ops::iluvatar_nt
+diff --git a/src/operator.h b/src/operator.h
+index 4b19415e..5a2a49ca 100644
+--- a/src/operator.h
++++ b/src/operator.h
+@@ -87,7 +87,24 @@ struct CacheKey {
+   }
+ 
+  private:
++  void AbsorbAlignment(const Tensor& t) {
++#if defined(WITH_ILUVATAR) && defined(WITH_NINETOOTHED)
++    if (t.device().type() == Device::Type::kIluvatar) {
++      const bool aligned = reinterpret_cast<uintptr_t>(t.data()) % 16 == 0;
++      HashCombine(hash, aligned);
++      HashCombine(scalar_hash, aligned);
++    }
++#endif
++  }
++
++  void Absorb(const std::optional<Tensor>& t) {
++    HashCombine(hash, t);
++    HashCombine(scalar_hash, t);
++    if (t) AbsorbAlignment(*t);
++  }
++
+   void Absorb(const Tensor& t) {
++    AbsorbAlignment(t);
+     HashCombine(hash, t);
+     tensors.push_back(t);
+   }
+@@ -95,8 +112,7 @@ struct CacheKey {
+   void Absorb(const std::vector<Tensor>& ts) {
+     HashCombine(hash, ts.size());
+     for (const auto& t : ts) {
+-      HashCombine(hash, t);
+-      tensors.push_back(t);
++      Absorb(t);
+     }
+   }
+ 
+@@ -123,7 +139,7 @@ std::vector<std::size_t> ListToVector(List<values...>) {
+ }
+ 
+ template <typename ValueType, auto... values>
+-bool ListContains(ValueType value, List<values...>) {
++constexpr bool ListContains(ValueType value, List<values...>) {
+   return ((value == static_cast<ValueType>(values)) || ...);
+ }
+ 
+@@ -196,6 +212,11 @@ class HasMakeReturnValue
+     : public HasMakeReturnValueImpl<Key, std::decay_t<TensorLike>,
+                                     std::tuple<Args...>> {};
+ 
++inline bool DisableIluvatarNineToothed() {
++  const char* value = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++  return value && std::string_view(value) == "1";
++}
++
+ inline bool TraceOperatorCallsEnabled() {
+   static const bool enabled = [] {
+     const char* value = std::getenv("INFINI_OPS_TRACE_CALLS");
+@@ -476,6 +497,12 @@ class Operator : public OperatorBase {
+         cache;
+     static thread_local std::size_t generation{0};
+ 
++    if constexpr (detail::ListContains(std::size_t{9},
++                     typename ActiveImplementations<Key, Device::Type::kIluvatar>::type{})) {
++      static thread_local bool previous = false;
++      const bool disabled = detail::DisableIluvatarNineToothed();
++      if (disabled != previous) { cache.clear(); previous = disabled; }
++    }
+     const auto cache_generation =
+         cache_generation_.load(std::memory_order_relaxed);
+     if (generation != cache_generation) {
+@@ -576,6 +603,10 @@ class Operator : public OperatorBase {
+ 
+   static Config DefaultConfig(Device::Type dev_type) {
+     const auto default_index = DefaultImplementationIndex(dev_type);
++    if constexpr (detail::ListContains(std::size_t{9},
++                      typename ActiveImplementations<Key, Device::Type::kIluvatar>::type{})) {
++      if (dev_type == Device::Type::kIluvatar) return Config::Automatic();
++    }
+     if constexpr (detail::AutomaticDefault<Key>::value) {
+       return Config::Automatic();
+     }
+@@ -714,7 +745,10 @@ class Operator : public OperatorBase {
+           constexpr Device::Type kDev = decltype(device_tag)::value;
+           using Implementations =
+               typename ActiveImplementations<Key, kDev>::type;
+-          const bool automatic =
++          const bool disable_nt = kDev == Device::Type::kIluvatar &&
++              detail::ListContains(std::size_t{9}, Implementations{}) &&
++              detail::DisableIluvatarNineToothed();
++          const bool automatic = (disable_nt && config.implementation_index() == 9) ||
+               config.implementation_index() == Config::kAutomaticImplementation;
+           const auto construct = [&](auto implementation_tag) {
+             constexpr std::size_t kImplementationIndex =
+@@ -757,7 +791,13 @@ class Operator : public OperatorBase {
+           if (automatic) {
+             // Selection has no kernel side effects. A constructor failure is
+             // propagated, never treated as permission to try another provider.
++            if constexpr (kDev == Device::Type::kIluvatar &&
++                          detail::ListContains(std::size_t{9}, Implementations{})) {
++              if (!disable_nt) construct(ValueTag<std::size_t{9}>{});
++              if (matched) return;
++            }
+             for (const auto index : detail::ListToVector(Implementations{})) {
++              if (kDev == Device::Type::kIluvatar && index == 9) continue;
+               detail::DispatchImplementation(index, construct,
+                                              "Operator::Make(automatic)",
+                                              Implementations{});
+diff --git a/tests/iluvatar/harness.cpp b/tests/iluvatar/harness.cpp
+new file mode 100644
+index 00000000..887df087
+--- /dev/null
++++ b/tests/iluvatar/harness.cpp
+@@ -0,0 +1,118 @@
++#include <infini/ops.h>
++#include <pybind11/pybind11.h>
++#include <pybind11/stl.h>
++
++#include <cmath>
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++#include <string>
++#include <typeinfo>
++#include <vector>
++
++namespace py = pybind11;
++using namespace infini::ops;
++
++static DataType parse_dtype(const std::string& name) {
++  if (name == "torch.bfloat16") return DataType::kBFloat16;
++  if (name == "torch.float16") return DataType::kFloat16;
++  if (name == "torch.int32") return DataType::kInt32;
++  if (name == "torch.int64") return DataType::kInt64;
++  throw std::invalid_argument("unsupported dtype: " + name);
++}
++
++static py::object bind_op(std::string op, py::list owners, int slot,
++                          uintptr_t stream, bool bias, std::string mode,
++                          bool inspect) {
++  std::vector<Tensor> t;
++  t.reserve(owners.size());
++  for (auto obj : owners) {
++    t.emplace_back(
++        reinterpret_cast<void*>(obj.attr("data_ptr")().cast<uintptr_t>()),
++        obj.attr("shape").cast<std::vector<size_t>>(),
++        parse_dtype(py::str(obj.attr("dtype")).cast<std::string>()),
++        Device{Device::Type::kIluvatar, 0},
++        obj.attr("stride")().cast<std::vector<ptrdiff_t>>());
++  }
++
++  Handle handle;
++  handle.set_stream(reinterpret_cast<void*>(stream));
++  Config cfg = Config::Automatic();
++  if (slot >= 0) {
++    cfg.set_implementation_index(slot);
++  }
++
++  return py::cpp_function([=]() -> std::string {
++    (void)owners;  // Keep Python tensor storage alive while callable exists.
++    auto invoke = [&](auto* tag, const auto&... args) -> std::string {
++      using Op = std::remove_pointer_t<decltype(tag)>;
++      FlashAttnWithKvcacheConfig attn_cfg(
++          op == "decode" ? std::stoll(mode) : 0);
++      attn_cfg.set_implementation_index(cfg.implementation_index());
++      const Config& active =
++          (op == "decode") ? static_cast<const Config&>(attn_cfg) : cfg;
++      if (inspect) {
++        return typeid(*Op::Make(active, args...)).name();
++      }
++      Op::Call(handle, active, args...);
++      return {};
++    };
++
++    const std::optional<Tensor> none;
++    if (op == "add") {
++      return invoke(static_cast<Add*>(nullptr), t[0], t[1], 1.0, t[2]);
++    }
++    if (op == "gelu") {
++      return invoke(static_cast<Gelu*>(nullptr), t[0], mode, t[1]);
++    }
++    if (op == "layer") {
++      return invoke(static_cast<LayerNorm*>(nullptr), t[0], t[1],
++                    std::optional<Tensor>{t[2]}, 1e-5f, t[3]);
++    }
++    if (op == "conv") {
++      const std::vector<int64_t> step{static_cast<int64_t>(t[1].size(2)),
++                                      static_cast<int64_t>(t[1].size(3))};
++      const std::vector<int64_t> zero{0, 0};
++      const std::vector<int64_t> one{1, 1};
++      return invoke(static_cast<Convolution*>(nullptr), t[0], t[1],
++                    bias ? std::optional<Tensor>{t[2]} : std::nullopt, step,
++                    zero, one, false, zero, int64_t{1}, t.back());
++    }
++    if (op == "rope") {
++      const bool single_q = (t.size() == 3);
++      return invoke(static_cast<RotaryEmbedding*>(nullptr), t[0], t[1],
++                    single_q ? none : std::optional<Tensor>{t[2]},
++                    single_q ? t[2] : t[3], int64_t{128}, true, int64_t{0},
++                    false);
++    }
++    if (op == "prefill") {
++      return invoke(static_cast<FlashAttnVarlenFunc*>(nullptr), t[0], t[1],
++                    t[2], t[3], t[3], none, std::optional<Tensor>{t[4]},
++                    static_cast<int64_t>(t[0].size(0)),
++                    static_cast<int64_t>(t[4].size(1) * 256), 0.0,
++                    std::optional<double>{1.0 / std::sqrt(128.0)}, true,
++                    std::vector<int64_t>{-1, -1}, 0.0, false, false, t[5], none,
++                    none);
++    }
++    if (op == "decode") {
++      return invoke(static_cast<FlashAttnWithKvcache*>(nullptr), t[0], t[1],
++                    t[2], none, none, none, none, std::optional<Tensor>{t[3]},
++                    none, none, std::optional<Tensor>{t[4]}, none,
++                    std::optional<double>{1.0 / std::sqrt(128.0)}, true,
++                    std::vector<int64_t>{-1, -1}, 0.0, true, int64_t{0}, false,
++                    t[5], none);
++    }
++    if (op == "vision") {
++      return invoke(static_cast<FlashAttnWithKvcache*>(nullptr), t[0], t[1],
++                    t[2], none, none, none, none, none, none, none, none, none,
++                    std::optional<double>{1.0 / std::sqrt(72.0)}, false,
++                    std::vector<int64_t>{-1, -1}, 0.0, true, int64_t{0}, false,
++                    t[3], none);
++    }
++    throw std::invalid_argument("unknown operator: " + op);
++  });
++}
++
++PYBIND11_MODULE(iluvatar_ops_harness, m) {
++  m.def("bind", &bind_op);
++}
+diff --git a/tests/iluvatar/ops.json b/tests/iluvatar/ops.json
+new file mode 100644
+index 00000000..5c6b89e8
+--- /dev/null
++++ b/tests/iluvatar/ops.json
+@@ -0,0 +1,228 @@
++{
++  "add": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "argmax": {
++    "implementations": [
++      0
++    ]
++  },
++  "cast": {
++    "implementations": [
++      0
++    ]
++  },
++  "cat": {
++    "implementations": [
++      0
++    ]
++  },
++  "causal_conv1d": {
++    "public_api_only": true
++  },
++  "chunk_gated_delta_rule": {
++    "public_api_only": true
++  },
++  "convolution": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "copy": {
++    "implementations": [
++      0
++    ]
++  },
++  "deepseek_moe": {
++    "public_api_only": true
++  },
++  "embedding": {
++    "implementations": [
++      0
++    ]
++  },
++  "fill": {
++    "implementations": [
++      0
++    ]
++  },
++  "flash_attn_varlen_func": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "flash_attn_with_kvcache": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "fused_add_rms_norm": {
++    "implementations": [
++      0
++    ]
++  },
++  "fused_gated_delta_net_gating": {
++    "public_api_only": true
++  },
++  "gelu": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "gemm": {
++    "implementations": [
++      0
++    ]
++  },
++  "i8_gemm": {
++    "public_api_only": true
++  },
++  "layer_norm": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "mamba_selective_scan": {
++    "public_api_only": true
++  },
++  "matmul_weight_nz": {
++    "public_api_only": true
++  },
++  "moe_align_block_size": {
++    "public_api_only": true
++  },
++  "moe_fused_dense": {
++    "public_api_only": true
++  },
++  "moe_fused_gate": {
++    "public_api_only": true
++  },
++  "mrope": {
++    "public_api_only": true
++  },
++  "mul": {
++    "implementations": [
++      0
++    ]
++  },
++  "pad": {
++    "public_api_only": true
++  },
++  "per_channel_quant_i8": {
++    "public_api_only": true
++  },
++  "per_tensor_dequant_i8": {
++    "public_api_only": true
++  },
++  "per_tensor_quant_i8": {
++    "public_api_only": true
++  },
++  "quick_gelu": {
++    "public_api_only": true
++  },
++  "recurrent_gated_delta_rule": {
++    "public_api_only": true
++  },
++  "relu": {
++    "implementations": [
++      0
++    ]
++  },
++  "reshape_and_cache_flash": {
++    "implementations": [
++      0
++    ]
++  },
++  "rms_norm": {
++    "implementations": [
++      0
++    ]
++  },
++  "rotary_embedding": {
++    "implementations": [
++      9,
++      0
++    ]
++  },
++  "row_l2_normalize": {
++    "implementations": [
++      0
++    ]
++  },
++  "separate_table_rope": {
++    "implementations": [
++      0
++    ]
++  },
++  "sigmoid": {
++    "implementations": [
++      0
++    ]
++  },
++  "silu": {
++    "implementations": [
++      0
++    ]
++  },
++  "silu_and_mul": {
++    "implementations": [
++      0
++    ]
++  },
++  "softmax": {
++    "implementations": [
++      0
++    ]
++  },
++  "sum": {
++    "public_api_only": true
++  },
++  "take": {
++    "public_api_only": true
++  },
++  "top_k_top_p_sampling_from_logits": {
++    "implementations": [
++      0
++    ]
++  },
++  "topk_sigmoid": {
++    "public_api_only": true
++  },
++  "topk_softmax": {
++    "implementations": [
++      0
++    ]
++  },
++  "trans_matmul_weight_nz": {
++    "public_api_only": true
++  },
++  "tril": {
++    "public_api_only": true
++  },
++  "triu": {
++    "public_api_only": true
++  },
++  "upsample_bicubic2d": {
++    "public_api_only": true
++  },
++  "upsample_bilinear2d": {
++    "public_api_only": true
++  },
++  "w4_marlin_gemm": {
++    "public_api_only": true
++  },
++  "w4_marlin_parameters": {
++    "public_api_only": true
++  },
++  "w4_marlin_repack": {
++    "public_api_only": true
++  }
++}
+diff --git a/tests/iluvatar/run.sh b/tests/iluvatar/run.sh
+new file mode 100755
+index 00000000..1cd4476e
+--- /dev/null
++++ b/tests/iluvatar/run.sh
+@@ -0,0 +1,20 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
++INSTALL="${INFINI_INSTALL:-/data/infinitensor-iluvatar/install}"
++BUILD_DIR="${HERE}/.build"
++mkdir -p "${BUILD_DIR}"
++
++PY_INC="$(python3 -c 'import sysconfig; print(sysconfig.get_path("include"))')"
++PYB_INC="$(python3 -c 'import pybind11; print(pybind11.get_include())')"
++EXT_SFX="$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')"
++ABI="$(python3 -c 'import torch; print(int(torch._C._GLIBCXX_USE_CXX11_ABI))')"
++
++g++ -O3 -shared -fPIC -std=c++17 "-D_GLIBCXX_USE_CXX11_ABI=${ABI}" \
++  -I"${PY_INC}" -I"${PYB_INC}" -I"${INSTALL}/include" -I"${CUDA_HOME:-/usr/local/corex}/include" \
++  "${HERE}/harness.cpp" \
++  -L"${INSTALL}/lib" -Wl,-rpath,"${INSTALL}/lib" -linfiniops \
++  -o "${BUILD_DIR}/iluvatar_ops_harness${EXT_SFX}"
++
++PYTHONPATH="${BUILD_DIR}:${PYTHONPATH:-}" python3 "${HERE}/test_iluvatar_ops.py"
+diff --git a/tests/iluvatar/test_iluvatar_ops.py b/tests/iluvatar/test_iluvatar_ops.py
+new file mode 100644
+index 00000000..aca03c9f
+--- /dev/null
++++ b/tests/iluvatar/test_iluvatar_ops.py
+@@ -0,0 +1,338 @@
++"""Unified BF16/FP16 correctness, guardrail, and zero-inversion tests for Iluvatar."""
++
++import math
++import os
++import statistics
++import sys
++
++import torch
++import torch.nn.functional as F
++
++import iluvatar_ops_harness as harness
++
++DTYPES = (
++    (torch.bfloat16, "BF16", 0.02),
++    (torch.float16, "FP16", 0.005),
++)
++
++
++def _stream() -> int:
++    return torch.cuda.current_stream().cuda_stream
++
++
++def _is_slot9(type_name: str) -> bool:
++    return "ILm9" in type_name or "9E" in type_name
++
++
++def _time_us(fn, warmup=3, reps=25, trials=5) -> float:
++    stream = torch.cuda.current_stream()
++    for _ in range(warmup):
++        fn()
++    stream.synchronize()
++    samples = []
++    for _ in range(trials):
++        start = torch.cuda.Event(enable_timing=True)
++        end = torch.cuda.Event(enable_timing=True)
++        start.record(stream)
++        for _ in range(reps):
++            fn()
++        end.record(stream)
++        end.synchronize()
++        samples.append(start.elapsed_time(end) * 1000.0 / reps)
++    return statistics.median(samples)
++
++
++def _assert_ab(label, op, make_inputs, *, bias=False, mode="", tol=0.02,
++               min_ratio=0.98, reps=25):
++    """Verify slot-9 accuracy on two live addresses and confirm no slowdown."""
++    stream = _stream()
++    for addr_idx in range(2):
++        nat_in, nat_out = make_inputs()
++        nt_in, nt_out = make_inputs()
++        for a, b in zip(nat_in, nt_in):
++            b.copy_(a)
++        slot_name = harness.bind(op, [*nt_in, nt_out], -1, stream, bias, mode, True)()
++        assert _is_slot9(slot_name), f"{label} addr={addr_idx}: expected slot 9, got {slot_name}"
++        fn_nat = harness.bind(op, [*nat_in, nat_out], 0, stream, bias, mode, False)
++        fn_nt = harness.bind(op, [*nt_in, nt_out], 9, stream, bias, mode, False)
++        fn_nat()
++        fn_nt()
++        torch.cuda.synchronize()
++        err = (nat_out.float() - nt_out.float()).abs().max().item()
++        assert err <= tol, f"{label} addr={addr_idx}: maxerr {err:.6f} > {tol}"
++        if addr_idx == 1:
++            t_nat = _time_us(fn_nat, reps=reps)
++            t_nt = _time_us(fn_nt, reps=reps)
++            ratio = t_nat / t_nt
++            print(
++                f"  PASS {label:42s} nat={t_nat:8.1f}us nt={t_nt:8.1f}us "
++                f"speedup={ratio:5.2f}x err={err:.5f}",
++                flush=True,
++            )
++            assert ratio >= min_ratio, f"{label}: slowdown {ratio:.2f}x < {min_ratio}x"
++
++
++def test_elementwise_and_norm():
++    print("[1/5] Add / Gelu / LayerNorm (BF16 + FP16, dual-address)...", flush=True)
++    for dt, dname, tol in DTYPES:
++        _assert_ab(
++            f"Add {dname} [10260,4304]+[4304]",
++            "add",
++            lambda d=dt: (
++                [torch.randn((10260, 4304), dtype=d, device="cuda") * 0.5,
++                 torch.randn((4304,), dtype=d, device="cuda") * 0.5],
++                torch.empty((10260, 4304), dtype=d, device="cuda"),
++            ),
++            tol=tol,
++            reps=20,
++        )
++        _assert_ab(
++            f"Gelu {dname} [10260,4304]",
++            "gelu",
++            lambda d=dt: (
++                [torch.randn((10260, 4304), dtype=d, device="cuda") * 0.5],
++                torch.empty((10260, 4304), dtype=d, device="cuda"),
++            ),
++            mode="none",
++            tol=tol,
++            reps=20,
++        )
++        _assert_ab(
++            f"LayerNorm {dname} [64,3584]",
++            "layer",
++            lambda d=dt: (
++                [torch.randn((64, 3584), dtype=d, device="cuda") * 0.5,
++                 torch.randn((3584,), dtype=d, device="cuda") * 0.2 + 1.0,
++                 torch.randn((3584,), dtype=d, device="cuda") * 0.2],
++                torch.empty((64, 3584), dtype=d, device="cuda"),
++            ),
++            tol=tol,
++            reps=40,
++        )
++
++
++def test_convolution():
++    print("[2/5] Patch Convolution (BF16 + FP16, multi-oc & plain)...", flush=True)
++    stream = _stream()
++    for dt, dname, tol in DTYPES:
++        for label, shape, oc, with_bias, check_speed in (
++            ("packed [10,3,14,14364]", (10, 3, 14, 14364), 1152, True, True),
++            ("aligned [1,3,448,448]", (1, 3, 448, 448), 1152, True, True),
++            ("oc=1 [2,3,112,112]", (2, 3, 112, 112), 1, True, False),
++            ("oc=70 [2,3,112,112]", (2, 3, 112, 112), 70, True, False),
++            ("oc=129 plain [2,3,112,112]", (2, 3, 112, 112), 129, False, False),
++        ):
++            n, c, h, w = shape
++            oh, ow = h // 14, w // 14
++            x = torch.randn(shape, dtype=dt, device="cuda") * 0.3
++            wt = torch.randn((oc, c, 14, 14), dtype=dt, device="cuda") * 0.1
++            b = torch.randn((oc,), dtype=dt, device="cuda") * 0.1 if with_bias else None
++            out_nt = torch.empty((n, oc, oh, ow), dtype=dt, device="cuda")
++            args = [x, wt, b, out_nt] if with_bias else [x, wt, out_nt]
++            slot_name = harness.bind("conv", args, -1, stream, with_bias, "", True)()
++            assert _is_slot9(slot_name), f"Conv {dname} {label}: got {slot_name}"
++            fn_nt = harness.bind("conv", args, 9, stream, with_bias, "", False)
++            fn_nt()
++            torch.cuda.synchronize()
++            ref = F.conv2d(x, wt, b, stride=(14, 14))
++            err = (ref.float() - out_nt.float()).abs().max().item()
++            assert err <= tol * 4, f"Conv {dname} {label}: err={err}"
++            if check_speed:
++                out_nat = torch.empty_like(out_nt)
++                nat_args = [x, wt, b, out_nat] if with_bias else [x, wt, out_nat]
++                fn_nat = harness.bind("conv", nat_args, 0, stream, with_bias, "", False)
++                t_nat = _time_us(fn_nat, reps=3, trials=3)
++                t_nt = _time_us(fn_nt, reps=5, trials=3)
++                ratio = t_nat / t_nt
++                print(
++                    f"  PASS Conv {dname} {label:28s} nat={t_nat:8.1f}us nt={t_nt:7.1f}us "
++                    f"speedup={ratio:5.2f}x err={err:.5f}",
++                    flush=True,
++                )
++                assert ratio >= 2.0, f"Conv {dname} {label}: slowdown {ratio:.2f}x"
++            else:
++                print(f"  PASS Conv {dname} {label:28s} err={err:.5f}", flush=True)
++
++
++def test_rope():
++    print("[3/5] RotaryEmbedding (TP=2 14+2, TP=1 28+4, single-Q, V-guard)...", flush=True)
++    stream = _stream()
++    for dt, dname, tol in DTYPES:
++        cache = torch.randn((4096, 128), dtype=dt, device="cuda") * 0.5
++        for qh, kh in ((14, 2), (28, 4)):
++            for toks in (1, 16, 32):
++                pos = torch.arange(toks, dtype=torch.int64, device="cuda") % 2048
++                qkv0 = torch.randn((toks, qh + 2 * kh, 128), dtype=dt, device="cuda") * 0.5
++                qkv_nat, qkv_nt = qkv0.clone(), qkv0.clone()
++                nat_args = [pos, qkv_nat[:, :qh, :], qkv_nat[:, qh:qh + kh, :], cache]
++                nt_args = [pos, qkv_nt[:, :qh, :], qkv_nt[:, qh:qh + kh, :], cache]
++                slot_name = harness.bind("rope", nt_args, -1, stream, False, "", True)()
++                assert _is_slot9(slot_name), f"RoPE {dname} {qh}+{kh} t={toks}: {slot_name}"
++                fn_nat = harness.bind("rope", nat_args, 0, stream, False, "", False)
++                fn_nt = harness.bind("rope", nt_args, 9, stream, False, "", False)
++                fn_nat()
++                fn_nt()
++                torch.cuda.synchronize()
++                eq = (qkv_nat[:, :qh, :].float() - qkv_nt[:, :qh, :].float()).abs().max().item()
++                ek = (
++                    qkv_nat[:, qh:qh + kh, :].float() - qkv_nt[:, qh:qh + kh, :].float()
++                ).abs().max().item()
++                ev = (qkv0[:, qh + kh:, :].float() - qkv_nt[:, qh + kh:, :].float()).abs().max().item()
++                assert eq <= tol and ek <= tol and ev == 0.0, f"RoPE err {eq}/{ek}/{ev}"
++                t_nat = _time_us(fn_nat, reps=40)
++                t_nt = _time_us(fn_nt, reps=40)
++                ratio = t_nat / t_nt
++                print(
++                    f"  PASS RoPE {dname} {qh:2d}+{kh} toks={toks:2d}                 "
++                    f"nat={t_nat:6.1f}us nt={t_nt:6.1f}us speedup={ratio:5.2f}x ev={ev:.1f}",
++                    flush=True,
++                )
++                assert ratio >= 0.98, f"RoPE {dname} {qh}+{kh} t={toks}: slowdown {ratio:.2f}x"
++
++        # Single-Q path (32 heads)
++        pos = torch.arange(4, dtype=torch.int64, device="cuda")
++        q0 = torch.randn((4, 32, 128), dtype=dt, device="cuda") * 0.5
++        q_nat, q_nt = q0.clone(), q0.clone()
++        assert _is_slot9(harness.bind("rope", [pos, q_nt, cache], -1, stream, False, "", True)())
++        harness.bind("rope", [pos, q_nat, cache], 0, stream, False, "", False)()
++        harness.bind("rope", [pos, q_nt, cache], 9, stream, False, "", False)()
++        torch.cuda.synchronize()
++        assert (q_nat.float() - q_nt.float()).abs().max().item() <= tol
++
++
++def test_attention():
++    print("[4/5] Paged Prefill, Split-KV Decode (TP=2 & TP=1, B=1..16), Vision FA...", flush=True)
++    stream = _stream()
++    for dt, dname, tol in DTYPES:
++        # Paged Prefill
++        for kvh in (2, 4):
++            qh = kvh * 7
++            for b, seq in ((1, 32), (1, 1024), (16, 32), (16, 1024)):
++                total = b * seq
++                ppr = (seq + 255) // 256
++                pages = b * ppr + 4
++                _assert_ab(
++                    f"Prefill {dname} kv={kvh} B={b:2d} L={seq:4d}",
++                    "prefill",
++                    lambda d=dt, tot=total, qh_=qh, pg=pages, kvh_=kvh, b_=b, s_=seq, ppr_=ppr: (
++                        [
++                            torch.randn((tot, qh_, 128), dtype=d, device="cuda") * 0.2,
++                            torch.randn((pg, 256, kvh_, 128), dtype=d, device="cuda") * 0.2,
++                            torch.randn((pg, 256, kvh_, 128), dtype=d, device="cuda") * 0.2,
++                            torch.arange(0, b_ + 1, dtype=torch.int32, device="cuda") * s_,
++                            torch.arange(b_ * ppr_, dtype=torch.int32, device="cuda").view(b_, ppr_),
++                        ],
++                        torch.empty((tot, qh_, 128), dtype=d, device="cuda"),
++                    ),
++                    tol=tol,
++                    reps=3 if total >= 8192 else 15,
++                )
++
++        # Split-KV Paged Decode (unbound bound=0 + heterogeneous seqlens + B=1 -> 16 -> 1)
++        for kvh in (2, 4):
++            qh = kvh * 7
++            for b, seq, mode in (
++                (1, 32, "0"),
++                (1, 1024, "0"),
++                (4, 512, "512"),
++                (16, 32, "0"),
++                (16, 1024, "0"),
++                (16, 2048, "2048"),
++                (1, 512, "0"),
++            ):
++                ppr = (seq + 255) // 256
++                pages = b * ppr + 4
++                _assert_ab(
++                    f"Decode  {dname} kv={kvh} B={b:2d} S={seq:4d} bd={mode}",
++                    "decode",
++                    lambda d=dt, b_=b, qh_=qh, pg=pages, kvh_=kvh, s_=seq, ppr_=ppr: (
++                        [
++                            torch.randn((b_, 1, qh_, 128), dtype=d, device="cuda") * 0.2,
++                            torch.randn((pg, 256, kvh_, 128), dtype=d, device="cuda") * 0.2,
++                            torch.randn((pg, 256, kvh_, 128), dtype=d, device="cuda") * 0.2,
++                            torch.tensor(
++                                [max(32, s_ - (i % 3) * 17) for i in range(b_)],
++                                dtype=torch.int32,
++                                device="cuda",
++                            ),
++                            torch.arange(b_ * ppr_, dtype=torch.int32, device="cuda").view(b_, ppr_),
++                        ],
++                        torch.empty((b_, 1, qh_, 128), dtype=d, device="cuda"),
++                    ),
++                    mode=mode,
++                    tol=tol,
++                    reps=15 if (b == 16 and seq >= 1024) else 30,
++                )
++
++        # Dense SigLIP Vision FA
++        for b, seq in ((10, 1026), (1, 256)):
++            qkv = torch.randn((b, seq, 48, 72), dtype=dt, device="cuda") * 0.2
++            q, k, v = qkv[:, :, :16, :], qkv[:, :, 16:32, :], qkv[:, :, 32:48, :]
++            out_nt = torch.empty((b, seq, 16, 72), dtype=dt, device="cuda")
++            slot_name = harness.bind("vision", [q, k, v, out_nt], -1, stream, False, "", True)()
++            assert _is_slot9(slot_name), f"Vision {dname} B={b} S={seq}: {slot_name}"
++            harness.bind("vision", [q, k, v, out_nt], 9, stream, False, "", False)()
++            torch.cuda.synchronize()
++            ref = F.scaled_dot_product_attention(
++                q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
++                scale=1.0 / math.sqrt(72.0),
++            ).transpose(1, 2)
++            err = (ref.float() - out_nt.float()).abs().max().item()
++            print(f"  PASS Vision  {dname} B={b:2d} S={seq:4d} err={err:.5f}", flush=True)
++            assert err <= tol
++
++
++def test_guardrails_and_toggle():
++    print("[5/5] CacheKey::AbsorbAlignment, non-contiguous, bound<32, and dynamic toggle...", flush=True)
++    stream = _stream()
++
++    # 1. Alignment cache key isolation: warm up aligned (slot 9), then 2B-shifted same shape (slot 0)
++    raw = torch.randn((10260 * 4304 + 16,), dtype=torch.bfloat16, device="cuda")
++    y = torch.randn((4304,), dtype=torch.bfloat16, device="cuda")
++    out = torch.empty((10260, 4304), dtype=torch.bfloat16, device="cuda")
++    x_aligned = raw[:10260 * 4304].view(10260, 4304)
++    x_unaligned = raw[1:1 + 10260 * 4304].view(10260, 4304)
++    assert x_aligned.data_ptr() % 16 == 0 and x_unaligned.data_ptr() % 16 == 2
++    assert _is_slot9(harness.bind("add", [x_aligned, y, out], -1, stream, False, "", True)())
++    harness.bind("add", [x_aligned, y, out], -1, stream, False, "", False)()
++    fallback = harness.bind("add", [x_unaligned, y, out], -1, stream, False, "", True)()
++    assert not _is_slot9(fallback), f"Unaligned view should fall back, got {fallback}"
++    harness.bind("add", [x_unaligned, y, out], -1, stream, False, "", False)()
++
++    # 2. Non-contiguous rejection
++    g_src = torch.randn((4096, 64), dtype=torch.bfloat16, device="cuda").transpose(0, 1)
++    g_out = torch.empty_like(g_src)
++    assert not _is_slot9(harness.bind("gelu", [g_src, g_out], -1, stream, False, "none", True)())
++
++    # 3. Explicit bound < 32 falls back to native slot 0
++    q = torch.randn((1, 1, 14, 128), dtype=torch.bfloat16, device="cuda")
++    k = torch.randn((2, 256, 2, 128), dtype=torch.bfloat16, device="cuda")
++    v = torch.randn((2, 256, 2, 128), dtype=torch.bfloat16, device="cuda")
++    lens = torch.tensor([16], dtype=torch.int32, device="cuda")
++    bt = torch.tensor([[0]], dtype=torch.int32, device="cuda")
++    o = torch.empty_like(q)
++    assert not _is_slot9(harness.bind("decode", [q, k, v, lens, bt, o], -1, stream, False, "16", True)())
++
++    # 4. In-process INFINI_OPS_DISABLE_NINETOOTHED=1 dynamic toggle
++    os.environ["INFINI_OPS_DISABLE_NINETOOTHED"] = "1"
++    assert not _is_slot9(harness.bind("add", [x_aligned, y, out], -1, stream, False, "", True)())
++    assert not _is_slot9(harness.bind("decode", [q, k, v, lens, bt, o], -1, stream, False, "0", True)())
++    os.environ.pop("INFINI_OPS_DISABLE_NINETOOTHED", None)
++    assert _is_slot9(harness.bind("add", [x_aligned, y, out], -1, stream, False, "", True)())
++    assert _is_slot9(harness.bind("decode", [q, k, v, lens, bt, o], -1, stream, False, "0", True)())
++    torch.cuda.synchronize()
++    print("  PASS all guardrails and dynamic toggle checks", flush=True)
++
++
++def main():
++    torch.manual_seed(0)
++    test_elementwise_and_norm()
++    test_convolution()
++    test_rope()
++    test_attention()
++    test_guardrails_and_toggle()
++    print("\nALL ILUVATAR SLOT-9 TESTS PASSED (0 INVERSIONS)!", flush=True)
++
++
++if __name__ == "__main__":
++    main()
