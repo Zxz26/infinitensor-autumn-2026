@@ -1,0 +1,539 @@
+{
+  "platform": "ascend-910b2",
+  "tp": 1,
+  "modes": {
+    "image": {
+      "points": [
+        {
+          "point": 1,
+          "batch": 1,
+          "input": 32,
+          "output": 32,
+          "prefill": {
+            "delta_pct": 47.45184499668835,
+            "score_raw": 4.745184499668835,
+            "score_1dp": 4.7
+          },
+          "decode": {
+            "delta_pct": -2.11985324092947,
+            "score_raw": -0.21198532409294701,
+            "score_1dp": -0.2
+          },
+          "score_raw": 4.533199175575888,
+          "score_1dp": 4.5,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 624.22,
+              "prefill_tok_s": 1102.17,
+              "decode_itl_ms": 20.38,
+              "decode_tok_s": 49.06
+            },
+            "optimized": {
+              "ttft_ms": 423.34,
+              "prefill_tok_s": 1625.17,
+              "decode_itl_ms": 20.82,
+              "decode_tok_s": 48.02
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 624.22,
+                "prefill_tok_s": 1102.17,
+                "decode_itl_ms": 20.38,
+                "decode_tok_s": 49.06,
+                "peak_vram_mib": 22847,
+                "memory_samples": 57,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-1-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 423.34,
+                "prefill_tok_s": 1625.17,
+                "decode_itl_ms": 20.82,
+                "decode_tok_s": 48.02,
+                "peak_vram_mib": 22019,
+                "memory_samples": 53,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-1-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 22847,
+            "optimized": 22019
+          }
+        },
+        {
+          "point": 2,
+          "batch": 1,
+          "input": 32,
+          "output": 1024,
+          "prefill": {
+            "delta_pct": 31.74116027751428,
+            "score_raw": 3.174116027751428,
+            "score_1dp": 3.2
+          },
+          "decode": {
+            "delta_pct": 0.8054260279779513,
+            "score_raw": 0.08054260279779513,
+            "score_1dp": 0.1
+          },
+          "score_raw": 3.254658630549223,
+          "score_1dp": 3.3,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 639.85,
+              "prefill_tok_s": 1075.26,
+              "decode_itl_ms": 21.2,
+              "decode_tok_s": 47.18
+            },
+            "optimized": {
+              "ttft_ms": 485.68,
+              "prefill_tok_s": 1416.56,
+              "decode_itl_ms": 21.03,
+              "decode_tok_s": 47.56
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 639.85,
+                "prefill_tok_s": 1075.26,
+                "decode_itl_ms": 21.2,
+                "decode_tok_s": 47.18,
+                "peak_vram_mib": 24913,
+                "memory_samples": 103,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-2-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 485.68,
+                "prefill_tok_s": 1416.56,
+                "decode_itl_ms": 21.03,
+                "decode_tok_s": 47.56,
+                "peak_vram_mib": 24095,
+                "memory_samples": 105,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-2-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 24913,
+            "optimized": 24095
+          }
+        },
+        {
+          "point": 3,
+          "batch": 1,
+          "input": 1024,
+          "output": 32,
+          "prefill": {
+            "delta_pct": 26.941229108333566,
+            "score_raw": 2.694122910833357,
+            "score_1dp": 2.7
+          },
+          "decode": {
+            "delta_pct": 0.19193857965449368,
+            "score_raw": 0.019193857965449368,
+            "score_1dp": 0.0
+          },
+          "score_raw": 2.7133167687988062,
+          "score_1dp": 2.7,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 738.96,
+              "prefill_tok_s": 1385.72,
+              "decode_itl_ms": 21.33,
+              "decode_tok_s": 46.89
+            },
+            "optimized": {
+              "ttft_ms": 582.13,
+              "prefill_tok_s": 1759.05,
+              "decode_itl_ms": 21.29,
+              "decode_tok_s": 46.98
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 738.96,
+                "prefill_tok_s": 1385.72,
+                "decode_itl_ms": 21.33,
+                "decode_tok_s": 46.89,
+                "peak_vram_mib": 23441,
+                "memory_samples": 54,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-3-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 582.13,
+                "prefill_tok_s": 1759.05,
+                "decode_itl_ms": 21.29,
+                "decode_tok_s": 46.98,
+                "peak_vram_mib": 22157,
+                "memory_samples": 60,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-3-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 23441,
+            "optimized": 22157
+          }
+        },
+        {
+          "point": 4,
+          "batch": 1,
+          "input": 1024,
+          "output": 1024,
+          "prefill": {
+            "delta_pct": 21.441650695033232,
+            "score_raw": 2.144165069503323,
+            "score_1dp": 2.1
+          },
+          "decode": {
+            "delta_pct": 0.6909547738693567,
+            "score_raw": 0.06909547738693567,
+            "score_1dp": 0.1
+          },
+          "score_raw": 2.213260546890259,
+          "score_1dp": 2.2,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 729.59,
+              "prefill_tok_s": 1403.53,
+              "decode_itl_ms": 20.94,
+              "decode_tok_s": 47.76
+            },
+            "optimized": {
+              "ttft_ms": 600.77,
+              "prefill_tok_s": 1704.47,
+              "decode_itl_ms": 20.79,
+              "decode_tok_s": 48.09
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 729.59,
+                "prefill_tok_s": 1403.53,
+                "decode_itl_ms": 20.94,
+                "decode_tok_s": 47.76,
+                "peak_vram_mib": 24737,
+                "memory_samples": 85,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-4-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 600.77,
+                "prefill_tok_s": 1704.47,
+                "decode_itl_ms": 20.79,
+                "decode_tok_s": 48.09,
+                "peak_vram_mib": 24202,
+                "memory_samples": 98,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-4-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 24737,
+            "optimized": 24202
+          }
+        },
+        {
+          "point": 5,
+          "batch": 16,
+          "input": 32,
+          "output": 32,
+          "prefill": {
+            "delta_pct": 37.46083047594049,
+            "score_raw": 3.746083047594049,
+            "score_1dp": 3.7
+          },
+          "decode": {
+            "delta_pct": 6.829286769440568,
+            "score_raw": 0.6829286769440568,
+            "score_1dp": 0.7
+          },
+          "score_raw": 4.429011724538106,
+          "score_1dp": 4.4,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 9029.92,
+              "prefill_tok_s": 1219.06,
+              "decode_itl_ms": 30.3,
+              "decode_tok_s": 528.02
+            },
+            "optimized": {
+              "ttft_ms": 6569.07,
+              "prefill_tok_s": 1675.73,
+              "decode_itl_ms": 28.36,
+              "decode_tok_s": 564.08
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 9029.92,
+                "prefill_tok_s": 1219.06,
+                "decode_itl_ms": 30.3,
+                "decode_tok_s": 528.02,
+                "peak_vram_mib": 31521,
+                "memory_samples": 76,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-5-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 6569.07,
+                "prefill_tok_s": 1675.73,
+                "decode_itl_ms": 28.36,
+                "decode_tok_s": 564.08,
+                "peak_vram_mib": 30625,
+                "memory_samples": 70,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-5-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 31521,
+            "optimized": 30625
+          }
+        },
+        {
+          "point": 6,
+          "batch": 16,
+          "input": 32,
+          "output": 1024,
+          "prefill": {
+            "delta_pct": 25.93846789180261,
+            "score_raw": 2.5938467891802612,
+            "score_1dp": 2.6
+          },
+          "decode": {
+            "delta_pct": 5.404515066369564,
+            "score_raw": 0.5404515066369564,
+            "score_1dp": 0.5
+          },
+          "score_raw": 3.1342982958172176,
+          "score_1dp": 3.1,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 9091.91,
+              "prefill_tok_s": 1210.75,
+              "decode_itl_ms": 31.0,
+              "decode_tok_s": 516.05
+            },
+            "optimized": {
+              "ttft_ms": 7219.32,
+              "prefill_tok_s": 1524.8,
+              "decode_itl_ms": 29.42,
+              "decode_tok_s": 543.94
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 9091.91,
+                "prefill_tok_s": 1210.75,
+                "decode_itl_ms": 31.0,
+                "decode_tok_s": 516.05,
+                "peak_vram_mib": 42625,
+                "memory_samples": 154,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-6-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 688,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 7219.32,
+                "prefill_tok_s": 1524.8,
+                "decode_itl_ms": 29.42,
+                "decode_tok_s": 543.94,
+                "peak_vram_mib": 41787,
+                "memory_samples": 137,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-6-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 42625,
+            "optimized": 41787
+          }
+        },
+        {
+          "point": 7,
+          "batch": 16,
+          "input": 1024,
+          "output": 32,
+          "prefill": {
+            "delta_pct": 24.72158066793224,
+            "score_raw": 2.472158066793224,
+            "score_1dp": 2.5
+          },
+          "decode": {
+            "delta_pct": -1.0406983793396218,
+            "score_raw": -0.10406983793396218,
+            "score_1dp": -0.1
+          },
+          "score_raw": 2.368088228859262,
+          "score_1dp": 2.4,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 11228.62,
+              "prefill_tok_s": 1459.13,
+              "decode_itl_ms": 32.33,
+              "decode_tok_s": 494.86
+            },
+            "optimized": {
+              "ttft_ms": 9002.93,
+              "prefill_tok_s": 1819.85,
+              "decode_itl_ms": 32.67,
+              "decode_tok_s": 489.71
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 11228.62,
+                "prefill_tok_s": 1459.13,
+                "decode_itl_ms": 32.33,
+                "decode_tok_s": 494.86,
+                "peak_vram_mib": 36411,
+                "memory_samples": 114,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-7-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 32,
+                "ttft_ms": 9002.93,
+                "prefill_tok_s": 1819.85,
+                "decode_itl_ms": 32.67,
+                "decode_tok_s": 489.71,
+                "peak_vram_mib": 35797,
+                "memory_samples": 96,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-7-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 36411,
+            "optimized": 35797
+          }
+        },
+        {
+          "point": 8,
+          "batch": 16,
+          "input": 1024,
+          "output": 1024,
+          "prefill": {
+            "delta_pct": 26.98125280799446,
+            "score_raw": 2.698125280799446,
+            "score_1dp": 2.7
+          },
+          "decode": {
+            "delta_pct": 4.45884590011254,
+            "score_raw": 0.445884590011254,
+            "score_1dp": 0.4
+          },
+          "score_raw": 3.1440098708107,
+          "score_1dp": 3.1,
+          "medians": {
+            "baseline": {
+              "ttft_ms": 11153.03,
+              "prefill_tok_s": 1469.02,
+              "decode_itl_ms": 31.04,
+              "decode_tok_s": 515.38
+            },
+            "optimized": {
+              "ttft_ms": 8783.2,
+              "prefill_tok_s": 1865.38,
+              "decode_itl_ms": 29.72,
+              "decode_tok_s": 538.36
+            }
+          },
+          "trials": {
+            "baseline": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 11153.03,
+                "prefill_tok_s": 1469.02,
+                "decode_itl_ms": 31.04,
+                "decode_tok_s": 515.38,
+                "peak_vram_mib": 46659,
+                "memory_samples": 159,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-8-baseline-1.log"
+              }
+            ],
+            "optimized": [
+              {
+                "input_tokens_per_batch": 1024,
+                "output_tokens_per_batch": 1024,
+                "ttft_ms": 8783.2,
+                "prefill_tok_s": 1865.38,
+                "decode_itl_ms": 29.72,
+                "decode_tok_s": 538.36,
+                "peak_vram_mib": 45967,
+                "memory_samples": 155,
+                "log": "/data/infinitensor-ascend/results/official-eval/ascend-bench8-image-final_trials/image-8-optimized-1.log"
+              }
+            ]
+          },
+          "peak_vram_mib": {
+            "baseline": 46659,
+            "optimized": 45967
+          }
+        }
+      ],
+      "summary_raw": {
+        "prefill": 24.267801692123925,
+        "decode": 1.5220415497155382,
+        "total": 25.789843241839463
+      },
+      "summary_1dp": {
+        "prefill": 24.3,
+        "decode": 1.5,
+        "total": 25.8
+      }
+    }
+  },
+  "baseline_root": "/data/infinitensor-ascend/src/InfiniLM-baseline",
+  "optimized_root": "/data/infinitensor-ascend/src/InfiniLM",
+  "baseline_lib_sha256": "77816c1202a1c9495f901fff60f4b21b317de50776ab0aec3bc6813be6d0f76b",
+  "optimized_lib_sha256": "c289c6414b98ef8e024f87b9c5e260f7a5918555d0da7e9228aed7174375522d",
+  "ablation_only": false,
+  "model": "/data/infinitensor-ascend/models/MiniCPM-V-2_6",
+  "image_sha256": "70c06ada634e439926167f97db1eda35ba691a238a84bb2a3ab08996b6ff1dc3"
+}

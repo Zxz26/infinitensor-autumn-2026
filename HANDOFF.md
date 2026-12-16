@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-16（北京时间）
-> **当前状态**。六大平台 Stage 2B-2 均**已封板**；海光 BW1000（带图 8 点 **`+89.3`**、纯文本 **`+13.6`**、全量 MMLU `|Δacc|=0.1496 pp`）、天数智芯 BI-V150（2×32 GB，`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 57 学科 MMLU `|Δacc|=0.1139 pp`）与沐曦 C500（`--tp 1` 带图 8 点 **`+96.7`**、纯文本 **`+23.0`**、全量 57 学科 MMLU `|Δacc|=0.1211 pp`）三平台均已完成基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）的**终版冲分、PR 级重构与全量验收**，详见 §4。
+> **当前状态**。六大平台 Stage 2B-2 均**已封板**；海光 BW1000（带图 8 点 **`+89.3`**、纯文本 **`+13.6`**、全量 MMLU `|Δacc|=0.1496 pp`）、天数智芯 BI-V150（`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 MMLU `|Δacc|=0.1139 pp`）、沐曦 C500（`--tp 1` 带图 8 点 **`+96.7`**、纯文本 **`+23.0`**、全量 MMLU `|Δacc|=0.1211 pp`）与华为昇腾 910B2（`--tp 1` 带图 8 点 **`+25.8`**、纯文本 **`+0.2`**、全量 MMLU `|Δacc|=0.1638 pp`）四平台均已完成基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）的**终版冲分、PR 级重构与全量验收**，详见 §4。
 
 ---
 
@@ -9,7 +9,7 @@
 
 | 平台 | 目录 | 状态 | 当前说明 |
 | --- | --- | --- | --- |
-| **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **已封板** | 全链路优化、9 场景泛化矩阵、Logits 验证与 2 轮独立审计全部通过，本地完整归档 |
+| **华为昇腾（Ascend 910B2）** | `platforms/ascend/` | **官方终版已验收** | 2×910B2（64 GB/卡，CANN `9.0.0`），PR 级三仓重构 + 8 个 slot-9 AscendC 算子（实测 910B2 零倒挂护栏定型）+ `siglip_vision.cpp` 视觉 FA，`--tp 1` 带图 8 点 **`+25.8`**、纯文本 8 点 **`+0.2`**（Decode `+2.9`）、全量 57 学科 MMLU `|Δacc|=0.1638 pp` PASS（§2、§4） |
 | **天数智芯（Iluvatar）** | `platforms/iluvatar/` | **官方终版已验收** | BI-V150（2×32 GB，`ivcore11`），PR 级三仓重构 + 7 个 slot-9 算子（含 TP=1/2 通用分页注意力与动态 `ScratchPool`），`--tp 2` 带图 8 点 **`+136.2`**、纯文本 8 点 **`+90.4`**、全量 57 学科 MMLU `|Δacc|=0.1139 pp` PASS（§3.11、§4） |
 | **沐曦（MetaX）** | `platforms/metax/` | **官方终版已验收** | 曦云 C500（64 GB，`xcore1000`, MACA `3.8.4.9`），PR 级三仓重构 + 8 个 slot-9 算子（含 Split-KV Paged Decode、3D 融合 RoPE、6D 钳位偏置 Conv、2D `div16` SiluAndMul），`--tp 1` 带图 8 点 **`+96.7`**、纯文本 8 点 **`+23.0`**、全量 57 学科 MMLU `|Δacc|=0.1211 pp` PASS（§3.8、§4） |
 | **摩尔线程（Moore）** | `platforms/moore/` | **已封板** | 7 个 slot-9 算子（含双档 Split-KV Decode、6D 零拷贝 Conv、直指视觉 FA、标量页表 Prefill、3D 融合 RoPE、div16 向量化 Add/Gelu、Prefill SiluAndMul），64/128 tok Total **2.79× / 2.50×**，9 场景 **9/9 全胜**，见 §3.14 |
@@ -747,9 +747,14 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
      * **带图正式 8 测试点（`radar_final.png`，`--tp 1`，`--attn flash-attn`，[metax-bench8-image-final.json](platforms/metax/results/official-eval/metax-bench8-image-final.json)）**：全部 8 点 Prefill 加速 **+159.3%–+198.3%** 均触及 `+10.0` 上限（合计 **`+80.000`**），Decode 全部正收益 **+14.4%–+26.4%**（合计 **`+16.718`**，B=1 ITL `15.38 → 12.27 ms`、`81.47 tok/s`，B=16 ITL `17.84–19.28 → 15.06–16.70 ms`）；8 点得分依次为 `12.530 / 12.504 / 12.638 / 12.420 / 11.846 / 11.443 / 11.793 / 11.544`，**总分 `+96.718`（展示 `+96.7 / 160.0`）**，最大峰值显存 **`39.26 GiB`**（64 GiB 单卡零 OOM）。
      * **纯文本 8 测试点对照（`--tp 1`，[metax-bench8-text-final.json](platforms/metax/results/official-eval/metax-bench8-text-final.json)）**：全部 8 点 Prefill（合计 `+3.998`）与 Decode（合计 `+18.952`，最高 `+40.4%`，B=1 达 `83.87 tok/s`，B=16 达 `1147.08 tok/s`）**16/16 阶段全正零倒挂**，**总分 `+22.950`（展示 `+23.0 / 160.0`）**，最大峰值显存 `29.16 GiB`。
      * **全量 57 学科 MMLU 正式正确性验收（14,042 题，离线缓存，`--tp 1`，[metax-mmlu-full57-final.json](platforms/metax/results/official-eval/metax-mmlu-full57-final.json)）**：因宿主机 GPU 0 驱动层卡在 P9（容器 `/sys` 只读无法热复位），全程在健康 GPU 1 顺序执行：Baseline **`8,307/14,042 = 59.1582%`**（`40.29 min`, `942.25 tok/s`），优化版 **`8,290/14,042 = 59.0372%`**（`32.61 min`, `1166.83 tok/s`, **+23.8%**），**原始绝对差 `|Δacc| = 0.1211` 个百分点**（远优于 `<= 1.0 pp` 官方硬门槛，**PASS**）。
+   - **华为昇腾 910B2（2×64 GB，CANN `9.0.0`）官方评分口径终版验收（2026-12-16 完成，基于 `4295e9c7` / `c81cd471` / `aad7f151`）**：
+     * **上卡实测、B=16 零倒挂护栏定型与 PR 级三仓补丁**：接续无卡前置工作区并补齐 `InfiniRT -DWITH_CPU=ON`；`NineToothed` AscendC 数值单测 `test_ascendc_backend.py` 在真实 910B2 上 **2/2 PASS**。全量双 dtype（BF16+FP16）微基准实测检出大行 Prefill 倒挂（`16,384` 行下 `SiluAndMul` `0.83×`、`RotaryEmbedding` `0.41×`、`FusedAddRmsNorm` FP16 `0.68×`、`Add` 1D 广播 `[10260,1152]` `0.57×`），据此收紧 4 项 `supports()` 零倒挂护栏（`SiluAndMul <= 256`、`RotaryEmbedding <= 512`、`FusedAddRmsNorm <= 768`、1D 广播 `Add <= 2048`）并经 CMake 重编打包优化版（`libinfiniops.so` 三方 SHA-256 `c289c641…`，官方基线版 `77816c12…`）。重编后全量 8 算子回归、42 组边界零倒挂检验、RoPE 失配回退、Softmax `512/513` 边界、`B=16` Strided/Packed Q 分页解码（`S=255/256/257/1024/2048` + 异长 + 稳态零分配 `delta_bytes=0`）与视觉 FA **100% PASS**（[ascend-task12-regression.json](platforms/ascend/results/official-eval/ascend-task12-regression.json)）。官方终版三仓补丁归档至 `platforms/ascend/patches/official/`（`NineToothed` 1,709 行、`InfiniOps` 2,743 行、`InfiniLM` 仅 `siglip_vision.cpp` 1 文件 51 行，`src/base/` 0 改动，`git diff --check` 与独立 `git apply --cached --check` 全通过）。
+     * **带图正式 8 测试点（`radar_final.png`，`--tp 1`，`--attn paged-attn`，实测 `I=32` 有效输入长度为 `688` 与其余三平台一致，[ascend-bench8-image-final.json](platforms/ascend/results/official-eval/ascend-bench8-image-final.json)）**：全部 8 点 Prefill 提速 **`+21.4%–+47.5%`**（合计 **`+24.27`**），Decode 合计 **`+1.52`**（`B=16` 最高 `+6.83%`）；8 点得分依次为 `+4.53 / +3.25 / +2.71 / +2.21 / +4.43 / +3.13 / +2.37 / +3.14`，**总分 `+25.79`（展示 `+25.8 / 160.0`）**；最重点点 8 峰值显存 Baseline **`46,659 MiB`（`45.57 GiB`）** vs 优化版 **`45,967 MiB`（`44.89 GiB`）**，稳居 64 GiB 内且零 OOM。
+     * **纯文本 8 测试点对照（`--tp 1`，空载单卡独立复测，[ascend-bench8-text-final.json](platforms/ascend/results/official-eval/ascend-bench8-text-final.json)）**：Decode 7/8 点为正、4 个 `B=16` 点全胜 `+5.06%–+8.82%`（Decode 合计 **`+2.92`**），受单轮超短 Prefill 主机抖动（P2 `41.7 → 58.7 ms`）影响 Prefill 合计 `-2.73`，**总分 `+0.20`（展示 `+0.2 / 160.0`）**，最大峰值显存 `35,195 / 35,159 MiB`。
+     * **全量 57 学科 MMLU 正式正确性验收（14,042 题，离线缓存，`--tp 1`，[ascend-mmlu-full57-final.json](platforms/ascend/results/official-eval/ascend-mmlu-full57-final.json)）**：优化版在 Card 1 单进程连续跑完 57 学科 14,042 题且 CANN `plog` 零错误（**`8,287/14,042 = 59.0158%`**）；官方原生基线在长单进程下因上游原生 `RotaryEmbedding` 每次新长度 `aclrtMalloc` 触发 `ErrCode=207001` 泄漏，采用未改动官方基线二进制 `77816c12` 分片（`<=250` 题/进程）双卡无错跑齐全部 57 学科（**`8,264/14,042 = 58.8520%`**），**原始绝对差 `|Δacc| = 0.1638` 个百分点**（远优于 `<= 1.0 pp` 官方硬门槛，**PASS**）。
 3. **算力券余额与实例状态**：
-   - 昇腾、天数智芯、摩尔线程、NVIDIA、海光五平台均已完成对应阶段归档并关机停表。
-   - 沐曦 C500 官方终版全部三仓补丁、带图/纯文本 8 点结果、全量 57 学科 MMLU 结果与脚本均已回传本地并完成 6/6 双端 SHA-256 校验（数据盘占用 `17 GiB`，系统盘 `/` 仅 `136 MiB`），可立即关机停表。
+   - 海光、天数智芯、沐曦、摩尔线程、NVIDIA 五平台均已完成对应阶段归档并关机停表。
+   - 华为昇腾 2×910B2 官方终版全部 9 份产物（3 份官方补丁、4 份结果 JSON、2 份脚本）已回传本地并逐文件通过双端 SHA-256 校验（`/data/infinitensor-ascend` 占用 `18 GiB`，系统盘 `/` 仅 `164 MiB`），可立即关机停表。
 
 ---
 
@@ -765,7 +770,8 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **海光 BW1000 官方终版验收完成**（§3.20、§4）：基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）完成 `SiluAndMul`/`FusedAddRmsNorm`/`Split-KV` 冲分补强与 74/74 零倒挂回归，带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU **`|Δacc| = 0.1496 pp`** PASS，三仓官方补丁归档 `platforms/hygon/patches/official/`。
 - [x] **天数智芯 BI-V150（2×32 GB）官方终版重构与验收完成**（§3.11、§4）：单卡点 8 显存探底锁定 `--tp 2`，完成 `TP=1/2` 与 `B=1..16` 算子补强及 PR 级三仓重构（`InfiniLM` 仅 1 文件 35 行，`src/base/` 0 改动），`--tp 2` 带图 8 点 **`+136.2`**、纯文本 8 点 **`+90.4`**、全量 57 学科 MMLU **`|Δacc| = 0.1139 pp`**（+ `--tp 2` 5 学科抽检 `0.2660 pp`）全 PASS，官方三仓补丁归档 `platforms/iluvatar/patches/official/`。
 - [x] **沐曦 C500（64 GB）官方终版重构与验收完成**（§3.8、§4）：扩至 8 个高 ROI slot-9 算子（新增 Split-KV Paged Decode 与 3D 融合 RoPE，全量 2D `div16` `SiluAndMul`/`FusedAddRmsNorm`/`Add`/`Gelu`/`LayerNorm` 与 6D 钳位偏置 `Conv`）并完成 PR 级三仓重构（`InfiniLM` 仅 1 文件 39 行，`src/base/` 0 改动），`--tp 1` 带图 8 点 **`+96.7`**、纯文本 8 点 **`+23.0`**（32/32 阶段全正零倒挂）、全量 57 学科 MMLU **`|Δacc| = 0.1211 pp`** PASS，官方三仓补丁归档 `platforms/metax/patches/official/`。
-- [ ] **其余 3 平台（昇腾、摩尔线程、NVIDIA）官方口径复验与冲分合 PR**：复用已沉淀的官方 8 点（带图/纯文本）+ 全量 57 学科 MMLU 脚本与 `B=16`/PR 重构标准，完成剩余 3 平台官方跑分并按规范提交关联 PR。
+- [x] **华为昇腾 910B2（2×64 GB）官方终版重构与验收完成**（§2、§4）：上卡实测检出并收紧 4 项 `B=16` 大 Prefill 零倒挂护栏，完成 PR 级三仓重构（`InfiniLM` 仅 `siglip_vision.cpp` 1 文件 51 行，`src/base/` 0 改动），`--tp 1` 带图 8 点 **`+25.8`**、纯文本 8 点 **`+0.2`**（Decode `+2.9`）、全量 57 学科 MMLU **`|Δacc| = 0.1638 pp`** PASS，官方三仓补丁归档 `platforms/ascend/patches/official/`。
+- [ ] **其余 2 平台（摩尔线程、NVIDIA）官方口径复验与冲分合 PR**：复用已沉淀的官方 8 点（带图/纯文本）+ 全量 57 学科 MMLU 脚本与 `B=16`/PR 重构标准，完成剩余 2 平台官方跑分并按规范提交关联 PR。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理已封板平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
@@ -780,4 +786,4 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **2026-12-09**：完成摩尔线程 MTT S4000 Stage 2B-1 PR 级三仓接入与 Stage 2B-2 审计打磨及全量封板四件套（7 个 slot-9 算子、74 组双 dtype 零倒挂回归 100% PASS、`test_moore_aot.py` 7/7 PASS）；64/128 tok 正式 5 轮实现 **Total 2.79× / 2.50×（TTFT 5.08× / 4.91×、Decode 2.01× / 2.06×）**，9 场景泛化矩阵 **9/9 Total & 9/9 TPOT 全胜**（最高 3.14×），双参考 Logits 达 `126/128` & `64/64`（vs PyTorch）与 `127/128` & `63/64`（vs NT_OFF）。
 - **2026-12-12 ~ 12-13**：完成 NVIDIA A100-PCIE-40GB 原生基线冻结、动态 AOT 标定、三仓接入与 Stage 2B-2 全量封板。主控最终交叉审计与补充验收通过（§3.15–3.17）。
 - **2026-12-15** 完成海光 BW1000 基线、HIP AOT 标定、三仓接入与 Stage 2B-2 四件套及边界实测（§3.18–3.20）。
-- **2026-12-16**：完成海光 BW1000（带图 8 点 `+89.3`、纯文本 `+13.6`、全量 MMLU `|Δacc|=0.1496 pp`）、天数智芯 BI-V150（`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 MMLU `|Δacc|=0.1139 pp`）与沐曦 C500（PR 级重构 + 8 算子，`--tp 1` 带图 8 点 **`+96.7`**、纯文本 **`+23.0`**、全量 MMLU `|Δacc|=0.1211 pp`）三平台官方口径终版重构与全量验收。
+- **2026-12-16**：完成海光 BW1000（带图 8 点 `+89.3`、纯文本 `+13.6`、全量 MMLU `|Δacc|=0.1496 pp`）、天数智芯 BI-V150（`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 MMLU `|Δacc|=0.1139 pp`）、沐曦 C500（`--tp 1` 带图 8 点 **`+96.7`**、纯文本 **`+23.0`**、全量 MMLU `|Δacc|=0.1211 pp`）与华为昇腾 910B2（`--tp 1` 带图 8 点 **`+25.8`**、纯文本 **`+0.2`**、全量 MMLU `|Δacc|=0.1638 pp`）四平台官方口径终版重构与全量验收。
