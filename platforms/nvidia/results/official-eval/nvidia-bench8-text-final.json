@@ -1,0 +1,484 @@
+{
+  "platform": "nvidia-cuda",
+  "arch": "sm_89",
+  "gpu": {
+    "gpu_name": "NVIDIA L20",
+    "compute_capability": "8.9",
+    "arch": "sm_89",
+    "driver_version": "580.95.05",
+    "memory_total_mib": 46068
+  },
+  "tp": 1,
+  "model": "MiniCPM-V-2_6",
+  "mode": "text",
+  "image": null,
+  "image_sha256": null,
+  "attn": "paged-attn",
+  "block_size": 256,
+  "baseline_label": "official_aad7f151_nt_off",
+  "libinfiniops_sha256": "88a1785dc05e7aafc47e0ed857134dc29d56972e09b176ae2f642031f35a05a7",
+  "commits": {
+    "NineToothed": "4295e9c767805b619418f9ab8d0692f186772b1b",
+    "InfiniOps": "c81cd47117ca87bc7675c18117bb43eb25301670",
+    "InfiniLM": "aad7f15105ac2da588065dec4876ffcf8e84da3f"
+  },
+  "points": [
+    {
+      "point": 1,
+      "batch_size": 1,
+      "input_len": 32,
+      "output_len": 32,
+      "baseline": {
+        "effective_input_len": 32,
+        "ttft_ms": 23.94,
+        "prefill_tok_s": 1336.47,
+        "decode_itl_ms": 20.23,
+        "decode_tok_s": 49.44,
+        "gen_total_ms": 650.99,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          16083
+        ],
+        "peak_vram_gib_per_card": [
+          15.71
+        ],
+        "peak_vram_max_gib": 15.71
+      },
+      "optimized": {
+        "effective_input_len": 32,
+        "ttft_ms": 23.79,
+        "prefill_tok_s": 1345.34,
+        "decode_itl_ms": 20.27,
+        "decode_tok_s": 49.32,
+        "gen_total_ms": 652.29,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          16083
+        ],
+        "peak_vram_gib_per_card": [
+          15.71
+        ],
+        "peak_vram_max_gib": 15.71
+      },
+      "prefill_score": {
+        "delta_pct_raw": 0.6636886723981661,
+        "delta_pct_1dp": 0.7,
+        "score_raw": 0.06636886723981661,
+        "score_1dp": 0.1
+      },
+      "decode_score": {
+        "delta_pct_raw": -0.24271844660194164,
+        "delta_pct_1dp": -0.2,
+        "score_raw": -0.024271844660194164,
+        "score_1dp": -0.0
+      },
+      "point_score_raw": 0.042097022579622445,
+      "point_score_1dp": 0.0
+    },
+    {
+      "point": 2,
+      "batch_size": 1,
+      "input_len": 32,
+      "output_len": 1024,
+      "baseline": {
+        "effective_input_len": 32,
+        "ttft_ms": 23.95,
+        "prefill_tok_s": 1335.88,
+        "decode_itl_ms": 20.25,
+        "decode_tok_s": 49.37,
+        "gen_total_ms": 20744.44,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          17171
+        ],
+        "peak_vram_gib_per_card": [
+          16.77
+        ],
+        "peak_vram_max_gib": 16.77
+      },
+      "optimized": {
+        "effective_input_len": 32,
+        "ttft_ms": 23.84,
+        "prefill_tok_s": 1342.23,
+        "decode_itl_ms": 20.25,
+        "decode_tok_s": 49.37,
+        "gen_total_ms": 20743.25,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          17171
+        ],
+        "peak_vram_gib_per_card": [
+          16.77
+        ],
+        "peak_vram_max_gib": 16.77
+      },
+      "prefill_score": {
+        "delta_pct_raw": 0.4753420965954991,
+        "delta_pct_1dp": 0.5,
+        "score_raw": 0.04753420965954991,
+        "score_1dp": 0.0
+      },
+      "decode_score": {
+        "delta_pct_raw": 0.0,
+        "delta_pct_1dp": 0.0,
+        "score_raw": 0.0,
+        "score_1dp": 0.0
+      },
+      "point_score_raw": 0.04753420965954991,
+      "point_score_1dp": 0.0
+    },
+    {
+      "point": 3,
+      "batch_size": 1,
+      "input_len": 1024,
+      "output_len": 32,
+      "baseline": {
+        "effective_input_len": 1024,
+        "ttft_ms": 136.23,
+        "prefill_tok_s": 7516.53,
+        "decode_itl_ms": 20.29,
+        "decode_tok_s": 49.28,
+        "gen_total_ms": 765.32,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          16403
+        ],
+        "peak_vram_gib_per_card": [
+          16.02
+        ],
+        "peak_vram_max_gib": 16.02
+      },
+      "optimized": {
+        "effective_input_len": 1024,
+        "ttft_ms": 133.63,
+        "prefill_tok_s": 7662.91,
+        "decode_itl_ms": 20.34,
+        "decode_tok_s": 49.16,
+        "gen_total_ms": 764.29,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          16403
+        ],
+        "peak_vram_gib_per_card": [
+          16.02
+        ],
+        "peak_vram_max_gib": 16.02
+      },
+      "prefill_score": {
+        "delta_pct_raw": 1.9474411729880625,
+        "delta_pct_1dp": 1.9,
+        "score_raw": 0.19474411729880625,
+        "score_1dp": 0.2
+      },
+      "decode_score": {
+        "delta_pct_raw": -0.24350649350650677,
+        "delta_pct_1dp": -0.2,
+        "score_raw": -0.024350649350650677,
+        "score_1dp": -0.0
+      },
+      "point_score_raw": 0.17039346794815557,
+      "point_score_1dp": 0.2
+    },
+    {
+      "point": 4,
+      "batch_size": 1,
+      "input_len": 1024,
+      "output_len": 1024,
+      "baseline": {
+        "effective_input_len": 1024,
+        "ttft_ms": 136.46,
+        "prefill_tok_s": 7503.99,
+        "decode_itl_ms": 20.35,
+        "decode_tok_s": 49.14,
+        "gen_total_ms": 20956.48,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          17427
+        ],
+        "peak_vram_gib_per_card": [
+          17.02
+        ],
+        "peak_vram_max_gib": 17.02
+      },
+      "optimized": {
+        "effective_input_len": 1024,
+        "ttft_ms": 133.79,
+        "prefill_tok_s": 7653.98,
+        "decode_itl_ms": 20.35,
+        "decode_tok_s": 49.14,
+        "gen_total_ms": 20952.58,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          17427
+        ],
+        "peak_vram_gib_per_card": [
+          17.02
+        ],
+        "peak_vram_max_gib": 17.02
+      },
+      "prefill_score": {
+        "delta_pct_raw": 1.9988033033093044,
+        "delta_pct_1dp": 2.0,
+        "score_raw": 0.19988033033093044,
+        "score_1dp": 0.2
+      },
+      "decode_score": {
+        "delta_pct_raw": 0.0,
+        "delta_pct_1dp": 0.0,
+        "score_raw": 0.0,
+        "score_1dp": 0.0
+      },
+      "point_score_raw": 0.19988033033093044,
+      "point_score_1dp": 0.2
+    },
+    {
+      "point": 5,
+      "batch_size": 16,
+      "input_len": 32,
+      "output_len": 32,
+      "baseline": {
+        "effective_input_len": 32,
+        "ttft_ms": 68.01,
+        "prefill_tok_s": 7528.02,
+        "decode_itl_ms": 21.84,
+        "decode_tok_s": 732.48,
+        "gen_total_ms": 745.16,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          16659
+        ],
+        "peak_vram_gib_per_card": [
+          16.27
+        ],
+        "peak_vram_max_gib": 16.27
+      },
+      "optimized": {
+        "effective_input_len": 32,
+        "ttft_ms": 67.59,
+        "prefill_tok_s": 7575.01,
+        "decode_itl_ms": 21.77,
+        "decode_tok_s": 735.12,
+        "gen_total_ms": 742.31,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          16659
+        ],
+        "peak_vram_gib_per_card": [
+          16.27
+        ],
+        "peak_vram_max_gib": 16.27
+      },
+      "prefill_score": {
+        "delta_pct_raw": 0.6242013172122363,
+        "delta_pct_1dp": 0.6,
+        "score_raw": 0.062420131721223626,
+        "score_1dp": 0.1
+      },
+      "decode_score": {
+        "delta_pct_raw": 0.3604193971166403,
+        "delta_pct_1dp": 0.4,
+        "score_raw": 0.03604193971166403,
+        "score_1dp": 0.0
+      },
+      "point_score_raw": 0.09846207143288765,
+      "point_score_1dp": 0.1
+    },
+    {
+      "point": 6,
+      "batch_size": 16,
+      "input_len": 32,
+      "output_len": 1024,
+      "baseline": {
+        "effective_input_len": 32,
+        "ttft_ms": 69.02,
+        "prefill_tok_s": 7418.59,
+        "decode_itl_ms": 22.53,
+        "decode_tok_s": 710.32,
+        "gen_total_ms": 23112.23,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          26419
+        ],
+        "peak_vram_gib_per_card": [
+          25.8
+        ],
+        "peak_vram_max_gib": 25.8
+      },
+      "optimized": {
+        "effective_input_len": 32,
+        "ttft_ms": 66.47,
+        "prefill_tok_s": 7702.24,
+        "decode_itl_ms": 22.51,
+        "decode_tok_s": 710.81,
+        "gen_total_ms": 23093.75,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          26419
+        ],
+        "peak_vram_gib_per_card": [
+          25.8
+        ],
+        "peak_vram_max_gib": 25.8
+      },
+      "prefill_score": {
+        "delta_pct_raw": 3.8235028489241207,
+        "delta_pct_1dp": 3.8,
+        "score_raw": 0.3823502848924121,
+        "score_1dp": 0.4
+      },
+      "decode_score": {
+        "delta_pct_raw": 0.06898299358033544,
+        "delta_pct_1dp": 0.1,
+        "score_raw": 0.006898299358033544,
+        "score_1dp": 0.0
+      },
+      "point_score_raw": 0.3892485842504456,
+      "point_score_1dp": 0.4
+    },
+    {
+      "point": 7,
+      "batch_size": 16,
+      "input_len": 1024,
+      "output_len": 32,
+      "baseline": {
+        "effective_input_len": 1024,
+        "ttft_ms": 2218.29,
+        "prefill_tok_s": 7385.87,
+        "decode_itl_ms": 23.2,
+        "decode_tok_s": 689.79,
+        "gen_total_ms": 2937.35,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          20787
+        ],
+        "peak_vram_gib_per_card": [
+          20.3
+        ],
+        "peak_vram_max_gib": 20.3
+      },
+      "optimized": {
+        "effective_input_len": 1024,
+        "ttft_ms": 2182.62,
+        "prefill_tok_s": 7506.57,
+        "decode_itl_ms": 23.13,
+        "decode_tok_s": 691.84,
+        "gen_total_ms": 2899.55,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          20787
+        ],
+        "peak_vram_gib_per_card": [
+          20.3
+        ],
+        "peak_vram_max_gib": 20.3
+      },
+      "prefill_score": {
+        "delta_pct_raw": 1.6342015226371354,
+        "delta_pct_1dp": 1.6,
+        "score_raw": 0.16342015226371354,
+        "score_1dp": 0.2
+      },
+      "decode_score": {
+        "delta_pct_raw": 0.29719189898376186,
+        "delta_pct_1dp": 0.3,
+        "score_raw": 0.029719189898376186,
+        "score_1dp": 0.0
+      },
+      "point_score_raw": 0.19313934216208972,
+      "point_score_1dp": 0.2
+    },
+    {
+      "point": 8,
+      "batch_size": 16,
+      "input_len": 1024,
+      "output_len": 1024,
+      "baseline": {
+        "effective_input_len": 1024,
+        "ttft_ms": 2214.24,
+        "prefill_tok_s": 7399.37,
+        "decode_itl_ms": 23.87,
+        "decode_tok_s": 670.35,
+        "gen_total_ms": 26631.48,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          28947
+        ],
+        "peak_vram_gib_per_card": [
+          28.27
+        ],
+        "peak_vram_max_gib": 28.27
+      },
+      "optimized": {
+        "effective_input_len": 1024,
+        "ttft_ms": 2187.03,
+        "prefill_tok_s": 7491.43,
+        "decode_itl_ms": 23.78,
+        "decode_tok_s": 672.74,
+        "gen_total_ms": 26517.32,
+        "gpu_indices": [
+          0
+        ],
+        "peak_vram_mib_per_card": [
+          28947
+        ],
+        "peak_vram_gib_per_card": [
+          28.27
+        ],
+        "peak_vram_max_gib": 28.27
+      },
+      "prefill_score": {
+        "delta_pct_raw": 1.2441599757817334,
+        "delta_pct_1dp": 1.2,
+        "score_raw": 0.12441599757817334,
+        "score_1dp": 0.1
+      },
+      "decode_score": {
+        "delta_pct_raw": 0.3565301708063018,
+        "delta_pct_1dp": 0.4,
+        "score_raw": 0.03565301708063018,
+        "score_1dp": 0.0
+      },
+      "point_score_raw": 0.16006901465880352,
+      "point_score_1dp": 0.2
+    }
+  ],
+  "summary": {
+    "prefill_score_raw": 1.2411340909846258,
+    "prefill_score_1dp": 1.2,
+    "decode_score_raw": 0.059689952037859095,
+    "decode_score_1dp": 0.1,
+    "total_score_raw": 1.3008240430224849,
+    "total_score_1dp": 1.3,
+    "max_peak_vram_gib": 28.27
+  }
+}

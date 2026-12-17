@@ -1,0 +1,12 @@
+{
+  "paths": {
+    "installed": "/root/rivermind-data/infinitensor-nvidia/official_install/lib/libinfiniops.so",
+    "packaged": "/root/rivermind-data/infinitensor-nvidia/src/InfiniLM/python/infinilm/_lib/libinfiniops.so",
+    "mapped": "/root/rivermind-data/infinitensor-nvidia/official_install/lib/libinfiniops.so"
+  },
+  "sha256": {
+    "installed": "88a1785dc05e7aafc47e0ed857134dc29d56972e09b176ae2f642031f35a05a7",
+    "packaged": "88a1785dc05e7aafc47e0ed857134dc29d56972e09b176ae2f642031f35a05a7",
+    "mapped": "88a1785dc05e7aafc47e0ed857134dc29d56972e09b176ae2f642031f35a05a7"
+  }
+}

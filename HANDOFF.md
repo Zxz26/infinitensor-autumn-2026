@@ -1,7 +1,7 @@
 # HANDOFF.md — 当前进度、权威数据与下一步
 
 > **最后更新**：2026-12-17（北京时间）
-> **当前状态**。六大平台 Stage 2B-2 均**已封板**；海光 BW1000（带图 8 点 **`+89.3`**、纯文本 **`+13.6`**、全量 MMLU `|Δacc|=0.1496 pp`）、天数智芯 BI-V150（`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 MMLU `|Δacc|=0.1139 pp`）、沐曦 C500（`--tp 1` 带图 8 点 **`+96.7`**、纯文本 **`+23.0`**、全量 MMLU `|Δacc|=0.1211 pp`）、华为昇腾 910B2（`--tp 1` 带图 8 点 **`+25.8`**、纯文本 **`+0.2`**、全量 MMLU `|Δacc|=0.1638 pp`）与摩尔线程 MTT S4000（`--tp 1` 带图 8 点 **`+152.0`**、纯文本 **`+87.5`**、全量 MMLU `|Δacc|=0.0285 pp`）五平台均已完成基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）的**终版冲分、PR 级重构与全量验收**，详见 §4。
+> **当前状态**。六大平台 Stage 2B-2 均**已封板**；海光 BW1000（带图 8 点 **`+89.3`**、纯文本 **`+13.6`**、全量 MMLU `|Δacc|=0.1496 pp`）、天数智芯 BI-V150（`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 MMLU `|Δacc|=0.1139 pp`）、沐曦 C500（`--tp 1` 带图 8 点 **`+96.7`**、纯文本 **`+23.0`**、全量 MMLU `|Δacc|=0.1211 pp`）、华为昇腾 910B2（`--tp 1` 带图 8 点 **`+25.8`**、纯文本 **`+0.2`**、全量 MMLU `|Δacc|=0.1638 pp`）、摩尔线程 MTT S4000（`--tp 1` 带图 8 点 **`+152.0`**、纯文本 **`+87.5`**、全量 MMLU `|Δacc|=0.0285 pp`）及 NVIDIA L20 六平台均已完成基于官方指定版本（`4295e9c7`/`c81cd471`/`aad7f151`）的**终版冲分、PR 级重构与全量验收**，详见 §4。
 
 ---
 
@@ -14,7 +14,7 @@
 | **沐曦（MetaX）** | `platforms/metax/` | **官方终版已验收** | 曦云 C500（64 GB，`xcore1000`, MACA `3.8.4.9`），PR 级三仓重构 + 8 个 slot-9 算子（含 Split-KV Paged Decode、3D 融合 RoPE、6D 钳位偏置 Conv、2D `div16` SiluAndMul），`--tp 1` 带图 8 点 **`+96.7`**、纯文本 8 点 **`+23.0`**、全量 57 学科 MMLU `|Δacc|=0.1211 pp` PASS（§3.8、§4） |
 | **摩尔线程（Moore）** | `platforms/moore/` | **官方终版已验收** | MTT S4000（1×48 GB，`mp_22`, MUSA `5.2.0`），PR 级三仓重构 + 7 个 slot-9 算子（`B=16/S=2048` 零倒挂护栏定型 + 动态常驻 `ScratchPool`），`--tp 1` 带图 8 点 **`+152.0`**、纯文本 8 点 **`+87.5`**、全量 57 学科 MMLU `|Δacc|=0.0285 pp` PASS（§3.14、§4） |
 | **海光（Hygon）** | `platforms/hygon/` | **官方终版已验收** | BW1000（`gfx936`），7 个 slot-9 算子（24 核），官方带图 8 点 **`+89.3`**、纯文本 8 点 **`+13.6`**、全量 57 学科 MMLU `|Δacc|=0.1496 pp` PASS（§3.20、§4） |
-| **英伟达（NVIDIA）** | `platforms/nvidia/` | **已封板** | A100-PCIE-40GB，4 个 slot-9 算子与原生视觉 FA，64/128 tok Total **1.68× / 1.41×**，9 场景 Total 与 TPOT 均 **9/9 改善**，memcheck 与 4K/8K 补验通过，见 §3.17 |
+| **英伟达（NVIDIA）** | `platforms/nvidia/` | **官方终版已验收** | L20 单卡 `sm_89`、TP=1，四个 slot-9 算子，带图 8 点 **+80.1**、纯文本 **+1.3**、全量 MMLU **\|Δacc\|=0.0356 pp** PASS（§4）。A100 Stage 2B-2 见 §3.17。 |
 
 ---
 
@@ -757,8 +757,15 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
      * **带图正式 8 测试点（`radar_final.png`，`--tp 1`，`--attn paged-attn`，`I=32` 有效输入长度严格 `688`，[moore-bench8-image-final.json](platforms/moore/results/official-eval/moore-bench8-image-final.json)）**：全部 8 点 Prefill 加速 **`+389.2%–+431.5%`** 均触及 `+10.0` 上限（合计 **`+80.000`**），Decode 合计 **`+71.986`**（点 2/3/4/8 满分 `+20.0/20.0`，点 4 Decode `+204.4%`，点 8 Decode `+108.6%`、ITL `129.47 → 62.06 ms`）；8 点得分依次为 `19.300 / 20.000 / 20.000 / 20.000 / 15.722 / 19.086 / 17.877 / 20.000`，**总分 `+151.986`（展示 `+152.0 / 160.0`，五平台最高）**，最大峰值显存 **`38.91 GiB`**（48 GiB 单卡零 OOM）。
      * **纯文本 8 测试点对照（`--tp 1`，[moore-bench8-text-final.json](platforms/moore/results/official-eval/moore-bench8-text-final.json)）**：Prefill 合计 **`+37.929`** + Decode 合计 **`+49.578`**（8/8 点 Decode 全正最高 `+203.4%`，点 3/4/8 满分 `+20.0/20.0`，点 6 单轮短 Prefill 含 76 ms 主机抖动），**总分 `+87.508`（展示 `+87.5 / 160.0`）**，最大峰值显存 `28.68 GiB`。
      * **全量 57 学科 MMLU 正式正确性验收（14,042 题，离线缓存，`--tp 1`，[moore-mmlu-full57-final.json](platforms/moore/results/official-eval/moore-mmlu-full57-final.json)）**：单卡顺序完整跑齐 57 学科（`NT_ON` 后 29 学科按每 6 科独立子进程分片以规避长单进程 `mtgpu` 驱动累积占用）：Baseline **`8,294/14,042 = 59.0657%`**，优化版 **`8,290/14,042 = 59.0372%`**，**原始绝对差 `|Δacc| = 0.0285` 个百分点（仅差 4 题，远优于 `<= 1.0 pp` 官方硬门槛，PASS）**。
+   - **NVIDIA L20（单卡 48 GB，驱动可见 46,068 MiB，sm_89）官方终版验收**（2026-12-17，`4295e9c7` / `c81cd471` / `aad7f151`，MiniCPM-V-2_6，`--tp 1 --attn paged-attn`）。
+     * **三仓重构与 L20 护栏定型**。候选探测 29 秒，含重编与复验在 9 分钟内完成。参数化 BF16/FP16 配方生成 12 个 AOT 核，沿用 Convolution、Add、Gelu、SiluAndMul 四个 slot-9 算子及同进程严格消融。残差 Add 的最小元素数降至 57,344，`16×3584` 双精度实测约 1.08×。SiluAndMul 新开放 `rows=16, half_width>=16384`，MiniCPM 宽度 18,944 实测 1.56× / 1.61×。FusedAddRmsNorm 保留原生实现。RoPE 原型的相邻 Q/K 依赖未进入派发缓存键，终版保留原生 RoPE 与分页 FlashAttention。InfiniLM 仅在 `siglip_vision.cpp` 增加受 `NT_OFF` 控制的原生视觉 FlashAttention。官方 `bench.py` 由 runner 将旧包名 `infinicore` 绑定到 `infinilm._core`，评测源码与协议照旧。
+     * **验收与归档**。NineToothed sm_89 AOT 7/7，通过 `tests/nvidia/run.sh` 的双 dtype 52/52 组 A/B 零倒挂及护栏回归（含 16,384 行、对齐和同进程消融）。[三方 SHA-256](platforms/nvidia/results/official-eval/nvidia-lib-sha256.json) 同为 `88a1785dc05e…`。[双精度回归](platforms/nvidia/results/official-eval/nvidia-ops-regression-final.json) · [Decode 候选实测](platforms/nvidia/results/official-eval/nvidia-decode-probe.json)。三仓补丁分别为 964 / 1,625 / 63 行，均在官方对象上通过 `git diff --check` 与独立索引 `git apply --cached --check`，`InfiniOps/src/base/` 零改动。[官方补丁](platforms/nvidia/patches/official/) · [复现脚本](scripts/nvidia/official_probe/)
+     * **带图正式 8 点**。Prefill +80.000，Decode +0.079，总分 **+80.079 / 160**。逐点 `+9.990 / +10.016 / +9.998 / +10.002 / +9.985 / +10.029 / +10.030 / +10.029`。`I=32` 两侧有效输入 688。点 8 TTFT 16378.47 → 5184.19 ms，峰值显存 **38.80 → 38.36 GiB**，两侧零 OOM。[带图 JSON](platforms/nvidia/results/official-eval/nvidia-bench8-image-final.json)
+     * **纯文本 8 点**。Prefill +1.241，Decode +0.060，总分 **+1.301 / 160**。逐点 `+0.042 / +0.048 / +0.170 / +0.200 / +0.098 / +0.389 / +0.193 / +0.160`，峰值显存 28.27 GiB。[纯文本 JSON](platforms/nvidia/results/official-eval/nvidia-bench8-text-final.json)
+     * **全量离线 MMLU 与模型 Logits**。57 学科、14,042 题，GPU 0 顺序执行 NT_OFF → NT_ON。原始准确率 **8,284/14,042 = 58.9944% → 8,289/14,042 = 59.0301%**，**|Δacc| = 0.0356 个百分点（PASS）**。相同输入 ID 与强制历史的 Teacher-Forcing argmax 匹配为 radar 127/128、纯文本 63/64，均为有限数。[MMLU JSON](platforms/nvidia/results/official-eval/nvidia-mmlu-full57-final.json) · [Logits 和完整输出 token IDs](platforms/nvidia/results/official-eval/nvidia-l20-logits-final.json)
 3. **算力券余额与实例状态**：
-   - 海光、天数智芯、沐曦、华为昇腾、NVIDIA 五平台均已完成对应阶段归档并关机停表。
+   - 海光、天数智芯、沐曦、华为昇腾、NVIDIA A100 五平台均已完成对应阶段归档并关机停表。
+   - NVIDIA L20 官方终版 17 份产物已回传并逐文件通过双端 SHA-256 校验，可立即关机停表。
    - 摩尔线程 MTT S4000 官方终版全部 12 份产物（3 份官方补丁、5 份结果 JSON、4 份脚本）已回传本地并逐文件通过双端 SHA-256 校验（`/root/autodl-tmp` 占用 `17 GiB`，系统盘 `/` 仅 `242 MiB`），可立即关机停表。
 
 ---
@@ -777,7 +784,8 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - [x] **沐曦 C500（64 GB）官方终版重构与验收完成**（§3.8、§4）：扩至 8 个高 ROI slot-9 算子（新增 Split-KV Paged Decode 与 3D 融合 RoPE，全量 2D `div16` `SiluAndMul`/`FusedAddRmsNorm`/`Add`/`Gelu`/`LayerNorm` 与 6D 钳位偏置 `Conv`）并完成 PR 级三仓重构（`InfiniLM` 仅 1 文件 39 行，`src/base/` 0 改动），`--tp 1` 带图 8 点 **`+96.7`**、纯文本 8 点 **`+23.0`**（32/32 阶段全正零倒挂）、全量 57 学科 MMLU **`|Δacc| = 0.1211 pp`** PASS，官方三仓补丁归档 `platforms/metax/patches/official/`。
 - [x] **华为昇腾 910B2（2×64 GB）官方终版重构与验收完成**（§2、§4）：上卡实测检出并收紧 4 项 `B=16` 大 Prefill 零倒挂护栏，完成 PR 级三仓重构（`InfiniLM` 仅 `siglip_vision.cpp` 1 文件 51 行，`src/base/` 0 改动），`--tp 1` 带图 8 点 **`+25.8`**、纯文本 8 点 **`+0.2`**（Decode `+2.9`）、全量 57 学科 MMLU **`|Δacc| = 0.1638 pp`** PASS，官方三仓补丁归档 `platforms/ascend/patches/official/`。
 - [x] **摩尔线程 MTT S4000（1×48 GB）官方终版重构与验收完成**（§3.14、§4）：完成 PR 级三仓重构（`InfiniLM` 彻底移除 `infer_engine.cpp`，仅 `siglip_vision.cpp` 1 文件 64 行，`src/base/` 0 改动）与 `B=16/S=2048` 零倒挂护栏定型（78/78 回归 + 7/7 AOT 单测 100% PASS），`--tp 1` 带图 8 点 **`+152.0`**（五平台最高）、纯文本 8 点 **`+87.5`**、全量 57 学科 MMLU **`|Δacc| = 0.0285 pp`** PASS，官方三仓补丁归档 `platforms/moore/patches/official/`。
-- [ ] **最后 1 平台（NVIDIA A100）官方口径复验与冲分合 PR**：复用已沉淀的官方 8 点（带图/纯文本）+ 全量 57 学科 MMLU 脚本与 `B=16`/PR 重构标准，完成最后 1 平台官方跑分并按规范提交关联 PR。
+- [x] **NVIDIA L20 官方终版重构与全量验收完成**（§4）。
+- [ ] **六平台终版合 PR**。按赛题规范提交关联 PR。
 - [ ] **P4-4 起草中期报告（截止 2026-12-25 24:00）**：在 `reports/` 中整理已封板平台的技术方案、对比数据与正确性证据，并准备 `HONOR_CODE.md` / `REFERENCE.md` 草稿。
 
 ---
@@ -794,3 +802,4 @@ MTT S4000 48 GiB（`49,152 MiB`，计算能力 `2.2` / `mp_22`，56 MP，`warpSi
 - **2026-12-15** 完成海光 BW1000 基线、HIP AOT 标定、三仓接入与 Stage 2B-2 四件套及边界实测（§3.18–3.20）。
 - **2026-12-16**：完成海光 BW1000（带图 8 点 `+89.3`、纯文本 `+13.6`、全量 MMLU `|Δacc|=0.1496 pp`）、天数智芯 BI-V150（`--tp 2` 带图 8 点 **`+136.2`**、纯文本 **`+90.4`**、全量 MMLU `|Δacc|=0.1139 pp`）、沐曦 C500（`--tp 1` 带图 8 点 **`+96.7`**、纯文本 **`+23.0`**、全量 MMLU `|Δacc|=0.1211 pp`）与华为昇腾 910B2（`--tp 1` 带图 8 点 **`+25.8`**、纯文本 **`+0.2`**、全量 MMLU `|Δacc|=0.1638 pp`）四平台官方口径终版重构与全量验收。
 - **2026-12-17**：完成摩尔线程 MTT S4000（1×48 GB）官方口径 PR 级三仓重构、`B=16/S=2048` 零倒挂定型与全量验收（`--tp 1` 带图 8 点 **`+152.0`**、纯文本 **`+87.5`**、全量 57 学科 MMLU **`|Δacc|=0.0285 pp`** PASS），五平台官方终版验收圆满闭环。
+- **2026-12-17** NVIDIA L20 官方终版验收完成。六平台官方口径验收全部齐备（§4）。
