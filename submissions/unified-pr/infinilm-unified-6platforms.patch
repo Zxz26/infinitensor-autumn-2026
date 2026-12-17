@@ -1,0 +1,143 @@
+diff --git a/csrc/models/minicpmv/siglip_vision.cpp b/csrc/models/minicpmv/siglip_vision.cpp
+index 97b66f8..b094da3 100644
+--- a/csrc/models/minicpmv/siglip_vision.cpp
++++ b/csrc/models/minicpmv/siglip_vision.cpp
+@@ -1,6 +1,7 @@
+ #include "siglip_vision.hpp"
+ #include "../../execution/submit.hpp"
+ #include "../../weights/weights.hpp"
++#include <base/add.h>
+ #include <base/convolution.h>
+ #include <base/flash_attn_with_kvcache.h>
+ #include <base/gemm.h>
+@@ -11,13 +12,119 @@
+ #include <exception>
+ #include <memory>
+ 
++#include <algorithm>
+ #include <cmath>
++#include <cstdint>
++#include <cstdlib>
+ #include <cstring>
+ #include <limits>
+ #include <stdexcept>
++#include <string_view>
++#include <vector>
+ 
+ namespace infinilm::models::minicpmv {
+ 
++namespace {
++
++bool IsNineToothedDisabled() {
++    const char *value = std::getenv("INFINI_OPS_DISABLE_NINETOOTHED");
++    return value != nullptr && std::string_view(value) == "1";
++}
++
++bool HasActiveSlot(const std::vector<std::size_t> &slots, std::size_t target) {
++    return std::find(slots.begin(), slots.end(), target) != slots.end();
++}
++
++bool HasNineToothedAdd(infini::ops::Device::Type dev_type) {
++    return HasActiveSlot(infini::ops::Add::active_implementation_indices(dev_type), 9);
++}
++
++bool ShouldUseVisionFlashAttn(infini::ops::Device::Type dev_type,
++                              infinilm::backends::AttentionBackend attention_backend,
++                              const std::optional<infinilm::runtime::Tensor> &attention_mask,
++                              const infinilm::runtime::Tensor &q,
++                              const infinilm::runtime::Tensor &k,
++                              const infinilm::runtime::Tensor &v,
++                              size_t batch_size, size_t seq_len,
++                              size_t num_heads, size_t head_dim) {
++    if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++        return true;
++    }
++    if (IsNineToothedDisabled() || attention_mask.has_value() || batch_size == 0) {
++        return false;
++    }
++    if (q->dtype() != infini::ops::DataType::kBFloat16 &&
++        q->dtype() != infini::ops::DataType::kFloat16) {
++        return false;
++    }
++    if (reinterpret_cast<uintptr_t>(q->data()) % 16 != 0 ||
++        reinterpret_cast<uintptr_t>(k->data()) % 16 != 0 ||
++        reinterpret_cast<uintptr_t>(v->data()) % 16 != 0) {
++        return false;
++    }
++
++    const bool general_dense_shape =
++        seq_len >= 64 && head_dim > 0 && head_dim <= 256 && head_dim % 8 == 0;
++    const bool siglip_dense_shape =
++        seq_len >= 256 && num_heads == 16 && head_dim == 72;
++
++    using DeviceType = infini::ops::Device::Type;
++    switch (dev_type) {
++    case DeviceType::kNvidia: {
++        static const bool ready =
++            HasActiveSlot(
++                infini::ops::FlashAttnWithKvcache::active_implementation_indices(DeviceType::kNvidia),
++                0) &&
++            HasNineToothedAdd(DeviceType::kNvidia);
++        return ready && general_dense_shape;
++    }
++    case DeviceType::kAscend: {
++        static const bool ready =
++            HasActiveSlot(
++                infini::ops::FlashAttnWithKvcache::active_implementation_indices(DeviceType::kAscend),
++                0) &&
++            HasNineToothedAdd(DeviceType::kAscend);
++        return ready && seq_len > 0;
++    }
++    case DeviceType::kMetax: {
++        static const bool ready =
++            HasActiveSlot(
++                infini::ops::FlashAttnWithKvcache::active_implementation_indices(DeviceType::kMetax),
++                16) &&
++            HasNineToothedAdd(DeviceType::kMetax);
++        return ready && general_dense_shape;
++    }
++    case DeviceType::kHygon: {
++        static const bool ready = [] {
++            const auto slots =
++                infini::ops::FlashAttnWithKvcache::active_implementation_indices(DeviceType::kHygon);
++            // Slot 9 only implements paged decode; dense vision FA requires a non-9 provider (slot 16).
++            return std::any_of(slots.begin(), slots.end(), [](auto idx) { return idx != 9; }) &&
++                   HasNineToothedAdd(DeviceType::kHygon);
++        }();
++        return ready && general_dense_shape;
++    }
++    case DeviceType::kIluvatar: {
++        static const bool ready =
++            HasActiveSlot(
++                infini::ops::FlashAttnWithKvcache::active_implementation_indices(DeviceType::kIluvatar),
++                9);
++        return ready && siglip_dense_shape;
++    }
++    case DeviceType::kMoore: {
++        static const bool ready =
++            HasActiveSlot(
++                infini::ops::FlashAttnWithKvcache::active_implementation_indices(DeviceType::kMoore),
++                9);
++        return ready && siglip_dense_shape;
++    }
++    default:
++        return false;
++    }
++}
++
++} // namespace
++
+ SiglipPatchEmbedding::SiglipPatchEmbedding(infinilm::runtime::Runtime &runtime, size_t in_channels,
+                                            size_t out_channels,
+                                            size_t patch_size,
+@@ -217,7 +324,9 @@ infinilm::runtime::Tensor SiglipAttention::forward(infinilm::runtime::Runtime &r
+     auto k = qkv->narrow({{2, num_heads_, num_heads_}});
+     auto v = qkv->narrow({{2, num_heads_ * 2, num_heads_}});
+ 
+-    if (attention_backend == infinilm::backends::AttentionBackend::FLASH_ATTN) {
++    if (ShouldUseVisionFlashAttn(runtime.device().type(), attention_backend,
++                                 attention_mask, q, k, v, batch_size, seq_len,
++                                 num_heads_, head_dim_)) {
+         const infinilm::runtime::Tensor mha_query = q;
+         const infinilm::runtime::Tensor mha_key = k;
+         const infinilm::runtime::Tensor mha_value = v;
