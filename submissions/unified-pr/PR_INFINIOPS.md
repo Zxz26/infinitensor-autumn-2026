@@ -17,11 +17,11 @@ This PR integrates high-ROI NineToothed slot-9 AOT operators and zero-inversion 
    - Unified `DefaultConfig` & `SelectWithDevice`: prioritizes slot 9 automatically when active and enabled, seamlessly falls back to native slot 0/16 when `supports()` returns `false` or when `INFINI_OPS_DISABLE_NINETOOTHED=1` (clearing thread-local cache cleanly on same-process toggle).
 
 2. **Unified Build & Wrapper Generation (`CMakeLists.txt`, `src/CMakeLists.txt`, `scripts/generate_wrappers.py`)**:
-   - Enables `WITH_NINETOOTHED=ON` across all 6 backends via a single mutually exclusive `if/elseif` codegen dispatch (with SHA-256 incremental caching in every platform's `build.py` / `generate.py`).
+   - Enables `WITH_NINETOOTHED=ON` across all 6 backends via a single mutually exclusive `if/elseif` codegen dispatch with SHA-256 incremental caching in each platform's `build.py`.
    - `scripts/generate_wrappers.py`: unified `_matches_scan_dir()` restricts `src/ninetoothed/<device>/` exclusively to the active device — verified across all **12 combinations** (`6 devices × {WITH_NINETOOTHED=ON, OFF}`) with **0 cross-platform header leaks** and **0 slot-9 registrations** when `WITH_NINETOOTHED=OFF`.
 
 3. **Modular Platform Operator Suites (`src/ninetoothed/<platform>/`)**:
-   - Every Triton GPU platform follows an identical layout: `build.py` + `recipes/*.py` + zero-heap stack-array `views.hpp` (with dynamic growing persistent `ScratchPool` for `B=1..16` Split-KV Decode) + concise operator headers with explicit shape-specialization contract comments above `supports()`.
+   - All six platforms place `build.py`, `recipes/`, and flat `<op>.h` operator headers directly under `src/ninetoothed/<platform>/`. The five Triton platforms also provide `views.hpp` for stack-allocated views, with persistent `ScratchPool` storage where Split-KV Decode requires it.
    - Minimal baseline runtime/native fixes kept strictly isolated per platform (`src/native/cuda/ops/argmax/kernel.{cuh,h}` Release error checks; `iluvatar`/`moore` native registrations; `hygon`/`metax` linked FlashAttention compatibility; `ascend` native `Convolution`/`Gelu`/`LayerNorm`/non-causal `FlashAttnWithKvcache` & 2 MB hugepage `WorkspacePool`).
 
 | Platform | Slot-9 Operators (Count) | Key High-ROI Kernels & `B=16` Guards |

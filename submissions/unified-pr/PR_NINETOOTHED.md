@@ -1,7 +1,7 @@
 # [2026秋季][1-1][2] Unified 6-Platform NineToothed Backends (AscendC Vectorization + Triton AOT for Hygon / Iluvatar / MetaX / Moore / NVIDIA)
 
 > **Base Commit**: `4295e9c767805b619418f9ab8d0692f186772b1b` (`NineToothed 0.26.0`)
-> **Patch**: `submissions/unified-pr/ninetoothed-unified-6platforms.patch` (`27 files changed, +5285 / -15`, `5,579` diff lines)
+> **Patch**: `submissions/unified-pr/ninetoothed-unified-6platforms.patch` ([patch statistics](../../HANDOFF.md))
 > **Related PRs**: `PR_INFINIOPS.md` (InfiniOps@`c81cd471`) · `PR_INFINILM.md` (InfiniLM@`aad7f151`)
 
 ---
@@ -17,6 +17,7 @@ To accelerate `OpenBMB/MiniCPM-V-2_6` end-to-end inference in `InfiniLM` across 
 
 2. **5 Pure-C++ Triton AOT Materializers (Zero Python/PyTorch Runtime Dependency)**:
    - `src/ninetoothed/backends/materializers/{hygon,iluvatar,metax,moore,nvidia}_aot.{py,hpp}` + `tests/test_{hygon,iluvatar,metax,moore,nvidia}_aot.py`.
+   - `_triton_aot.py` centralizes SSA bindings, launch contract checks, Triton compilation, and `.inc` generation. Each platform defines its Triton attributes, target and ABI checks, and image extraction.
    - Compiles NineToothed-lowered Triton kernels ahead-of-time via `triton.compile(ASTSource)` into embedded device binaries (`.hsaco` / `.cubin` / `.mcfatbin` / `.mubin`), inspects LLIR to verify ABI & scratch pointer contracts, and generates self-contained C++17 launcher headers/sources.
    - All 5 runtime headers (`*_aot.hpp`) enforce identical safety invariants: `grid > INT_MAX` overflow checks, explicit driver error checks (`std::runtime_error`), context-keyed `ModuleCache`, cold-load thread safety via `static std::mutex load_mutex` inside `std::call_once`, and clean module unload + nulling on `GetFunction` failure.
 
@@ -41,7 +42,7 @@ pip install -e . --no-build-isolation --no-deps
 pytest -v tests/test_ascendc_backend.py tests/test_ssa_first_backend_lowering.py \
           tests/test_target_profiles.py tests/test_hygon_aot.py \
           tests/test_iluvatar_aot.py tests/test_metax_aot.py \
-          tests/test_moore_aot.py tests/test_nvidia_aot.py
+          tests/test_moore_aot.py tests/test_nvidia_aot.py tests/test_triton_aot_common.py
 
 # Per-platform on-device AOT / backend verification
 pytest -v tests/test_hygon_aot.py        # Hygon BW1000 (7/7 PASS)

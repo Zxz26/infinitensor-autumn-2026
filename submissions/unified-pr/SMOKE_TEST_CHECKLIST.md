@@ -1,6 +1,6 @@
 # 6-Platform Unified PR 10–15 Minute Smoke Test Checklist
 
-> **Purpose**: Fast on-device verification after checking out the unified `feat/six-platforms-unified` patches on each of the 6 platforms before opening upstream PRs.
+> **Purpose**: Verify the unified `feat/six-platforms-unified` patches on each of the six platforms.
 > **Base Commits**: `NineToothed@4295e9c7` · `InfiniOps@c81cd471` · `InfiniLM@aad7f151`
 > **Unified Patches**: `submissions/unified-pr/{ninetoothed,infiniops,infinilm}-unified-6platforms.patch`
 
@@ -17,6 +17,7 @@ git -C "$W/src/InfiniLM"    apply --whitespace=error-all "$PATCH_DIR/infinilm-un
 # Verify zero public interface changes and zero InfiniLM scope creep:
 test -z "$(git -C "$W/src/InfiniOps" diff --name-only -- src/base/)"
 test "$(git -C "$W/src/InfiniLM" diff --name-only)" = "csrc/models/minicpmv/siglip_vision.cpp"
+python -m py_compile "$W/src/InfiniOps/src/ninetoothed/ascend/build.py"
 ```
 
 ---

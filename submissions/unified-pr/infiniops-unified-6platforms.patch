@@ -14,7 +14,7 @@ index bf0cb2f..6d6c92b 100644
  
  if(WITH_NINETOOTHED)
 diff --git a/scripts/generate_ninetoothed_ops.py b/scripts/generate_ninetoothed_ops.py
-index 3875145..8f5aaf4 100644
+index 3875145..a13ed11 100644
 --- a/scripts/generate_ninetoothed_ops.py
 +++ b/scripts/generate_ninetoothed_ops.py
 @@ -74,12 +74,24 @@ def _parse_args():
@@ -30,7 +30,7 @@ index 3875145..8f5aaf4 100644
  def main():
      args = _parse_args()
 +    if args.device == "ascend":
-+        asc_gen = _PROJECT_DIR / "src" / "ninetoothed" / "ascend" / "generate.py"
++        asc_gen = _PROJECT_DIR / "src" / "ninetoothed" / "ascend" / "build.py"
 +        sys.path.insert(0, str(asc_gen.parent))
 +        spec = importlib.util.spec_from_file_location("nt_ascend_generate", asc_gen)
 +        mod = importlib.util.module_from_spec(spec)
@@ -1835,11 +1835,126 @@ index ba7c45b..c499ff6 100644
    }
  
    ~CudaArgmax() override {
-diff --git a/src/ninetoothed/ascend/generate.py b/src/ninetoothed/ascend/generate.py
+diff --git a/src/ninetoothed/ascend/add.h b/src/ninetoothed/ascend/add.h
+new file mode 100644
+index 0000000..02b83ca
+--- /dev/null
++++ b/src/ninetoothed/ascend/add.h
+@@ -0,0 +1,109 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
++
++#include <cstdint>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/add.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Add, Device::Type::kAscend, 9> : public Add {
++ public:
++  using Add::Add;
++  using Add::operator();
++
++  static bool supports(const Tensor input, const Tensor other,
++                       const double /*alpha*/, const Tensor out) {
++    const auto dt = input.dtype();
++    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
++        other.dtype() != dt || out.dtype() != dt) {
++      return false;
++    }
++    if (!input.IsContiguous() || !other.IsContiguous() || !out.IsContiguous()) {
++      return false;
++    }
++    if (out.numel() == 0) return false;
++    if (input.shape() == other.shape() && input.shape() == out.shape()) {
++      return true;
++    }
++    // Native ACLNN overtakes 1D-broadcast add above 2048 rows on 910B2.
++    if (other.ndim() == 1 && input.ndim() >= 2 && input.shape() == out.shape() &&
++        input.size(-1) == other.size(0) &&
++        out.numel() / out.size(-1) <= 2048) {
++      return true;
++    }
++    return false;
++  }
++
++  static bool supports(const Tensor input, const Tensor other,
++                       const Tensor out) {
++    return supports(input, other, 1.0, out);
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const Tensor other, const double alpha,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const float alpha_f = static_cast<float>(alpha);
++    const bool is_fp16 = (input.dtype() == DataType::kFloat16);
++    int rc = 0;
++    if (input.shape() == other.shape()) {
++      const int64_t n = static_cast<int64_t>(out.numel());
++      if (alpha == 1.0) {
++        const auto launch = is_fp16
++            ? launch_nt_ascend_add_1d_unit_fp16
++            : launch_nt_ascend_add_1d_unit_bf16;
++        rc = launch(
++            reinterpret_cast<int64_t>(input.data()),
++            reinterpret_cast<int64_t>(other.data()),
++            reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
++            stream);
++      } else {
++        const auto launch = is_fp16
++            ? launch_nt_ascend_add_1d_fp16
++            : launch_nt_ascend_add_1d_bf16;
++        rc = launch(
++            reinterpret_cast<int64_t>(input.data()),
++            reinterpret_cast<int64_t>(other.data()), alpha_f,
++            reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
++            stream);
++      }
++    } else {
++      const int64_t k = static_cast<int64_t>(out.size(-1));
++      const int64_t m = static_cast<int64_t>(out.numel()) / k;
++      if (alpha == 1.0) {
++        const auto launch = is_fp16
++            ? launch_nt_ascend_bias_add_2d_unit_fp16
++            : launch_nt_ascend_bias_add_2d_unit_bf16;
++        rc = launch(
++            reinterpret_cast<int64_t>(input.data()),
++            reinterpret_cast<int64_t>(other.data()),
++            reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
++            m, k, k, 1, stream);
++      } else {
++        const auto launch = is_fp16
++            ? launch_nt_ascend_bias_add_2d_fp16
++            : launch_nt_ascend_bias_add_2d_bf16;
++        rc = launch(
++            reinterpret_cast<int64_t>(input.data()),
++            reinterpret_cast<int64_t>(other.data()), alpha_f,
++            reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
++            m, k, k, 1, stream);
++      }
++    }
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `Add` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
+diff --git a/src/ninetoothed/ascend/build.py b/src/ninetoothed/ascend/build.py
 new file mode 100644
 index 0000000..4478769
 --- /dev/null
-+++ b/src/ninetoothed/ascend/generate.py
++++ b/src/ninetoothed/ascend/build.py
 @@ -0,0 +1,275 @@
 +"""Generate and compile NineToothed AscendC operator kernels for InfiniOps."""
 +
@@ -2116,126 +2231,11 @@ index 0000000..4478769
 +
 +if __name__ == "__main__":
 +    main()
-diff --git a/src/ninetoothed/ascend/ops/add/add.h b/src/ninetoothed/ascend/ops/add/add.h
-new file mode 100644
-index 0000000..02b83ca
---- /dev/null
-+++ b/src/ninetoothed/ascend/ops/add/add.h
-@@ -0,0 +1,109 @@
-+#ifndef INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
-+#define INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
-+
-+#include <cstdint>
-+#include <stdexcept>
-+
-+#include "acl/acl.h"
-+#include "base/add.h"
-+#include "data_type.h"
-+#include "infini_ops_ninetoothed_ascend.h"
-+#include "operator.h"
-+
-+namespace infini::ops {
-+
-+template <>
-+class Operator<Add, Device::Type::kAscend, 9> : public Add {
-+ public:
-+  using Add::Add;
-+  using Add::operator();
-+
-+  static bool supports(const Tensor input, const Tensor other,
-+                       const double /*alpha*/, const Tensor out) {
-+    const auto dt = input.dtype();
-+    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
-+        other.dtype() != dt || out.dtype() != dt) {
-+      return false;
-+    }
-+    if (!input.IsContiguous() || !other.IsContiguous() || !out.IsContiguous()) {
-+      return false;
-+    }
-+    if (out.numel() == 0) return false;
-+    if (input.shape() == other.shape() && input.shape() == out.shape()) {
-+      return true;
-+    }
-+    // Native ACLNN overtakes 1D-broadcast add above 2048 rows on 910B2.
-+    if (other.ndim() == 1 && input.ndim() >= 2 && input.shape() == out.shape() &&
-+        input.size(-1) == other.size(0) &&
-+        out.numel() / out.size(-1) <= 2048) {
-+      return true;
-+    }
-+    return false;
-+  }
-+
-+  static bool supports(const Tensor input, const Tensor other,
-+                       const Tensor out) {
-+    return supports(input, other, 1.0, out);
-+  }
-+
-+  bool capture_safe() const override { return true; }
-+
-+  void operator()(const Tensor input, const Tensor other, const double alpha,
-+                  Tensor out) const override {
-+    auto stream = static_cast<aclrtStream>(stream_);
-+    const float alpha_f = static_cast<float>(alpha);
-+    const bool is_fp16 = (input.dtype() == DataType::kFloat16);
-+    int rc = 0;
-+    if (input.shape() == other.shape()) {
-+      const int64_t n = static_cast<int64_t>(out.numel());
-+      if (alpha == 1.0) {
-+        const auto launch = is_fp16
-+            ? launch_nt_ascend_add_1d_unit_fp16
-+            : launch_nt_ascend_add_1d_unit_bf16;
-+        rc = launch(
-+            reinterpret_cast<int64_t>(input.data()),
-+            reinterpret_cast<int64_t>(other.data()),
-+            reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
-+            stream);
-+      } else {
-+        const auto launch = is_fp16
-+            ? launch_nt_ascend_add_1d_fp16
-+            : launch_nt_ascend_add_1d_bf16;
-+        rc = launch(
-+            reinterpret_cast<int64_t>(input.data()),
-+            reinterpret_cast<int64_t>(other.data()), alpha_f,
-+            reinterpret_cast<int64_t>(out.data()), n, 1, n, 1, n, 1,
-+            stream);
-+      }
-+    } else {
-+      const int64_t k = static_cast<int64_t>(out.size(-1));
-+      const int64_t m = static_cast<int64_t>(out.numel()) / k;
-+      if (alpha == 1.0) {
-+        const auto launch = is_fp16
-+            ? launch_nt_ascend_bias_add_2d_unit_fp16
-+            : launch_nt_ascend_bias_add_2d_unit_bf16;
-+        rc = launch(
-+            reinterpret_cast<int64_t>(input.data()),
-+            reinterpret_cast<int64_t>(other.data()),
-+            reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
-+            m, k, k, 1, stream);
-+      } else {
-+        const auto launch = is_fp16
-+            ? launch_nt_ascend_bias_add_2d_fp16
-+            : launch_nt_ascend_bias_add_2d_bf16;
-+        rc = launch(
-+            reinterpret_cast<int64_t>(input.data()),
-+            reinterpret_cast<int64_t>(other.data()), alpha_f,
-+            reinterpret_cast<int64_t>(out.data()), m, k, k, 1, k, 1,
-+            m, k, k, 1, stream);
-+      }
-+    }
-+    if (rc != 0) {
-+      throw std::runtime_error("NineToothed Ascend `Add` launch failed");
-+    }
-+  }
-+};
-+
-+}  // namespace infini::ops
-+
-+#endif  // INFINI_OPS_NINETOOTHED_ASCEND_ADD_H_
-diff --git a/src/ninetoothed/ascend/ops/fused_add_rms_norm/fused_add_rms_norm.h b/src/ninetoothed/ascend/ops/fused_add_rms_norm/fused_add_rms_norm.h
+diff --git a/src/ninetoothed/ascend/fused_add_rms_norm.h b/src/ninetoothed/ascend/fused_add_rms_norm.h
 new file mode 100644
 index 0000000..c7a69f3
 --- /dev/null
-+++ b/src/ninetoothed/ascend/ops/fused_add_rms_norm/fused_add_rms_norm.h
++++ b/src/ninetoothed/ascend/fused_add_rms_norm.h
 @@ -0,0 +1,64 @@
 +#ifndef INFINI_OPS_NINETOOTHED_ASCEND_FUSED_ADD_RMS_NORM_H_
 +#define INFINI_OPS_NINETOOTHED_ASCEND_FUSED_ADD_RMS_NORM_H_
@@ -2301,11 +2301,11 @@ index 0000000..c7a69f3
 +}  // namespace infini::ops
 +
 +#endif  // INFINI_OPS_NINETOOTHED_ASCEND_FUSED_ADD_RMS_NORM_H_
-diff --git a/src/ninetoothed/ascend/ops/gelu/gelu.h b/src/ninetoothed/ascend/ops/gelu/gelu.h
+diff --git a/src/ninetoothed/ascend/gelu.h b/src/ninetoothed/ascend/gelu.h
 new file mode 100644
 index 0000000..bf4d92a
 --- /dev/null
-+++ b/src/ninetoothed/ascend/ops/gelu/gelu.h
++++ b/src/ninetoothed/ascend/gelu.h
 @@ -0,0 +1,54 @@
 +#ifndef INFINI_OPS_NINETOOTHED_ASCEND_GELU_H_
 +#define INFINI_OPS_NINETOOTHED_ASCEND_GELU_H_
@@ -2361,11 +2361,11 @@ index 0000000..bf4d92a
 +}  // namespace infini::ops
 +
 +#endif  // INFINI_OPS_NINETOOTHED_ASCEND_GELU_H_
-diff --git a/src/ninetoothed/ascend/ops/layer_norm/layer_norm.h b/src/ninetoothed/ascend/ops/layer_norm/layer_norm.h
+diff --git a/src/ninetoothed/ascend/layer_norm.h b/src/ninetoothed/ascend/layer_norm.h
 new file mode 100644
 index 0000000..a93257f
 --- /dev/null
-+++ b/src/ninetoothed/ascend/ops/layer_norm/layer_norm.h
++++ b/src/ninetoothed/ascend/layer_norm.h
 @@ -0,0 +1,61 @@
 +#ifndef INFINI_OPS_NINETOOTHED_ASCEND_LAYER_NORM_H_
 +#define INFINI_OPS_NINETOOTHED_ASCEND_LAYER_NORM_H_
@@ -2428,317 +2428,6 @@ index 0000000..a93257f
 +}  // namespace infini::ops
 +
 +#endif  // INFINI_OPS_NINETOOTHED_ASCEND_LAYER_NORM_H_
-diff --git a/src/ninetoothed/ascend/ops/rms_norm/rms_norm.h b/src/ninetoothed/ascend/ops/rms_norm/rms_norm.h
-new file mode 100644
-index 0000000..ff3b7a2
---- /dev/null
-+++ b/src/ninetoothed/ascend/ops/rms_norm/rms_norm.h
-@@ -0,0 +1,58 @@
-+#ifndef INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
-+#define INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
-+
-+#include <cstdint>
-+#include <stdexcept>
-+
-+#include "acl/acl.h"
-+#include "base/rms_norm.h"
-+#include "data_type.h"
-+#include "infini_ops_ninetoothed_ascend.h"
-+#include "operator.h"
-+
-+namespace infini::ops {
-+
-+template <>
-+class Operator<RmsNorm, Device::Type::kAscend, 9> : public RmsNorm {
-+ public:
-+  using RmsNorm::RmsNorm;
-+  using RmsNorm::operator();
-+
-+  static bool supports(const Tensor input, const Tensor weight, float,
-+                       const Tensor out) {
-+    const auto dt = input.dtype();
-+    return Valid(input, weight, out) &&
-+           (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
-+           input.IsContiguous() && weight.IsContiguous() &&
-+           out.IsContiguous() && input.size(-1) <= 7168 && out.numel() > 0;
-+  }
-+
-+  static bool supports(const Tensor input, const Tensor weight,
-+                       const Tensor out) {
-+    return supports(input, weight, 1e-6f, out);
-+  }
-+
-+  bool capture_safe() const override { return true; }
-+
-+  void operator()(const Tensor input, const Tensor weight, float eps,
-+                  Tensor out) const override {
-+    auto stream = static_cast<aclrtStream>(stream_);
-+    const int64_t n = static_cast<int64_t>(out.size(-1));
-+    const int64_t m = static_cast<int64_t>(out.numel()) / n;
-+    const auto launch = (input.dtype() == DataType::kFloat16)
-+        ? launch_nt_ascend_rms_norm_fp16
-+        : launch_nt_ascend_rms_norm_bf16;
-+    const int rc = launch(
-+        reinterpret_cast<int64_t>(input.data()),
-+        reinterpret_cast<int64_t>(weight.data()), eps,
-+        reinterpret_cast<int64_t>(out.data()), m, n, n, 1, n, 1,
-+        m, n, n, 1, stream);
-+    if (rc != 0) {
-+      throw std::runtime_error("NineToothed Ascend `RmsNorm` launch failed");
-+    }
-+  }
-+};
-+
-+}  // namespace infini::ops
-+
-+#endif  // INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
-diff --git a/src/ninetoothed/ascend/ops/rotary_embedding/rotary_embedding.h b/src/ninetoothed/ascend/ops/rotary_embedding/rotary_embedding.h
-new file mode 100644
-index 0000000..970f375
---- /dev/null
-+++ b/src/ninetoothed/ascend/ops/rotary_embedding/rotary_embedding.h
-@@ -0,0 +1,111 @@
-+#ifndef INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
-+#define INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
-+
-+#include <cstdint>
-+#include <optional>
-+#include <stdexcept>
-+
-+#include "acl/acl.h"
-+#include "base/rotary_embedding.h"
-+#include "data_type.h"
-+#include "infini_ops_ninetoothed_ascend.h"
-+#include "operator.h"
-+
-+namespace infini::ops {
-+
-+inline constexpr std::uintptr_t kAscendRotaryCacheAlignment = 32;
-+
-+template <>
-+struct CacheKeyBuilder<RotaryEmbedding> {
-+  template <typename... Args>
-+  detail::CacheKey operator()(const Config& config, const Tensor& positions,
-+                              const Tensor& query, const std::optional<Tensor>& key,
-+                              const Tensor& cos_sin_cache, const Args&... tail) const {
-+    auto result = detail::CacheKey::Build(config.implementation_index(), positions,
-+                                          query, key, cos_sin_cache, tail...);
-+    if (query.device().type() == Device::Type::kAscend) {
-+      result.AbsorbAlignment(cos_sin_cache, kAscendRotaryCacheAlignment);
-+    }
-+    return result;
-+  }
-+};
-+
-+template <>
-+class Operator<RotaryEmbedding, Device::Type::kAscend, 9>
-+    : public RotaryEmbedding {
-+ public:
-+  using RotaryEmbedding::RotaryEmbedding;
-+  using RotaryEmbedding::operator();
-+
-+  // Specialized for NeoX RoPE (head_size=128, tokens<=512); other shapes fall back to native.
-+  static bool supports(const Tensor positions, const Tensor query,
-+                       const std::optional<Tensor> key,
-+                       const Tensor cos_sin_cache, const int64_t head_size,
-+                       const bool is_neox, const int64_t rope_dim_offset = 0,
-+                       const bool /*inverse*/ = false) {
-+    if (!is_neox) return false;
-+    if (positions.dtype() != DataType::kInt64 || !positions.IsContiguous()) {
-+      return false;
-+    }
-+    const auto dt = query.dtype();
-+    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
-+        cos_sin_cache.dtype() != dt) {
-+      return false;
-+    }
-+    if (cos_sin_cache.ndim() != 2 || !cos_sin_cache.IsContiguous() ||
-+        reinterpret_cast<std::uintptr_t>(cos_sin_cache.data()) %
-+                kAscendRotaryCacheAlignment != 0) {
-+      return false;
-+    }
-+    const int64_t rot_dim = static_cast<int64_t>(cos_sin_cache.size(1));
-+    if (rot_dim <= 0 || (rot_dim % 32) != 0 || rot_dim > 256) return false;
-+    if (rope_dim_offset < 0 || rope_dim_offset + rot_dim > head_size) {
-+      return false;
-+    }
-+    if (positions.ndim() != 1 || query.ndim() < 2 || query.stride(-1) != 1 ||
-+        query.size(0) != positions.size(0)) {
-+      return false;
-+    }
-+    // Native ACLNN overtakes the AscendC kernel above 512 tokens on 910B2.
-+    if (query.size(0) > 512) return false;
-+    if (key.has_value()) {
-+      if (key->dtype() != dt || key->stride(-1) != 1) {
-+        return false;
-+      }
-+    }
-+    return true;
-+  }
-+
-+  bool capture_safe() const override { return true; }
-+
-+  void operator()(const Tensor positions, Tensor query,
-+                  std::optional<Tensor> key, const Tensor cos_sin_cache,
-+                  int64_t /*head_size*/, bool /*is_neox*/,
-+                  int64_t rope_dim_offset = 0,
-+                  bool inverse = false) const override {
-+    if (num_tokens_ == 0) return;
-+    const auto launch = query.dtype() == DataType::kFloat16
-+                            ? launch_nt_ascend_rope_neox_fp16
-+                            : launch_nt_ascend_rope_neox_bf16;
-+    const auto rotate = [&](const Tensor& tensor, int64_t heads,
-+                            int64_t token_stride, int64_t head_stride) {
-+      const int status = launch(
-+          reinterpret_cast<int64_t>(positions.data()),
-+          reinterpret_cast<int64_t>(tensor.data()),
-+          reinterpret_cast<int64_t>(cos_sin_cache.data()), num_tokens_, heads,
-+          rot_dim_, token_stride, head_stride, rope_dim_offset, inverse,
-+          static_cast<aclrtStream>(stream_));
-+      if (status != 0) {
-+        throw std::runtime_error("NineToothed Ascend RotaryEmbedding launch failed");
-+      }
-+    };
-+    rotate(query, num_heads_, query_token_stride_, query_head_stride_);
-+    if (key && num_kv_heads_ > 0) {
-+      rotate(*key, num_kv_heads_, key_token_stride_, key_head_stride_);
-+    }
-+  }
-+};
-+
-+}  // namespace infini::ops
-+
-+#endif  // INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
-diff --git a/src/ninetoothed/ascend/ops/silu_and_mul/silu_and_mul.h b/src/ninetoothed/ascend/ops/silu_and_mul/silu_and_mul.h
-new file mode 100644
-index 0000000..71bcbe1
---- /dev/null
-+++ b/src/ninetoothed/ascend/ops/silu_and_mul/silu_and_mul.h
-@@ -0,0 +1,58 @@
-+#ifndef INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
-+#define INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
-+
-+#include <cstdint>
-+#include <stdexcept>
-+
-+#include "acl/acl.h"
-+#include "base/silu_and_mul.h"
-+#include "data_type.h"
-+#include "infini_ops_ninetoothed_ascend.h"
-+#include "operator.h"
-+
-+namespace infini::ops {
-+
-+template <>
-+class Operator<SiluAndMul, Device::Type::kAscend, 9> : public SiluAndMul {
-+ public:
-+  using SiluAndMul::SiluAndMul;
-+  using SiluAndMul::operator();
-+
-+  static bool supports(const Tensor input, const Tensor out) {
-+    const auto dt = input.dtype();
-+    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
-+        out.dtype() != dt || input.ndim() < 2 || out.ndim() != input.ndim() ||
-+        !input.IsContiguous() || !out.IsContiguous() ||
-+        input.size(-1) != 2 * out.size(-1) || out.numel() == 0) {
-+      return false;
-+    }
-+    for (size_t i = 0; i + 1 < input.ndim(); ++i) {
-+      if (input.size(i) != out.size(i)) return false;
-+    }
-+    // Native ACLNN overtakes the AscendC kernel above 256 rows on 910B2.
-+    return out.numel() / out.size(-1) <= 256;
-+  }
-+
-+  bool capture_safe() const override { return true; }
-+
-+  void operator()(const Tensor input, Tensor out) const override {
-+    auto stream = static_cast<aclrtStream>(stream_);
-+    const int64_t d = static_cast<int64_t>(out.size(-1));
-+    const int64_t m = static_cast<int64_t>(out.numel()) / d;
-+    const int64_t gate_ptr = reinterpret_cast<int64_t>(input.data());
-+    const int64_t up_ptr = gate_ptr + d * 2;
-+    const auto launch = (input.dtype() == DataType::kFloat16)
-+        ? launch_nt_ascend_silu_and_mul_fp16
-+        : launch_nt_ascend_silu_and_mul_bf16;
-+    const int rc = launch(
-+        gate_ptr, up_ptr, reinterpret_cast<int64_t>(out.data()),
-+        m, d, 2 * d, 1, m, d, 2 * d, 1, m, d, d, 1, stream);
-+    if (rc != 0) {
-+      throw std::runtime_error("NineToothed Ascend `SiluAndMul` launch failed");
-+    }
-+  }
-+};
-+
-+}  // namespace infini::ops
-+
-+#endif  // INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
-diff --git a/src/ninetoothed/ascend/ops/softmax/softmax.h b/src/ninetoothed/ascend/ops/softmax/softmax.h
-new file mode 100644
-index 0000000..cd8fa20
---- /dev/null
-+++ b/src/ninetoothed/ascend/ops/softmax/softmax.h
-@@ -0,0 +1,60 @@
-+#ifndef INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
-+#define INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
-+
-+#include <cstdint>
-+#include <optional>
-+#include <stdexcept>
-+
-+#include "acl/acl.h"
-+#include "base/softmax.h"
-+#include "data_type.h"
-+#include "infini_ops_ninetoothed_ascend.h"
-+#include "operator.h"
-+
-+namespace infini::ops {
-+
-+template <>
-+class Operator<Softmax, Device::Type::kAscend, 9> : public Softmax {
-+ public:
-+  using Softmax::Softmax;
-+  using Softmax::operator();
-+
-+  static bool supports(const Tensor input, const int64_t dim,
-+                       const std::optional<DataType> dtype, const Tensor out) {
-+    if (input.ndim() < 2 || input.shape() != out.shape()) return false;
-+    const int64_t norm_dim =
-+        dim < 0 ? dim + static_cast<int64_t>(input.ndim()) : dim;
-+    if (norm_dim != static_cast<int64_t>(input.ndim()) - 1) return false;
-+    const auto dt = input.dtype();
-+    // Guard against regressions on very large multi-million-element Softmax
-+    // tensors where CANN's native SoftmaxV2 has higher sustained throughput.
-+    return (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
-+           out.dtype() == dt && (!dtype.has_value() || *dtype == dt) &&
-+           input.IsContiguous() && out.IsContiguous() &&
-+           input.size(-1) <= 5120 && out.numel() > 0 && out.numel() <= 1048576;
-+  }
-+
-+  bool capture_safe() const override { return true; }
-+
-+  void operator()(const Tensor input, const int64_t /*dim*/,
-+                  const std::optional<DataType> /*dtype*/,
-+                  Tensor out) const override {
-+    auto stream = static_cast<aclrtStream>(stream_);
-+    const int64_t n = static_cast<int64_t>(out.size(-1));
-+    const int64_t m = static_cast<int64_t>(out.numel()) / n;
-+    const auto launch = (input.dtype() == DataType::kFloat16)
-+        ? launch_nt_ascend_softmax_fp16
-+        : launch_nt_ascend_softmax_bf16;
-+    const int rc = launch(
-+        reinterpret_cast<int64_t>(input.data()),
-+        reinterpret_cast<int64_t>(out.data()), m, n, n, 1, m, n,
-+        n, 1, stream);
-+    if (rc != 0) {
-+      throw std::runtime_error("NineToothed Ascend `Softmax` launch failed");
-+    }
-+  }
-+};
-+
-+}  // namespace infini::ops
-+
-+#endif  // INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
 diff --git a/src/ninetoothed/ascend/recipes/__init__.py b/src/ninetoothed/ascend/recipes/__init__.py
 new file mode 100644
 index 0000000..390ddf1
@@ -3123,6 +2812,317 @@ index 0000000..a94d1e8
 +      token_stride, head_stride, rope_offset, inverse_flag);
 +  return 0;
 +}
+diff --git a/src/ninetoothed/ascend/rms_norm.h b/src/ninetoothed/ascend/rms_norm.h
+new file mode 100644
+index 0000000..ff3b7a2
+--- /dev/null
++++ b/src/ninetoothed/ascend/rms_norm.h
+@@ -0,0 +1,58 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
++
++#include <cstdint>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/rms_norm.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<RmsNorm, Device::Type::kAscend, 9> : public RmsNorm {
++ public:
++  using RmsNorm::RmsNorm;
++  using RmsNorm::operator();
++
++  static bool supports(const Tensor input, const Tensor weight, float,
++                       const Tensor out) {
++    const auto dt = input.dtype();
++    return Valid(input, weight, out) &&
++           (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
++           input.IsContiguous() && weight.IsContiguous() &&
++           out.IsContiguous() && input.size(-1) <= 7168 && out.numel() > 0;
++  }
++
++  static bool supports(const Tensor input, const Tensor weight,
++                       const Tensor out) {
++    return supports(input, weight, 1e-6f, out);
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const Tensor weight, float eps,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t n = static_cast<int64_t>(out.size(-1));
++    const int64_t m = static_cast<int64_t>(out.numel()) / n;
++    const auto launch = (input.dtype() == DataType::kFloat16)
++        ? launch_nt_ascend_rms_norm_fp16
++        : launch_nt_ascend_rms_norm_bf16;
++    const int rc = launch(
++        reinterpret_cast<int64_t>(input.data()),
++        reinterpret_cast<int64_t>(weight.data()), eps,
++        reinterpret_cast<int64_t>(out.data()), m, n, n, 1, n, 1,
++        m, n, n, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `RmsNorm` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_RMS_NORM_H_
+diff --git a/src/ninetoothed/ascend/rotary_embedding.h b/src/ninetoothed/ascend/rotary_embedding.h
+new file mode 100644
+index 0000000..970f375
+--- /dev/null
++++ b/src/ninetoothed/ascend/rotary_embedding.h
+@@ -0,0 +1,111 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/rotary_embedding.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++inline constexpr std::uintptr_t kAscendRotaryCacheAlignment = 32;
++
++template <>
++struct CacheKeyBuilder<RotaryEmbedding> {
++  template <typename... Args>
++  detail::CacheKey operator()(const Config& config, const Tensor& positions,
++                              const Tensor& query, const std::optional<Tensor>& key,
++                              const Tensor& cos_sin_cache, const Args&... tail) const {
++    auto result = detail::CacheKey::Build(config.implementation_index(), positions,
++                                          query, key, cos_sin_cache, tail...);
++    if (query.device().type() == Device::Type::kAscend) {
++      result.AbsorbAlignment(cos_sin_cache, kAscendRotaryCacheAlignment);
++    }
++    return result;
++  }
++};
++
++template <>
++class Operator<RotaryEmbedding, Device::Type::kAscend, 9>
++    : public RotaryEmbedding {
++ public:
++  using RotaryEmbedding::RotaryEmbedding;
++  using RotaryEmbedding::operator();
++
++  // Specialized for NeoX RoPE (head_size=128, tokens<=512); other shapes fall back to native.
++  static bool supports(const Tensor positions, const Tensor query,
++                       const std::optional<Tensor> key,
++                       const Tensor cos_sin_cache, const int64_t head_size,
++                       const bool is_neox, const int64_t rope_dim_offset = 0,
++                       const bool /*inverse*/ = false) {
++    if (!is_neox) return false;
++    if (positions.dtype() != DataType::kInt64 || !positions.IsContiguous()) {
++      return false;
++    }
++    const auto dt = query.dtype();
++    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
++        cos_sin_cache.dtype() != dt) {
++      return false;
++    }
++    if (cos_sin_cache.ndim() != 2 || !cos_sin_cache.IsContiguous() ||
++        reinterpret_cast<std::uintptr_t>(cos_sin_cache.data()) %
++                kAscendRotaryCacheAlignment != 0) {
++      return false;
++    }
++    const int64_t rot_dim = static_cast<int64_t>(cos_sin_cache.size(1));
++    if (rot_dim <= 0 || (rot_dim % 32) != 0 || rot_dim > 256) return false;
++    if (rope_dim_offset < 0 || rope_dim_offset + rot_dim > head_size) {
++      return false;
++    }
++    if (positions.ndim() != 1 || query.ndim() < 2 || query.stride(-1) != 1 ||
++        query.size(0) != positions.size(0)) {
++      return false;
++    }
++    // Native ACLNN overtakes the AscendC kernel above 512 tokens on 910B2.
++    if (query.size(0) > 512) return false;
++    if (key.has_value()) {
++      if (key->dtype() != dt || key->stride(-1) != 1) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor positions, Tensor query,
++                  std::optional<Tensor> key, const Tensor cos_sin_cache,
++                  int64_t /*head_size*/, bool /*is_neox*/,
++                  int64_t rope_dim_offset = 0,
++                  bool inverse = false) const override {
++    if (num_tokens_ == 0) return;
++    const auto launch = query.dtype() == DataType::kFloat16
++                            ? launch_nt_ascend_rope_neox_fp16
++                            : launch_nt_ascend_rope_neox_bf16;
++    const auto rotate = [&](const Tensor& tensor, int64_t heads,
++                            int64_t token_stride, int64_t head_stride) {
++      const int status = launch(
++          reinterpret_cast<int64_t>(positions.data()),
++          reinterpret_cast<int64_t>(tensor.data()),
++          reinterpret_cast<int64_t>(cos_sin_cache.data()), num_tokens_, heads,
++          rot_dim_, token_stride, head_stride, rope_dim_offset, inverse,
++          static_cast<aclrtStream>(stream_));
++      if (status != 0) {
++        throw std::runtime_error("NineToothed Ascend RotaryEmbedding launch failed");
++      }
++    };
++    rotate(query, num_heads_, query_token_stride_, query_head_stride_);
++    if (key && num_kv_heads_ > 0) {
++      rotate(*key, num_kv_heads_, key_token_stride_, key_head_stride_);
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_ROTARY_EMBEDDING_H_
+diff --git a/src/ninetoothed/ascend/silu_and_mul.h b/src/ninetoothed/ascend/silu_and_mul.h
+new file mode 100644
+index 0000000..71bcbe1
+--- /dev/null
++++ b/src/ninetoothed/ascend/silu_and_mul.h
+@@ -0,0 +1,58 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
++
++#include <cstdint>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/silu_and_mul.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<SiluAndMul, Device::Type::kAscend, 9> : public SiluAndMul {
++ public:
++  using SiluAndMul::SiluAndMul;
++  using SiluAndMul::operator();
++
++  static bool supports(const Tensor input, const Tensor out) {
++    const auto dt = input.dtype();
++    if ((dt != DataType::kBFloat16 && dt != DataType::kFloat16) ||
++        out.dtype() != dt || input.ndim() < 2 || out.ndim() != input.ndim() ||
++        !input.IsContiguous() || !out.IsContiguous() ||
++        input.size(-1) != 2 * out.size(-1) || out.numel() == 0) {
++      return false;
++    }
++    for (size_t i = 0; i + 1 < input.ndim(); ++i) {
++      if (input.size(i) != out.size(i)) return false;
++    }
++    // Native ACLNN overtakes the AscendC kernel above 256 rows on 910B2.
++    return out.numel() / out.size(-1) <= 256;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t d = static_cast<int64_t>(out.size(-1));
++    const int64_t m = static_cast<int64_t>(out.numel()) / d;
++    const int64_t gate_ptr = reinterpret_cast<int64_t>(input.data());
++    const int64_t up_ptr = gate_ptr + d * 2;
++    const auto launch = (input.dtype() == DataType::kFloat16)
++        ? launch_nt_ascend_silu_and_mul_fp16
++        : launch_nt_ascend_silu_and_mul_bf16;
++    const int rc = launch(
++        gate_ptr, up_ptr, reinterpret_cast<int64_t>(out.data()),
++        m, d, 2 * d, 1, m, d, 2 * d, 1, m, d, d, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `SiluAndMul` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_SILU_AND_MUL_H_
+diff --git a/src/ninetoothed/ascend/softmax.h b/src/ninetoothed/ascend/softmax.h
+new file mode 100644
+index 0000000..cd8fa20
+--- /dev/null
++++ b/src/ninetoothed/ascend/softmax.h
+@@ -0,0 +1,60 @@
++#ifndef INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
++#define INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
++
++#include <cstdint>
++#include <optional>
++#include <stdexcept>
++
++#include "acl/acl.h"
++#include "base/softmax.h"
++#include "data_type.h"
++#include "infini_ops_ninetoothed_ascend.h"
++#include "operator.h"
++
++namespace infini::ops {
++
++template <>
++class Operator<Softmax, Device::Type::kAscend, 9> : public Softmax {
++ public:
++  using Softmax::Softmax;
++  using Softmax::operator();
++
++  static bool supports(const Tensor input, const int64_t dim,
++                       const std::optional<DataType> dtype, const Tensor out) {
++    if (input.ndim() < 2 || input.shape() != out.shape()) return false;
++    const int64_t norm_dim =
++        dim < 0 ? dim + static_cast<int64_t>(input.ndim()) : dim;
++    if (norm_dim != static_cast<int64_t>(input.ndim()) - 1) return false;
++    const auto dt = input.dtype();
++    // Guard against regressions on very large multi-million-element Softmax
++    // tensors where CANN's native SoftmaxV2 has higher sustained throughput.
++    return (dt == DataType::kBFloat16 || dt == DataType::kFloat16) &&
++           out.dtype() == dt && (!dtype.has_value() || *dtype == dt) &&
++           input.IsContiguous() && out.IsContiguous() &&
++           input.size(-1) <= 5120 && out.numel() > 0 && out.numel() <= 1048576;
++  }
++
++  bool capture_safe() const override { return true; }
++
++  void operator()(const Tensor input, const int64_t /*dim*/,
++                  const std::optional<DataType> /*dtype*/,
++                  Tensor out) const override {
++    auto stream = static_cast<aclrtStream>(stream_);
++    const int64_t n = static_cast<int64_t>(out.size(-1));
++    const int64_t m = static_cast<int64_t>(out.numel()) / n;
++    const auto launch = (input.dtype() == DataType::kFloat16)
++        ? launch_nt_ascend_softmax_fp16
++        : launch_nt_ascend_softmax_bf16;
++    const int rc = launch(
++        reinterpret_cast<int64_t>(input.data()),
++        reinterpret_cast<int64_t>(out.data()), m, n, n, 1, m, n,
++        n, 1, stream);
++    if (rc != 0) {
++      throw std::runtime_error("NineToothed Ascend `Softmax` launch failed");
++    }
++  }
++};
++
++}  // namespace infini::ops
++
++#endif  // INFINI_OPS_NINETOOTHED_ASCEND_SOFTMAX_H_
 diff --git a/src/ninetoothed/hygon/add.h b/src/ninetoothed/hygon/add.h
 new file mode 100644
 index 0000000..d1c08ad
